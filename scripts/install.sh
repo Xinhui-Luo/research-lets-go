@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# One-click symlink installer for Research, Let's Go! (科研-现在就出发) across Antigravity, Claude Code, and Codex CLI.
+# Usage:
+#   ./scripts/install.sh --target all --scope global
+#   ./scripts/install.sh --target antigravity --scope project --project-dir /path/to/repo
+
+set -euo pipefail
+
+SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SKILL_NAME="research-lets-go"
+
+TARGET="all"
+SCOPE="global"
+PROJECT_DIR="$(pwd)"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --target)
+      TARGET="$2"
+      shift 2
+      ;;
+    --scope)
+      SCOPE="$2"
+      shift 2
+      ;;
+    --project-dir)
+      PROJECT_DIR="$2"
+      shift 2
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--target all|antigravity|claude-code|codex] [--scope global|project] [--project-dir DIR]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+link_skill() {
+  local dest_parent="$1"
+  local label="$2"
+  local dest="${dest_parent}/${SKILL_NAME}"
+
+  mkdir -p "$dest_parent"
+  if [[ -L "$dest" || -e "$dest" ]]; then
+    if [[ -L "$dest" && "$(readlink "$dest")" == "$SKILL_DIR" ]]; then
+      echo "[OK] ${label}: already linked -> ${dest}"
+      return
+    fi
+    echo "[SKIP] ${label}: ${dest} already exists (remove it first if you want to replace)."
+    return
+  fi
+
+  ln -s "$SKILL_DIR" "$dest"
+  echo "[LINKED] ${label}: ${dest} -> ${SKILL_DIR}"
+}
+
+install_antigravity() {
+  if [[ "$SCOPE" == "global" ]]; then
+    link_skill "${HOME}/.agents/skills" "Antigravity (global ~/.agents/skills)"
+    link_skill "${HOME}/.gemini/config/skills" "Antigravity (global ~/.gemini/config/skills)"
+  else
+    link_skill "${PROJECT_DIR}/.agents/skills" "Antigravity (project .agents/skills)"
+  fi
+}
+
+install_claude_code() {
+  if [[ "$SCOPE" == "global" ]]; then
+    link_skill "${HOME}/.claude/skills" "Claude Code (global ~/.claude/skills)"
+  else
+    link_skill "${PROJECT_DIR}/.claude/skills" "Claude Code (project .claude/skills)"
+  fi
+}
+
+install_codex() {
+  if [[ "$SCOPE" == "global" ]]; then
+    link_skill "${HOME}/.codex/skills" "Codex CLI (global ~/.codex/skills)"
+    link_skill "${HOME}/.agents/skills" "Codex CLI (global ~/.agents/skills)"
+  else
+    link_skill "${PROJECT_DIR}/.agents/skills" "Codex CLI (project .agents/skills)"
+  fi
+}
+
+case "$TARGET" in
+  antigravity)
+    install_antigravity
+    ;;
+  claude-code)
+    install_claude_code
+    ;;
+  codex)
+    install_codex
+    ;;
+  all)
+    install_antigravity
+    install_claude_code
+    install_codex
+    ;;
+  *)
+    echo "Unsupported target: ${TARGET} (expected: all|antigravity|claude-code|codex)" >&2
+    exit 1
+    ;;
+esac
+
+echo ""
+echo "Done! All linked platforms read from the single source of truth: ${SKILL_DIR}"

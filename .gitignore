@@ -1,0 +1,18 @@
+# Local machine config (contains personal Obsidian vault path)
+obsidian.config.local.json
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/

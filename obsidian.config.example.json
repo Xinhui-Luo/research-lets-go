@@ -1,0 +1,13 @@
+{
+  "vault_path": "/path/to/your/ObsidianVault",
+  "folders": {
+    "dashboard": "00_Dashboard",
+    "ai_notes": "01_AI_Papers/Notes",
+    "ai_domains": "01_AI_Papers/Domains",
+    "ai_concepts": "01_AI_Papers/Concepts",
+    "idea_inbox": "02_My_Ideas/Inbox",
+    "idea_sparks": "02_My_Ideas/Sparks",
+    "idea_questions": "02_My_Ideas/Questions",
+    "templates": "99_Templates"
+  }
+}

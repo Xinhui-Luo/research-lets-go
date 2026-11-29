@@ -1,0 +1,181 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check Python & Shell syntax
+        run: |
+          python3 -m py_compile scripts/*.py
+          bash -n scripts/install.sh
+
+      - name: Verify SKILL.md frontmatter & no personal paths
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          root = pathlib.Path(".")
+          skill_text = (root / "SKILL.md").read_text(encoding="utf-8")
+          m = re.match(r"^---\n(.*?)\n---\n", skill_text, flags=re.DOTALL)
+          assert m, "SKILL.md missing YAML frontmatter"
+          fm = m.group(1)
+          assert "name: research-lets-go" in fm, "SKILL.md name must be research-lets-go"
+          assert "description:" in fm, "SKILL.md missing description"
+
+          skip = {
+              "obsidian.config.local.json",
+              "CONTRIBUTING.md",
+              ".github/PULL_REQUEST_TEMPLATE.md",
+              ".github/workflows/ci.yml",
+          }
+          leaks = []
+          for p in root.rglob("*"):
+              if not p.is_file() or ".git" in p.parts:
+                  continue
+              rel = p.as_posix()
+              if rel in skip:
+                  continue
+              if p.suffix in {".md", ".py", ".sh", ".json", ".yml", ".yaml", ".base"}:
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  if re.search(r"/Users/[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+", txt):
+                      leaks.append(rel)
+          assert not leaks, f"Found hardcoded personal paths in: {leaks}"
+          print("SKILL.md & privacy checks passed.")
+          PY
+
+      - name: Verify ChatGPT bundle builds and is up to date
+        run: |
+          python3 scripts/build_chatgpt_pack.py
+          git diff --exit-code adapters/gpt/chatgpt-dist/
+
+      - name: Run Obsidian scripts sandbox end-to-end test
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, subprocess, tempfile
+
+          with tempfile.TemporaryDirectory() as tmp:
+              tmp_path = pathlib.Path(tmp)
+              vault = tmp_path / "TestVault"
+
+              subprocess.run(
+                  ["python3", "scripts/init_obsidian_vault.py", "--vault", str(vault)],
+                  check=True,
+              )
+              assert (vault / "00_Dashboard/Paper_Dashboard.base").exists()
+              assert (vault / "00_Dashboard/Ideas_Dashboard.base").exists()
+
+              brief = tmp_path / "b.md"
+              notes = tmp_path / "n.md"
+              qa = tmp_path / "q.md"
+              brief.write_text(
+                  "---\n"
+                  "title: \"Demo\"\nshort_title: \"Demo\"\npaper_id: \"2026-Demo\"\n"
+                  "doc_role: \"brief\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Demo-Domain]]\"\nreading_priority: \"\"\n"
+                  "status: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n---\n\n# Brief\n",
+                  encoding="utf-8",
+              )
+              notes.write_text(
+                  "---\n"
+                  "title: \"Demo Notes\"\nshort_title: \"Demo\"\npaper_id: \"2026-Demo\"\n"
+                  "doc_role: \"notes\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Demo-Domain]]\"\nreading_priority: \"\"\n"
+                  "reviewer_decision: \"Weak Accept (Minor Revision)\"\n"
+                  "status: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n---\n\n# Notes\n\n"
+                  "<!-- USER-NOTES-START -->\n## My Notes\n",
+                  encoding="utf-8",
+              )
+              qa.write_text(
+                  "---\n"
+                  "title: \"Demo QA\"\nshort_title: \"Demo\"\npaper_id: \"2026-Demo\"\n"
+                  "doc_role: \"advisor-qa\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Demo-Domain]]\"\nstatus: \"prep\"\ndate_read: 2026-11-30\n---\n\n# QA\n\n"
+                  "<!-- USER-NOTES-START -->\n## Sparring\n",
+                  encoding="utf-8",
+              )
+
+              out = subprocess.check_output(
+                  [
+                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                      "save-bundle",
+                      "--brief-file", str(brief),
+                      "--notes-file", str(notes),
+                      "--qa-file", str(qa),
+                      "--stem", "2026-Demo",
+                      "--domain", "Demo-Domain",
+                      "--moc-summary", "Demo summary",
+                  ],
+                  text=True,
+              )
+              res = json.loads(out)
+              assert res["status"] == "ok" and not res["warnings"], res
+
+              # Add human notes and re-save to verify protection
+              saved_notes = pathlib.Path(res["files"]["notes"])
+              saved_notes.write_text(
+                  saved_notes.read_text(encoding="utf-8") + "\n- KEEP_THIS_HUMAN_NOTE\n",
+                  encoding="utf-8",
+              )
+              out2 = subprocess.check_output(
+                  [
+                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                      "save-bundle",
+                      "--brief-file", str(brief),
+                      "--notes-file", str(notes),
+                      "--qa-file", str(qa),
+                      "--stem", "2026-Demo",
+                      "--domain", "Demo-Domain",
+                  ],
+                  text=True,
+              )
+              res2 = json.loads(out2)
+              assert res2["preserved_user_notes"]["notes"] is True
+              assert "KEEP_THIS_HUMAN_NOTE" in saved_notes.read_text(encoding="utf-8")
+              assert res2["moc"]["action"] == "already_linked"
+
+              # Append sparring & save idea (verify non-overwrite)
+              recap = tmp_path / "recap.md"
+              recap.write_text("- Good clarity\n", encoding="utf-8")
+              subprocess.run(
+                  [
+                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                      "append-sparring", "--note", "2026-Demo",
+                      "--content-file", str(recap),
+                  ],
+                  check=True,
+              )
+              idea = tmp_path / "idea.md"
+              idea.write_text("My research spark.\n", encoding="utf-8")
+              i1 = json.loads(subprocess.check_output(
+                  [
+                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                      "save-idea", "--kind", "spark", "--title", "Test Spark",
+                      "--slug", "test-spark", "--content-file", str(idea),
+                  ],
+                  text=True,
+              ))
+              i2 = json.loads(subprocess.check_output(
+                  [
+                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                      "save-idea", "--kind", "spark", "--title", "Test Spark",
+                      "--slug", "test-spark", "--content-file", str(idea),
+                  ],
+                  text=True,
+              ))
+              assert i1["idea_path"] != i2["idea_path"], "save-idea overwrote existing file!"
+              print("All sandbox E2E checks passed.")
+          PY
