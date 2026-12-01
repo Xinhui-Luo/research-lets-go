@@ -1,7 +1,7 @@
 # Research, Let's Go! (科研-现在就出发)
 
 <p align="center">
-  <strong>A supervisor-minded, multi-persona Agent Skill for beginner-friendly academic paper reading, mock top-venue peer review, advisor Q&amp;A sparring, and Obsidian dual-vault management.</strong>
+  <strong>An end-to-end early-stage academic research crew Agent Skill: Multi-Agent Literature Scouting → Attribution-Centered Paper Reading → Advisor Q&amp;A Sparring → Cross-Paper Gap Synthesis &amp; MVP Proposals (Zero-Plugin Obsidian Dual Vault).</strong>
 </p>
 
 <p align="center">
@@ -17,9 +17,9 @@
 
 ---
 
-Most AI paper-reading prompts merely compress a PDF into a flat summary—leaving new researchers lost on domain context, unable to tell genuine novelty from large-backbone hype, and unprepared when their advisor probes hard assumptions in group meeting.
+Most AI paper tools stop at compressing a single PDF into a flat summary—leaving new researchers unsure which papers to read first, vulnerable to hallucinated citations, unable to tell genuine novelty from large-backbone hype, unprepared for advisor grilling, and disconnected from turning reading into a falsifiable research proposal.
 
-**Research, Let's Go! (`research-lets-go`)** follows the open `SKILL.md` Agent Skills specification. It combines an **8-persona nickname-only research crew**, **experienced PI/supervisor judgment frameworks** (evidence levels L0–L4, attribution discipline, `CRITICAL/MAJOR/MINOR` peer review, 5-axis idea framing + F1–F10 fatal-flaw screening), **strict anti-AI-fluff prose rules**, and **zero-plugin Obsidian dual-vault automation**—maintained as a single source of truth across **Antigravity, Claude Code, OpenAI Codex CLI, and ChatGPT (Custom GPT / Projects)**.
+**Research, Let's Go! (`research-lets-go`)** follows the open `SKILL.md` Agent Skills specification. It unifies an **8-persona nickname-only research crew** across the **4 connected stages of early-stage research** (**Literature Scouting → Demand-Driven Reading & Attribution Audit → Advisor Q&A Sparring → Cross-Paper Gap Synthesis & MVP Proposals**), backed by zero-dependency T1 scholarly API verification (`OpenAlex / arXiv / Crossref`), PI/supervisor judgment frameworks, strict anti-AI-fluff prose rules, and hardened zero-plugin Obsidian dual-vault automation—maintained as a single source of truth across **Antigravity, Claude Code, OpenAI Codex CLI, and ChatGPT (Custom GPT / Projects)**.
 
 > **Documentation (Chinese)**: [User Guide](./docs/USER_GUIDE.md) | [Obsidian Setup Guide](./docs/OBSIDIAN_SETUP.md)
 
@@ -27,16 +27,23 @@ Most AI paper-reading prompts merely compress a PDF into a flat summary—leavin
 
 ## Key Capabilities
 
-1. **Three Interlinked Obsidian Markdown Files per Paper** (bundled cleanly in `01_AI_Papers/Notes/<Stem>/`):
-   - **`<Stem>_Brief.md`**: Metadata table, 1-minute plain-language overview, a candid supervisor positioning verdict, conditional **A / B / C** reading priority rating (emitted *only* when the user explicitly states their own research field), and verified **BibTeX / GB/T 7714 / IEEE / APA** citations.
-   - **`<Stem>_Notes.md`**: 11-section deep reading note covering L1–L3 reading confidence, domain evolution map, explicit assumptions (A1–An), formula & table arithmetic verification, contribution-method-experiment attribution audit, **top-venue mock peer review (`CRITICAL/MAJOR/MINOR` + 8-dimension rubric + Rebuttal must-answers)**, 5-axis + paradigm-shift + F1–F10 follow-up ideas, citation boundaries, and practical advisor takeaways.
-   - **`<Stem>_AdvisorQA.md`**: 6–8 collapsible self-test advisor questions tagged by concern type, follow-up drill chains, group-meeting recovery scripts, and interactive Phase 2 sparring across 4 realistic advisor mindsets.
-2. **Dynamic 8-Persona Crew (No Real Names, No Wall-of-Text Roleplay)**:
-   - Senior Advisor (`🦊 老狐狸`) & Chief Reviewer (`👨‍🍳 掌勺大厨`) paired with 6 focused teammates (`🦸 superhero`, `⚔️ 大将军`, `🦊 小狐狸`, `🎭 显眼包`, `🐋 鲸鱼`, `🐰 纯良小白兔`). Follow-up questions dynamically summon only the 2–3 best-matched personas.
-3. **Pluggable University College Lenses** (`references/disciplines/`):
-   - 8 STEM + Economics/Management lenses (`cs-ai`, `ee-info`, `automation-control`, `mechanical-energy`, `materials-chem`, `math-physics`, `econ-management`, `interdisciplinary`), easily extensible via `_TEMPLATE.md` without modifying `SKILL.md` or creating nested vault folders.
-4. **Human-AI Dual-Vault Isolation in Obsidian**:
-   - Separates `01_AI_Papers/` (AI-generated reading notes, Domain MOCs, on-demand concept cards) from `02_My_Ideas/` (human-owned Inbox, Sparks, Questions). Automated writes preserve everything below `<!-- USER-NOTES-START -->` and ship with native Obsidian **Bases** (`.base`) dashboards—zero third-party plugins required.
+1. **Contribution → Method → Evidence Attribution Tracing**:
+   - The core signature of the skill: maps every claimed contribution directly to method sections and ablation tables, helping beginners tell how strongly claims are supported and whether gains truly come from the core mechanism (flagging unablated backbone/peripheral gains as *Attribution Unverified*).
+2. **Stage 1 · 4-Step Literature Discovery Funnel (Fuzzy Topic → Exact Papers)**:
+   - Built-in zero-dependency `scripts/search_papers.py` across **OpenAlex, arXiv, Crossref, and Semantic Scholar**: runs **`probe`** (anchors fuzzy topics to canonical academic terms & strips partition noise like `Q1`), **`search --blocks`** (orthogonal Boolean concept blocks + `Mode 1B` sub-claim prior-art checking), **`snowball`** (1-hop backward/forward citation chasing with multi-seed overlap ranking), and **`export-queries`** (paste-ready WOS, Scopus, IEEE, and CNKI search strings).
+   - Verified `L2/L3` candidates go cleanly into `01_AI_Papers/Domains/<Domain>.md` via `save-candidates` without polluting `Notes/` or assigning premature peer-review grades.
+3. **Stage 2 & 3 · Demand-Driven Paper Reading & Advisor Q&A Sparring**:
+   - Delivers **Brief** (`_Brief.md`), **Deep Notes** (`_Notes.md`), or **Advisor Q&A** (`_AdvisorQA.md`) on demand, reserving the full 3-file interlinked bundle for explicit full deep-reading requests (defaulting to a concise Brief when unspecified).
+   - **Abstract-Only Guardrail (`input_scope: "abstract-only"`)**: separates author claims from a full-text evidence verification checklist and **defers peer-review verdicts/ratings** (enforced in both instructions and `save_to_obsidian.py`).
+4. **Stage 4 · Cross-Paper Gap Synthesis, `E0` Sizing & MVP Proposals**:
+   - Uses `save_to_obsidian.py list-domain` to inventory read `_Notes.md` bundles, builds a cross-paper matrix (`🦸 superhero`), pairs `E0` order-of-magnitude checks with a 2–3 day falsification probe (`🎭 显眼包`), and applies F1–F10 stop-loss screening (`🦊 老狐狸`) before saving confirmed proposals to `02_My_Ideas/Sparks/`.
+5. **Effortless "Q1-Bound" Research Hub & Daily Steward (1 Hub + 3 Core Libraries)**:
+   - Zero-plugin layout with built-in per-folder `README` guides, **`00_Dashboard/Research_Memory.md`** (persistent thesis/constraint memory), **`03_Daily_Logs/YYYY-MM-DD <Theme>.md`** (`save-daily`: session-to-log distillation with strict evidence/status verbs), and **`YYYY-Wxx` Weekly Reviews + Read-Only Vault Health Lint** (`save-weekly` + `vault-status`, saved directly to the vault and reported in chat).
+5. **Hardened Zero-Plugin Obsidian Dual-Vault Writer**:
+   - Strict zero-dependency **pre-write YAML syntax & schema validation** (fail-fast, atomic zero-write on invalid YAML).
+   - **DOI / arXiv ID paper identity disambiguation**: different papers sharing the same `<Stem>` automatically get isolated suffixes and rewritten internal wikilinks—never overwriting another paper or mixing `<!-- USER-NOTES-START -->` human notes.
+6. **Single Source of Truth Across Local & ChatGPT**:
+   - `scripts/build_chatgpt_pack.py` extracts the exact `SHARED-CORE` block from `SKILL.md` verbatim (enforcing `<= 8000` chars and `<= 20` knowledge files) and verifies zero drift via `--check` in CI.
 
 ---
 

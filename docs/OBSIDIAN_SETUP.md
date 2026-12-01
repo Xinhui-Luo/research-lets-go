@@ -4,20 +4,24 @@
 
 ---
 
-## 一、先看懂这套库的设计原则（防踩坑）
+## 一、先看懂这套「一区冲刺工作台」的设计原则（防踩坑）
 
-1. **双核心目录严格隔离**：
-   - **`01_AI_Papers/`（AI 论文阅读库）**：Skill 主写入区，放 AI 协助生成的 3 文件论文包、自动生长的领域地图 MOC 和按需概念卡；
-   - **`02_My_Ideas/`（我的想法库）**：纯人类主权区，放你的闪念（`Inbox`）、研究点子（`Sparks`）和待问导师的困惑（`Questions`）。未经你明确指令 AI 不写入，且脚本**永远只新建不覆盖**已有想法文件。
+1. **一中枢 · 三核心库清晰闭环（别人做了什么 · 我可以做什么 · 我推进了什么）**：
+   - **`00_Dashboard/`（总控中枢）**：存放全景导航与新手手册 `Welcome_Home.md`、课题记忆卡 `Research_Memory.md`（记录你的主研究问题、硬件/算力硬约束与已排除的死胡同，AI 每次找文献、自动打 A/B/C 评级、写日结前先对齐它）以及三张原生 Bases 看板；
+   - **`01_AI_Papers/`（核心库 1 · AI 论文阅读库）**：附带 `README_论文阅读库指南.md`，放按需生成的论文文档、领域地图 MOC（含待读候选队列）和按需概念卡；
+   - **`02_My_Ideas/`（核心库 2 · 我的想法库 — 人类主权区）**：附带 `README_我的想法库指南.md`，放零负担闪念（`Inbox`）、带先例排雷与 `E0` 量级判定的立题卡（`Sparks`）和待问导师的问题（`Questions`），未经你确认 AI 不改删；
+   - **`03_Daily_Logs/`（核心库 3 · 每日推进与周复盘）**：附带 `README_每日工作与周复盘指南.md`，不写空白日历流水账，每次跟 AI 推进完工作后直接归档为 `YYYY-MM-DD 主题.md`，周末一键汇总生成 `YYYY-Wxx 周复盘与周报草稿.md` 并存入库内（AI 同步在聊天窗口向你报备）。
 2. **不在库里建 8 层学院文件夹**：
    大学学院分类只留在 Skill 内部透镜与笔记 YAML 的 `school` 字段里（直接用看板筛选），避免跨学科论文不知该放哪层目录的经典混乱。
-3. **一篇论文一个小包，全局不撞名**：
-   每篇论文整齐放在 `01_AI_Papers/Notes/<YYYY-FirstAuthor-ShortTitle>/` 下，包含：
-   - `<Stem>_Brief.md`（1 分钟简介 + 导师定性 + 规范引用）
-   - `<Stem>_Notes.md`（0–10 节深度精读 + 顶刊模拟审稿 + 五维立题）
-   - `<Stem>_AdvisorQA.md`（导师关键提问 + 连环追问 + 救场攻略）
-4. **人机手写保护区（`<!-- USER-NOTES-START -->`）**：
-   `_Notes.md`、`_AdvisorQA.md` 和领域 MOC 底部都有 `<!-- USER-NOTES-START -->` 标记。**标记之后你手写的任何想法、心得和复盘，AI 重跑覆盖更新上方正文时都会原样保留**（注意不要删掉这行注释标记）。
+3. **论文身份隔离（DOI / arXiv ID 防覆盖与防串手写笔记）**：
+   每篇论文整齐放在 `01_AI_Papers/Notes/<YYYY-FirstAuthor-ShortTitle>/` 下，并在 YAML 中写入 `doi`、`arxiv_id` 与 `input_scope`。
+   - **同一篇论文重跑**（相同 DOI、相同 arXiv 基础号忽略 `v1/v2`，或相同规范化标题）：安全原地更新，自动保留 `<!-- USER-NOTES-START -->` 之后的手写内容；
+   - **不同论文同名撞车**（相同 `<Stem>` 但 DOI / arXiv ID / 标题不同）：脚本自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 后缀并同步重写文内互链，**绝不覆盖原正文，绝不串用原论文的手写笔记**；
+   - **写前严格 YAML 校验**：脚本落盘前检查语法、引号、数字类型、日期与「仅摘要暂缓审稿」规则，**不合法直接中止且零文件写入**。
+4. **领域 MOC 双表联动（Stage 1 候选队列 ＋ Stage 2 已读演进表）**：
+   - Stage 1 找文献调用 `save-candidates` 只把核验通过的文献追加到 `01_AI_Papers/Domains/<Domain>.md` 的「待读候选文献队列」（`<!-- CANDIDATE-TABLE-END -->` 上方），**绝不在 `Notes/` 建未读空壳文件**；
+   - Stage 2 平时可先用 `save-doc` 只落盘 `_Brief.md`（领域页「核心论文演进表」只挂 `简介`），后续决定深读或准备组会再补写 `_Notes.md` / `_AdvisorQA.md`，脚本会自动把同一篇论文的 MOC 行原地升级挂齐入口；
+   - Stage 4 跨论文找 Gap 时用 `list-domain` 一键盘点该领域所有已读笔记路径。
 5. **零第三方插件开箱可用**：
    全部看板基于 Obsidian 原生 **Bases（`.base`）** 与 **Properties / Callouts / Mermaid**，不需要折腾 Dataview 或一堆社区插件。
 6. **关于 `99_Templates/`**：
@@ -29,23 +33,32 @@
 
 ```text
 <你的 Obsidian Vault>/
-├── 00_Dashboard/
-│   ├── Welcome_Home.md                 # 双库导航首页
+├── 00_Dashboard/                       # 【总控中枢】
+│   ├── Welcome_Home.md                 # 一区冲刺工作台首页（含 Skill 玩法、8 人分工与口令速查）
+│   ├── Research_Memory.md              # 我的课题主线、硬约束与已排除死胡同（永远不被 --force 覆盖）
 │   ├── Paper_Dashboard.base            # 原生 Bases 三视图论文看板（含 school / reading_priority / reviewer_decision）
-│   └── Ideas_Dashboard.base            # 原生 Bases 我的想法与待问问题看板
-├── 01_AI_Papers/                       # 【AI 论文阅读库】
-│   ├── Domains/                        # 领域地图 MOC（读同领域论文自动增量追加一行）
+│   ├── Ideas_Dashboard.base            # 原生 Bases 我的想法与待问问题看板
+│   └── WorkLog_Dashboard.base          # 原生 Bases 每日科研推进与周复盘看板
+├── 01_AI_Papers/                       # 【核心库 1：别人做了什么】
+│   ├── README_论文阅读库指南.md          # 本库结构、防覆盖规则与阅读/模板说明
+│   ├── Domains/                        # 领域地图 MOC（已读核心演进表 ＋ Stage 1 待读候选文献队列）
 │   ├── Concepts/                       # 按需沉淀的核心概念词卡
 │   └── Notes/
 │       └── 2026-Wu-SpaceMind/          # 每篇论文一个小包
 │           ├── 2026-Wu-SpaceMind_Brief.md
 │           ├── 2026-Wu-SpaceMind_Notes.md
 │           └── 2026-Wu-SpaceMind_AdvisorQA.md
-├── 02_My_Ideas/                        # 【我的想法库 — 人类主权区】
-│   ├── Inbox/                          # 日常闪念速记
-│   ├── Sparks/                         # 读论文催生的 Research Idea（反向双链回论文）
+├── 02_My_Ideas/                        # 【核心库 2：我可以做什么（人类主权区）】
+│   ├── README_我的想法库指南.md          # 两档演进用法与模板指引
+│   ├── Inbox/                          # 一句话零负担闪念速记
+│   ├── Sparks/                         # 带先例排雷与 E0 量级判定的立题卡（双链回论文）
 │   └── Questions/                      # 待请教导师的学术困惑
-└── 99_Templates/                       # 可选：手动建卡片的复用模板（不用可删）
+├── 03_Daily_Logs/                      # 【核心库 3：我推进了什么】
+│   ├── README_每日工作与周复盘指南.md    # 对话即归档三问法、状态动词与周复盘说明
+│   ├── 2026-12-01 多终端耦合建模.md     # 对话即归档日结（按具体推进事项命名）
+│   └── 2026-W49 周复盘与周报草稿.md    # 周末复盘汇总（入库后必在对话框通知）
+└── 99_Templates/                       # 【手动模板工具箱】
+    └── README_模板使用指南.md            # 4 份原生模板用途与 30 秒绑定步骤
 ```
 
 ---
@@ -73,6 +86,7 @@
        "idea_inbox": "02_My_Ideas/Inbox",
        "idea_sparks": "02_My_Ideas/Sparks",
        "idea_questions": "02_My_Ideas/Questions",
+       "daily_logs": "03_Daily_Logs",
        "templates": "99_Templates"
      }
    }
@@ -101,8 +115,9 @@
     "ai_domains": "Papers/AI_Reading/Domains",
     "ai_concepts": "Papers/AI_Reading/Concepts",
     "idea_inbox": "My_Ideas/Inbox",
-    "idea_sparks": "My_Ideas/Sparks",
+    "idea_sparks": "Papers/Idea_研究想法灵感库",
     "idea_questions": "My_Ideas/Questions",
+    "daily_logs": "每日工作总结",
     "templates": "Papers/99_Templates"
   }
 }
@@ -160,22 +175,33 @@ python3 <SKILL_DIR>/scripts/init_obsidian_vault.py
 python3 <SKILL_DIR>/scripts/init_obsidian_vault.py
 python3 <SKILL_DIR>/scripts/init_obsidian_vault.py --force
 
-# 2. 打包写入一篇论文的 3 个文件 + 自动更新领域 MOC（自动保留已有手写保护区）
+# 2. 写前纯校验某篇笔记的 YAML 语法与类型（不落盘）
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py validate \
+  --file /tmp/demo_brief.md --role brief
+
+# 3. 按需保存单篇文档（速览 / 精读 / 组会准备），自动按 DOI / arXiv ID 区分同名论文
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-doc \
+  --role brief --file /tmp/demo_brief.md \
+  --stem 2026-Wu-SpaceMind --arxiv-id 2604.14399 \
+  --domain On-Orbit-Servicing --moc-summary "一句话核心定位"
+
+# 4. 完整三件套原子落盘（3 个文件全部通过 YAML 校验才写入，自动保护同论文手写区）
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-bundle \
   --brief-file /tmp/demo_brief.md \
   --notes-file /tmp/demo_notes.md \
   --qa-file /tmp/demo_qa.md \
   --stem 2026-Wu-SpaceMind \
+  --arxiv-id 2604.14399 \
   --domain On-Orbit-Servicing \
   --moc-summary "一句话核心定位"
 
-# 3. 追加一次模拟导师过招复盘到 _AdvisorQA.md 底部保护区
+# 5. 追加一次模拟导师过招复盘到 _AdvisorQA.md 底部保护区
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py append-sparring \
   --note 2026-Wu-SpaceMind \
   --persona "🦊 老狐狸·权威挑剔型" \
   --content-file /tmp/recap.md
 
-# 4. 新建一条个人想法或待问问题到 02_My_Ideas/{Sparks,Questions,Inbox}/（绝不覆盖同名文件）
+# 6. 新建一条个人想法或待问问题到 02_My_Ideas/{Sparks,Questions,Inbox}/（绝不覆盖同名文件）
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-idea \
   --kind spark \
   --title "VLM外环+CBF内环双环在轨逼近" \
@@ -184,12 +210,57 @@ python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-idea \
   --inspired-by 2026-Wu-SpaceMind_Notes \
   --content-file /tmp/idea.md
 
-# 5. 按需创建或追加一张概念词卡到 01_AI_Papers/Concepts/
+# 7. 按需创建或追加一张概念词卡到 01_AI_Papers/Concepts/
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-concept \
   --name Control-Barrier-Function \
   --domain On-Orbit-Servicing \
   --from-paper 2026-Wu-SpaceMind_Notes \
   --content-file /tmp/concept.md
+
+# 8. Stage 1：四步检索漏斗（术语探针 -> 概念块检索 -> 种子双向滚雪球 -> 合并写入待读队列 -> 导出知网/WOS检索式）
+python3 <SKILL_DIR>/scripts/search_papers.py probe \
+  --query "satellite maneuver optical link pointing"
+
+python3 <SKILL_DIR>/scripts/search_papers.py search \
+  --blocks "on-orbit servicing|spacecraft proximity" "vision-language|embodied agent" \
+  --sources openalex,arxiv,crossref,s2 --from-year 2023 --limit 10 \
+  --angle "主线检索" --out /tmp/mainstream.json
+
+python3 <SKILL_DIR>/scripts/search_papers.py snowball \
+  --seeds 10.1016/j.actaastro.2026.09.004 2604.14399 \
+  --direction both --limit 10 --out /tmp/snowball.json
+
+python3 <SKILL_DIR>/scripts/search_papers.py verify --arxiv-id 2604.14399
+
+python3 <SKILL_DIR>/scripts/search_papers.py dedup \
+  /tmp/mainstream.json /tmp/snowball.json --sort balanced --out /tmp/merged.json
+
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-candidates \
+  --domain On-Orbit-Servicing --school automation-control \
+  --input-json /tmp/merged.json
+
+python3 <SKILL_DIR>/scripts/search_papers.py export-queries \
+  --blocks "on-orbit servicing|spacecraft proximity" "vision-language|embodied agent" \
+  --zh-blocks "在轨服务|空间机器人" "视觉语言|具身智能" --from-year 2022
+
+# 9. Stage 4：一键盘点同一领域已读论文（供跨论文横向对比与找 Gap）
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py list-domain \
+  --domain On-Orbit-Servicing
+
+# 10. 日常科研管家：课题记忆卡、每日工作总结（YYYY-MM-DD 主题.md）、周末复盘与只读库体检
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py memory --action show
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py memory --action update \
+  --school automation-control --content-file /tmp/my_memory.md
+
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-daily \
+  --theme "光压仿真未标定对照与敏感性进展" --date 2026-12-01 \
+  --domain On-Orbit-Servicing --related-papers 2026-Wu-SpaceMind_Notes \
+  --content-file /tmp/daily.md
+
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py vault-status --days 7
+
+python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-weekly \
+  --title "周复盘与周报草稿" --content-file /tmp/weekly.md
 ```
 
 ---

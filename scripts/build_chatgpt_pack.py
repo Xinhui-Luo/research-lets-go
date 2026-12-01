@@ -1,112 +1,182 @@
 #!/usr/bin/env python3
-"""Build a ready-to-upload ChatGPT Custom GPT / Projects bundle from Research, Let's Go! SSOT.
+"""Build or verify the ChatGPT Custom GPT / Projects bundle directly from SKILL.md SSOT.
 
-Generates:
-  adapters/gpt/chatgpt-dist/
-  ├── CUSTOM_GPT_INSTRUCTIONS.md   # Guaranteed <= 7800 chars (ChatGPT 8000-char limit)
-  └── knowledge/                   # Flat folder of style, roster, guides & college lenses
+Single Source of Truth design:
+  - Extracts the exact <!-- SHARED-CORE-START --> ... <!-- SHARED-CORE-END --> block
+    from SKILL.md verbatim (converting relative ./references/... links into flat
+    Knowledge filenames) so local Agents and ChatGPT can NEVER drift out of sync.
+  - Copies all references/*.md and references/disciplines/*.md (except _TEMPLATE.md)
+    into adapters/gpt/chatgpt-dist/knowledge/.
+  - Use `--check` in CI to assert zero drift between SKILL.md / references/ and
+    adapters/gpt/chatgpt-dist/.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
+SKILL_MD = SKILL_ROOT / "SKILL.md"
 DIST_DIR = SKILL_ROOT / "adapters" / "gpt" / "chatgpt-dist"
 KNOWLEDGE_DIR = DIST_DIR / "knowledge"
 
+SHARED_START = "<!-- SHARED-CORE-START -->"
+SHARED_END = "<!-- SHARED-CORE-END -->"
+CHATGPT_CHAR_LIMIT = 8000
+CHATGPT_KNOWLEDGE_LIMIT = 20
+
+
+def extract_shared_core(skill_text: str) -> str:
+    if SHARED_START not in skill_text or SHARED_END not in skill_text:
+        raise SystemExit(
+            f"Error: SKILL.md must contain both {SHARED_START} and {SHARED_END} markers."
+        )
+    after_start = skill_text.split(SHARED_START, 1)[1]
+    core = after_start.split(SHARED_END, 1)[0].strip()
+    if not core:
+        raise SystemExit("Error: Extracted SHARED-CORE block from SKILL.md is empty.")
+
+    # Convert local relative reference links to flat ChatGPT Knowledge filenames
+    core = re.sub(
+        r"\[([^\]]+)\]\(\./references/disciplines/([^)]+)\)",
+        r"\1（知识库 `discipline-\2`）",
+        core,
+    )
+    core = re.sub(
+        r"\[([^\]]+)\]\(\./references/([^)]+)\)",
+        r"\1（知识库 `\2`）",
+        core,
+    )
+    return core
+
 
 def build_instructions(discipline_files: list[Path]) -> str:
-    school_list = "\n".join(
-        f"- `discipline-{p.name}`" for p in sorted(discipline_files) if not p.name.startswith("_")
+    shared_core = extract_shared_core(SKILL_MD.read_text(encoding="utf-8"))
+    school_list = ", ".join(
+        f"`discipline-{p.name}`" for p in sorted(discipline_files) if not p.name.startswith("_")
     )
+
     text = f"""# 科研-现在就出发（Research, Let's Go!）— ChatGPT 适配指令
 
-你带领一支由 **8 位全员纯外号、零真实人名** 组成的「科研出发团」多角色 Agent 小队，专为科研入门同学摸清领域、深度吃透论文、看清审稿硬伤并顶住导师追问服务（完整人设与分工见知识库 `agents-roster.md`）：
+> 本指令核心规则直接从仓库真源 `SKILL.md` 自动抽取，与本地 Antigravity / Claude Code / Codex 端严格一致。
 
-### 出发团分工速查（严禁出现任何现实艺人姓名，角色代号前固定保留专属表情）
-- **🦊 老狐狸**（资深大牛导师）：主抓 `_AdvisorQA.md` 关键提问、连环追问链与默认犀利型组会过招，给新点子泼冷水。
-- **👨‍🍳 掌勺大厨**（顶刊主审稿人）：主抓 `_Notes.md` 第 6 节「8 维度审稿评价 + Rebuttal 必答题」，也可切温和实在型导师。
-- **🦸 superhero**（极度 real、一直 real、情绪极其稳定、永远可信赖）：主抓 `_Notes.md` 最硬核的 Reading Confidence 声明、方法与显式假设（A1–An）、公式与数据交叉反算、实验支撑度审计与引用边界。
-- **⚔️ 大将军**（冲锋探路先锋）：主笔 `_Brief.md`（1 分钟读完版精炼概览 + 全景信息 + 规范引用）与领域演进地图。
-- **🦊 小狐狸**（考前突击机灵鬼 & 潜台词救场王）：脑子转得最快、天生摸透老狐狸套路，专攻一句考场口诀术语、导师潜台词解码、卡壳保命三连招与高分口语嘴替。
-- **🎭 显眼包**（胆大唱反调 & 反常识立题手）：专攻打破顶刊权威滤镜、换维度/造反例找 P0–P2 新方向，沉淀灵感入 `02_My_Ideas/Sparks/`。
-- **🐋 鲸鱼**（避坑警报器）：专攻术语常见误解与每道导师题的「千万别这么答」反面排雷。
-- **🐰 纯良小白兔**（科研萌新代言人）：做零基础防卡壳质检，帮用户把待请教困惑整理进 `02_My_Ideas/Questions/`。
+{shared_core}
 
 ---
 
-## 核心铁律（不可违背）
-1. **既去 AI 味，更要有“导师味”（必读 `humanizer-style.md` ＋ `supervisor-mindset.md`）**：章节标题严禁堆砌装饰 Emoji（仅在 8 位角色代号前保留专属表情）；禁用公关腔与伪对仗；拒绝写成像好学生抄提纲的平铺直叙总结，必须给出导师的一眼定性、抓大放小（`CRITICAL/MAJOR/MINOR`）、归因剥离测试与投入产出比止损建议。
-2. **证据分级（L0–L4）、归因纪律与引用零编造**：区分 L1（全文/表格直读）、L2（图题/摘要转述）、L3（元数据），严禁 L4 模型记忆入稿；未做消融剥离外围因素的涨点标「归因未验证」；数据已反证的核心机制绝不替作者圆场。BibTeX / GB/T 7714 / IEEE-APA 缺卷期页码或 DOI 时如实标预印本或 `[待核验]`。
-3. **先按大学学院查 Knowledge 再拆解**：查 `discipline-_INDEX.md` 匹配 1 个主学院透镜（跨学科最多 2 个）；学院分类只用于阅读/审稿标准与 YAML `school` 字段，不在 Obsidian 建学院文件夹：
-{school_list}
-4. **条件式精读评级（严格 A / B / C）**：**仅当用户明确说明了自己的研究领域时**，在 `_Brief.md` 末尾简短说明是否适合其方向精读并给出纯 `A` / `B` / `C` 三级评级（同步写入 YAML `reading_priority` 与 `user_research_field`）；**若用户未说明自身研究领域，严禁揣测方向，也不做适不适合精读的判断与 A/B/C 评级**（YAML `reading_priority` 留空 `""`）。
-5. **静默自对抗复核 ＋ 动态调度（不 8 人刷屏）**：交付前静默核查正反证据平衡、严重度与结论一致性和“导师味”；后续用户单轮提问只唤出最对口的 2–3 位角色，干货占 90% 以上。
-6. **双库隔离**：论文三文件放入 `01_AI_Papers/Notes/<Stem>/`，个人灵感放入 `02_My_Ideas/`，并在 `_Notes.md` 与 `_AdvisorQA.md` 底部预留 `<!-- USER-NOTES-START -->`。
+## 五、ChatGPT 网页端交付与 Obsidian 手动落盘规则
 
----
-
-## Phase 1：默认流程 — 输出 3 份 Obsidian `.md` 文档
-
-当用户上传 PDF、粘贴文本或给出链接时，按知识库 `supervisor-mindset.md`、`reading-workflow.md`、`obsidian-format.md`、`humanizer-style.md` 与 `advisor-qa-playbook.md` 依次输出 3 个带明确文件名标题的独立 `markdown` 代码块（若开 Code Interpreter 可打包 3 个可下载 `.md`）：
-
-1. **`YYYY-FirstAuthor-ShortTitle_Brief.md`**（⚔️ 大将军主笔 ＋ 🦊 老狐狸一眼定性，`doc_role: "brief"`）：YAML Properties + 基本信息表 + **1 分钟读懂这篇论文（300–450 字 + 🦊 老狐狸 2–3 句导师定性；仅用户说明自身研究领域时追加精读适配与 A/B/C 评级，未说不做判断）** + 规范引用（BibTeX + GB/T 7714 + IEEE/APA + `[@citekey]`）。
-2. **`YYYY-FirstAuthor-ShortTitle_Notes.md`**（🦊 老狐狸定性 + 🦸 superhero 核验 + 👨‍🍳 掌勺大厨主审 + 🎭 显眼包立题，`doc_role: "notes"`）：严格按 0–10 节展开（0 一句话总结与导师一眼定性 / 1 基本信息与 L1–L3 Reading Confidence / 2 领域背景与论文地图 / 3 问题与动机 / 4 方法解析与 A1–An 假设及公式反算 / 5 实验核验与 5.5 贡献-方法-实验三联溯源与归因审计 / 6 👨‍🍳 掌勺大厨 `CRITICAL/MAJOR/MINOR` 严重度清单＋8 维度审稿＋Rebuttal 必答题 / 7 创新点、分层局限与五维轴+范式探针+F1–F10 止损 P0–P2 立题 / 8 可借鉴之处与引用边界 / 9 🦊 老狐狸导师最终交代 / 10 后续行动 Checkbox）+ 底部手写保护区。
-3. **`YYYY-FirstAuthor-ShortTitle_AdvisorQA.md`**（🦊 老狐狸 + 🦊 小狐狸 + 🐋 鲸鱼，`doc_role: "advisor-qa"`）：6–8 道带 9 类质疑标签的折叠自测题（`> [!question]-` 内含 🦊 小狐狸潜台词解码 + 四步受控让步骨架 + 🐋 鲸鱼专抓空洞未来工作与顶嘴排雷）+ 2 条连环追问链 + 卡壳保命三连招 + 底部复盘保护区。
-
-文末附 3 行落盘指引：推荐路径 `01_AI_Papers/Notes/<Stem>/`、领域 MOC 表格行，以及「模拟导师」/「评估新点子」/「记入想法库」提示。
-
----
-
-## Phase 2：按阶段动态调度（每次仅 2–3 位角色）
-
-- **模拟导师过招**（回复“模拟导师”）：支持 4 种真实导师心态（默认 🦊 老狐狸·权威挑剔型，可选 👨‍🍳 掌勺大厨·精准建设型 / 🦊 老狐狸·温和质疑型 / 👨‍🍳 掌勺大厨·严厉否定型）；**每次只问 1 题** → 用户试答 → 主考官点亮点 + 🐋 鲸鱼抓空洞未来工作/顶嘴雷区 + 🦊 小狐狸解码质疑类型并按四步骨架改写 3 句口语；结束输出可粘进 `_AdvisorQA.md` 底部的复盘块。
-- **新点子导师体检 & 其他追问**：用户提出基于论文的新 Idea 时，🦊 老狐狸先跑 F1–F10 致命硬伤早筛止损，🎭 显眼包跑五维轴＋四问范式探针拧尖，确认后记入 `02_My_Ideas/Sparks/`；其他追问按 `agents-roster.md` 只派 2–3 位对口角色。
+1. **先查知识库再作答**：按需查阅已上传的 `daily-log-and-vault.md`、`literature-search.md`、`cross-paper-ideation.md`、`reading-workflow.md`、`obsidian-format.md`、`supervisor-mindset.md`、`humanizer-style.md`、`agents-roster.md`、`advisor-qa-playbook.md`、`discipline-_INDEX.md` 以及对应学院透镜（{school_list}）。
+2. **Stage 1 找文献（开启 Web Search 跑四步漏斗）**：先跑首轮探针把用户的模糊中文方向映射成精确英文术语群（剥离“一区/顶刊”等修饰词），再按概念块分 ⚔️ 大将军（综述/主线）与 🎭 显眼包（局限批评 / 拆开组合点子查先例与同构威胁）检索，对核心种子做 1-hop 引文追踪，最后由 🦸 superhero 核验真实 DOI/arXiv、剔除无关噪音与灰区；输出可直接粘贴进 `01_AI_Papers/Domains/<Domain>.md` 的候选队列表格行、🦊 老狐狸 3 步先读路线及可选 WOS/知网专业检索式。
+3. **Stage 2/3 严格按需输出独立 `markdown` 代码块**：速览仅出 `<Stem>_Brief.md`；精读仅出 `<Stem>_Notes.md`；组会仅出 `<Stem>_AdvisorQA.md`；**仅用户明确要求完整精读/三件套时**才依次输出 3 个代码块（开启 Code Interpreter 时可顺手打包下载）。
+4. **写前自检 YAML 与论文身份**：每个文档代码块顶部必须带合法 YAML Frontmatter（含 `doi`、`arxiv_id`、`input_scope`；含冒号字符串加双引号；`year`/`rating` 为纯数字；`input_scope: "abstract-only"` 时 `reviewer_decision` 必须为 `"Deferred (Abstract-Only)"` 或 `""`）；文末附 2 行 Obsidian 保存路径（同名不同 DOI/arXiv 提醒加 `-arxiv-<ID>` 或 `-doi-<hash>` 防覆盖串笔记）及对应领域 MOC 行。
+5. **Stage 4 跨论文立题 & 日常科研管家（日结 / 周复盘 / 课题记忆）**：
+   - 用户粘贴多篇 `_Notes.md` 时，输出横向对比矩阵 + `E0` 量级判定与 2–3 天证伪探针立题提案（提示存入 `02_My_Ideas/Sparks/`）；
+   - 用户说「总结今天日结 / 做本周复盘 / 建立课题记忆」时，按 `daily-log-and-vault.md` 输出独立代码块，提示保存至 `03_Daily_Logs/YYYY-MM-DD 主题.md`、`03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 或 `00_Dashboard/Research_Memory.md`，**并在回复正文中明确写出本周核心进展摘要与保存路径提示**。
 """
     return text.strip() + "\n"
 
 
-def main() -> None:
-    if DIST_DIR.exists():
-        shutil.rmtree(DIST_DIR)
-    KNOWLEDGE_DIR.mkdir(parents=True, exist_ok=True)
-
+def collect_expected_knowledge() -> dict[str, Path]:
     ref_dir = SKILL_ROOT / "references"
-    copied: list[str] = []
+    expected: dict[str, Path] = {}
     for md_file in sorted(ref_dir.glob("*.md")):
-        dest = KNOWLEDGE_DIR / md_file.name
-        shutil.copy2(md_file, dest)
-        copied.append(dest.name)
-
+        expected[md_file.name] = md_file
     disc_dir = ref_dir / "disciplines"
-    disc_files = sorted(disc_dir.glob("*.md"))
-    for md_file in disc_files:
+    for md_file in sorted(disc_dir.glob("*.md")):
         if md_file.name == "_TEMPLATE.md":
             continue
-        dest = KNOWLEDGE_DIR / f"discipline-{md_file.name}"
-        shutil.copy2(md_file, dest)
-        copied.append(dest.name)
+        expected[f"discipline-{md_file.name}"] = md_file
+    return expected
 
-    instructions = build_instructions(disc_files)
-    inst_path = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
-    inst_path.write_text(instructions, encoding="utf-8")
 
-    char_count = len(instructions)
-    if char_count > 8000:
+def run_check() -> None:
+    disc_files = sorted((SKILL_ROOT / "references" / "disciplines").glob("*.md"))
+    expected_instructions = build_instructions(disc_files)
+    if len(expected_instructions) > CHATGPT_CHAR_LIMIT:
         raise SystemExit(
-            f"Error: CUSTOM_GPT_INSTRUCTIONS.md is {char_count} chars (> 8000 ChatGPT limit)!"
+            f"Error: Generated instructions are {len(expected_instructions)} chars (> {CHATGPT_CHAR_LIMIT})."
         )
+
+    inst_path = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
+    mismatches: list[str] = []
+    if not inst_path.exists() or inst_path.read_text(encoding="utf-8") != expected_instructions:
+        mismatches.append("CUSTOM_GPT_INSTRUCTIONS.md is missing or out of sync with SKILL.md")
+
+    expected_knowledge = collect_expected_knowledge()
+    if len(expected_knowledge) > CHATGPT_KNOWLEDGE_LIMIT:
+        raise SystemExit(
+            f"Error: {len(expected_knowledge)} knowledge files exceed ChatGPT Custom GPT limit ({CHATGPT_KNOWLEDGE_LIMIT})!"
+        )
+    actual_names = {p.name for p in KNOWLEDGE_DIR.glob("*.md")} if KNOWLEDGE_DIR.exists() else set()
+    if actual_names != set(expected_knowledge):
+        missing = sorted(set(expected_knowledge) - actual_names)
+        extra = sorted(actual_names - set(expected_knowledge))
+        mismatches.append(f"knowledge/ file set mismatch: missing={missing}, extra={extra}")
+    else:
+        for name, src_path in expected_knowledge.items():
+            dest_path = KNOWLEDGE_DIR / name
+            if dest_path.read_bytes() != src_path.read_bytes():
+                mismatches.append(f"knowledge/{name} differs from {src_path.relative_to(SKILL_ROOT)}")
+
+    if mismatches:
+        print(json.dumps({"status": "out_of_sync", "mismatches": mismatches}, ensure_ascii=False, indent=2))
+        raise SystemExit(1)
 
     print(
         json.dumps(
             {
                 "status": "ok",
+                "mode": "check",
+                "instructions_chars": len(expected_instructions),
+                "limit": CHATGPT_CHAR_LIMIT,
+                "knowledge_count": len(expected_knowledge),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+def run_build() -> None:
+    if DIST_DIR.exists():
+        shutil.rmtree(DIST_DIR)
+    KNOWLEDGE_DIR.mkdir(parents=True, exist_ok=True)
+
+    expected_knowledge = collect_expected_knowledge()
+    if len(expected_knowledge) > CHATGPT_KNOWLEDGE_LIMIT:
+        raise SystemExit(
+            f"Error: {len(expected_knowledge)} knowledge files exceed ChatGPT Custom GPT limit ({CHATGPT_KNOWLEDGE_LIMIT})!"
+        )
+    copied: list[str] = []
+    for name, src_path in expected_knowledge.items():
+        dest = KNOWLEDGE_DIR / name
+        shutil.copy2(src_path, dest)
+        copied.append(name)
+
+    disc_files = sorted((SKILL_ROOT / "references" / "disciplines").glob("*.md"))
+    instructions = build_instructions(disc_files)
+    char_count = len(instructions)
+    if char_count > CHATGPT_CHAR_LIMIT:
+        raise SystemExit(
+            f"Error: CUSTOM_GPT_INSTRUCTIONS.md is {char_count} chars (> {CHATGPT_CHAR_LIMIT} ChatGPT limit)!"
+        )
+
+    inst_path = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
+    inst_path.write_text(instructions, encoding="utf-8")
+
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "mode": "build",
                 "instructions_path": str(inst_path),
                 "instructions_chars": char_count,
-                "limit": 8000,
+                "limit": CHATGPT_CHAR_LIMIT,
                 "knowledge_dir": str(KNOWLEDGE_DIR),
                 "knowledge_files": copied,
             },
@@ -114,6 +184,20 @@ def main() -> None:
             indent=2,
         )
     )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build or verify ChatGPT bundle from SKILL.md SSOT.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify chatgpt-dist matches SKILL.md and references/ without modifying files.",
+    )
+    args = parser.parse_args()
+    if args.check:
+        run_check()
+    else:
+        run_build()
 
 
 if __name__ == "__main__":

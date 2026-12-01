@@ -6,27 +6,36 @@
 
 ---
 
-## 一、目录结构：极简双核心隔离区
+## 一、目录结构：「一区冲刺」科研工作台（一中枢 · 三核心库）
 
 ```text
 <ObsidianVault>/
-├── 00_Dashboard/
-│   ├── Welcome_Home.md               # 导航首页（双核心入口与使用说明）
+├── 00_Dashboard/                     # 【总控中枢：全景导航、课题记忆与原生看板】
+│   ├── Welcome_Home.md               # 一区冲刺总导航首页（含 Skill 玩法、8 人分工与口令速查）
+│   ├── Research_Memory.md            # 我的课题主线、硬约束与已排除死胡同（AI 每次先对齐）
 │   ├── Paper_Dashboard.base          # 原生 Bases 三视图论文看板（Brief / Notes / AdvisorQA）
-│   └── Ideas_Dashboard.base          # 原生 Bases 我的想法与待问问题看板
-├── 01_AI_Papers/                     # 【区 1：AI 论文阅读库 — Skill 主写入区】
-│   ├── Domains/                      # 领域地图 MOC（一行挂齐 3 份文档入口与审稿结论）
+│   ├── Ideas_Dashboard.base          # 原生 Bases 我的想法与待问问题看板
+│   └── WorkLog_Dashboard.base        # 原生 Bases 每日科研推进与周复盘台账
+├── 01_AI_Papers/                     # 【核心库 1：AI 论文阅读库 — 别人做了什么】
+│   ├── README_论文阅读库指南.md        # 本库存放规则、阅读动线与模板/看板说明
+│   ├── Domains/                      # 领域地图 MOC（上方已读核心演进表 ＋ 下方待读候选队列）
 │   ├── Concepts/                     # 按需沉淀的核心概念词卡
-│   └── Notes/                        # 每篇论文一个小包，整齐存放 3 个独立 md：
+│   └── Notes/                        # 每篇论文一个小包，按需存放 1–3 个独立 md：
 │       └── 2025-Smith-Demo/
 │           ├── 2025-Smith-Demo_Brief.md      # 1 分钟论文简介 + 规范引用
 │           ├── 2025-Smith-Demo_Notes.md      # 0-10 节深度精读 + 8 维模拟审稿审核
 │           └── 2025-Smith-Demo_AdvisorQA.md  # 导师关键提问 + 潜台词解码 + 救场攻略
-├── 02_My_Ideas/                      # 【区 2：我的想法库 — 纯人类主权区，AI 绝不擅自覆写】
-│   ├── Inbox/                        # 闪念与组会灵感速记
-│   ├── Sparks/                       # 读论文催生的 Research Idea（反向双链挂回论文）
-│   └── Questions/                    # 待向导师请教的学术困惑
-└── 99_Templates/                     # 可选：手动新建笔记时的复用模板（不用可删，不影响脚本）
+├── 02_My_Ideas/                      # 【核心库 2：我的想法库 — 我可以做什么（人类主权区）】
+│   ├── README_我的想法库指南.md        # 闪念快记 vs 立题深挖用法与模板指引
+│   ├── Inbox/                        # 一句话零负担闪念速记
+│   ├── Sparks/                       # 带先例排雷与 E0 量级判定的立题卡（双链挂回论文）
+│   └── Questions/                    # 待向导师请教的学术困惑（带初步猜测）
+├── 03_Daily_Logs/                    # 【核心库 3：每日推进与周结库 — 我推进了什么】
+│   ├── README_每日工作与周复盘指南.md  # 对话即归档三问法、状态动词规范与周复盘说明
+│   ├── 2026-12-01 主题名称.md         # 对话即归档日结（按具体推进事项命名，日期后空一格）
+│   └── 2026-W49 周复盘与周报草稿.md    # 周末汇总复盘（入库后必须在聊天窗口向用户报备）
+└── 99_Templates/                     # 【手动模板区：原生核心模板插件即插即用】
+    └── README_模板使用指南.md          # 4 份模板用途与零插件设置步骤
 ```
 
 > **为什么文件名要带前缀 `<Stem>_Brief.md` 而不只叫 `Brief.md`？**
@@ -34,17 +43,22 @@
 
 ---
 
-## 二、三份文件的严格 YAML Properties Schema
+## 二、严格 YAML Properties Schema（含论文身份字段与写前强校验）
 
-严守字段类型（`year`/`rating` 必须为纯数字、`date_read` 必须为 `YYYY-MM-DD`、`authors`/`concepts`/`tags` 必须为 YAML 列表），避免 Obsidian Bases 排序筛选失效。
+`save_to_obsidian.py` 在写任何文件前执行**零依赖严格 YAML 语法与类型校验**（拒绝未闭合引号、Tab 缩进、未加引号的 `: `、重复键、字符串形式的 `year`/`rating`、非法日期以及「仅摘要却带录用评级」）；**任一错误直接中止且零文件落盘**。
 
-### 1. `<Stem>_Brief.md`（1 分钟简介 + 引用）
+同时，所有论文文件通过 **`doi`**、**`arxiv_id`**（比较时自动忽略 `v1/v2` 版本号）及规范化标题识别唯一身份：**两篇不同论文即便 `<Stem>` 同名，脚本也会自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 后缀并重写内部互链，绝不覆盖原正文，绝不串用另一篇论文的 `<!-- USER-NOTES-START -->` 手写保护区。**
+
+### 1. `<Stem>_Brief.md`（速览：1 分钟简介 + 导师定性 + 引用）
 ```yaml
 ---
 title: "论文完整标题"
 short_title: "简短名称"
 paper_id: "2025-Smith-Demo"
 doc_role: "brief"
+doi: ""                         # 有则必填（如 "10.1109/TAC.2025.123456"），无则留空 ""
+arxiv_id: "2504.12345"          # 有则必填（如 "2504.12345" 或 "2504.12345v1"），无则留空 ""
+input_scope: "full-text"        # full-text | abstract-only | partial
 authors:
   - "First Author"
   - "Second Author"
@@ -57,8 +71,8 @@ user_research_field: ""         # 仅用户明确告知自身研究领域时填�
 reading_priority: ""            # 仅填 "A" / "B" / "C"；用户未说明研究领域时必须留空 ""
 status: "reading"
 rating: 4
-date_read: 2026-11-29
-source: "https://arxiv.org/abs/xxxx.xxxxx"
+date_read: 2026-11-30
+source: "https://arxiv.org/abs/2504.12345"
 code_url: ""
 notes_link: "[[2025-Smith-Demo_Notes]]"
 qa_link: "[[2025-Smith-Demo_AdvisorQA]]"
@@ -69,13 +83,16 @@ tags:
 ---
 ```
 
-### 2. `<Stem>_Notes.md`（深度精读 + 8 维模拟审稿）
+### 2. `<Stem>_Notes.md`（精读：贡献→方法→证据溯源 + 模拟审稿）
 ```yaml
 ---
 title: "论文完整标题 — 精读与审稿审核"
 short_title: "简短名称"
 paper_id: "2025-Smith-Demo"
 doc_role: "notes"
+doi: ""
+arxiv_id: "2504.12345"
+input_scope: "full-text"        # 若为 "abstract-only"，reviewer_decision 必须为 "Deferred (Abstract-Only)" 或 ""
 year: 2025
 venue: "IEEE TAC / NeurIPS / AER"
 school: "automation-control"
@@ -83,13 +100,13 @@ domain: "[[Model-Predictive-Control]]"
 concepts:
   - "[[Lyapunov-Stability]]"
 citekey: "smith2025demo"
-user_research_field: ""         # 仅用户明确告知自身研究领域时填写；未说留空
-reading_priority: ""            # 仅填 "A" / "B" / "C"；用户未说明研究领域时必须留空 ""
+user_research_field: ""
+reading_priority: ""
 status: "reading"
 reviewer_decision: "Borderline (Major Revision)"
 reviewer_confidence: "High"
 rating: 4
-date_read: 2026-11-29
+date_read: 2026-11-30
 brief_link: "[[2025-Smith-Demo_Brief]]"
 qa_link: "[[2025-Smith-Demo_AdvisorQA]]"
 tags:
@@ -100,18 +117,21 @@ tags:
 ---
 ```
 
-### 3. `<Stem>_AdvisorQA.md`（导师关键提问）
+### 3. `<Stem>_AdvisorQA.md`（组会准备：导师关键提问）
 ```yaml
 ---
 title: "论文完整标题 — 导师关键提问与过招"
 short_title: "简短名称"
 paper_id: "2025-Smith-Demo"
 doc_role: "advisor-qa"
+doi: ""
+arxiv_id: "2504.12345"
+input_scope: "full-text"
 year: 2025
 school: "automation-control"
 domain: "[[Model-Predictive-Control]]"
 status: "prep"
-date_read: 2026-11-29
+date_read: 2026-11-30
 brief_link: "[[2025-Smith-Demo_Brief]]"
 notes_link: "[[2025-Smith-Demo_Notes]]"
 tags:
@@ -246,5 +266,7 @@ tags:
 ## 四、克制双链与人机保护红线
 
 1. **克制打双链**：`authors` 存纯文本列表不打双链；仅对 `domain`、3–5 个核心概念、2–3 篇前置/对比论文、同篇三文档互链及 `02_My_Ideas/` 想法卡打双链。
-2. **领域 MOC 挂齐三入口**：`01_AI_Papers/Domains/<Domain>.md` 每篇只占 1 行，同时链接 `[[<Stem>_Brief|简介]] · [[<Stem>_Notes|精读]] · [[<Stem>_AdvisorQA|导师QA]]`。
-3. **人机分区保护**：`save-bundle` 更新 AI 区域时完整保留 `<!-- USER-NOTES-START -->` 之后的手写内容与过招复盘；`02_My_Ideas/` 永远只新建不覆盖。
+2. **领域 MOC 双表联动（选项 A 闭环枢纽）**：`01_AI_Papers/Domains/<Domain>.md` 同时维护两张表：
+   - **已读核心论文演进表**（`<!-- PAPER-TABLE-END -->`）：每篇占 1 行；仅写 `_Brief` 时只挂 `[[<Stem>_Brief|简介]]`，后续补写 `_Notes` 或 `_AdvisorQA` 时自动原地升级并补全审稿结论；
+   - **待读候选文献队列**（`<!-- CANDIDATE-TABLE-END -->`）：由 Stage 1 找文献调用 `save-candidates` 写入经真实 API 核验的候选论文（按 DOI/arXiv 去重，绝不给未读论文乱建空壳笔记）；Stage 4 跨论文立题直接调用 `list-domain` 盘点该领域已读资产。
+3. **身份隔离与人机保护红线**：`save-doc` / `save-bundle` 仅在 DOI / arXiv ID / 规范化标题确认为**同一篇论文**时才允许原地更新并保留 `<!-- USER-NOTES-START -->` 之后的手写内容；一旦检测到不同论文同名碰撞，自动分目录且绝不继承另一篇论文的手写区；`02_My_Ideas/` 永远只新建不覆盖。

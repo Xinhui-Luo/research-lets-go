@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Initialize a clean, beginner-friendly Research, Let's Go! (科研-现在就出发) Obsidian vault layout.
 
-Separates:
-  - 01_AI_Papers/  (AI-assisted 3-file paper bundles in Notes/<Stem>/, Domain MOCs, Concepts)
-  - 02_My_Ideas/   (Human-owned idea bank: Inbox, Sparks, Questions)
-  - 00_Dashboard/  (Native Obsidian Bases dashboards & welcome hub)
-  - 99_Templates/  (Reusable manual templates)
+"一区冲刺 · 科研工作台" (Top-Tier / Q1-Bound Research Workbench — 1 Hub + 3 Core Libraries):
+  - 00_Dashboard/  (Central Hub: Welcome_Home.md, Research_Memory.md, and 3 native Bases dashboards)
+  - 01_AI_Papers/  (Core Library 1 — Literature: README guide, Notes/<Stem>/, Domain MOCs, Concepts)
+  - 02_My_Ideas/   (Core Library 2 — Original Ideas: README guide, Inbox, Sparks, Questions)
+  - 03_Daily_Logs/ (Core Library 3 — Daily Progress: README guide, `YYYY-MM-DD 主题.md` & `YYYY-Wxx` reviews)
+  - 99_Templates/  (Manual Templates: README guide + 4 zero-plugin core `{{date}}` templates)
 
-Note: University college classification lives in YAML `school` properties and Skill lenses
-only — we intentionally avoid cluttering the vault with nested college folders.
-
-Safe and idempotent: never overwrites existing user files unless --force is passed.
+Safe and idempotent:
+  - Never overwrites existing files unless --force is passed.
+  - `Research_Memory.md` is NEVER overwritten even with --force once created, protecting user memory.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ DEFAULT_FOLDERS = {
     "idea_inbox": "02_My_Ideas/Inbox",
     "idea_sparks": "02_My_Ideas/Sparks",
     "idea_questions": "02_My_Ideas/Questions",
+    "daily_logs": "03_Daily_Logs",
     "templates": "99_Templates",
 }
 
@@ -114,6 +115,7 @@ def make_ideas_dashboard_base(folders: dict[str, str]) -> str:
     return f'''filters:
   and:
     - file.ext == "md"
+    - type != "folder-guide"
     - or:
         - file.inFolder("{sparks_dir}")
         - file.inFolder("{questions_dir}")
@@ -152,35 +154,397 @@ views:
 '''
 
 
+def make_worklog_dashboard_base(folders: dict[str, str]) -> str:
+    daily_dir = folders["daily_logs"]
+    return f'''filters:
+  and:
+    - file.inFolder("{daily_dir}")
+    - file.ext == "md"
+    - or:
+        - log_type == "daily"
+        - log_type == "weekly"
+views:
+  - type: table
+    name: Daily Research Logs
+    filters:
+      and:
+        - log_type == "daily"
+    order:
+      - date
+      - file.name
+      - project
+      - domain
+      - related_papers
+      - related_ideas
+  - type: table
+    name: Weekly Reviews
+    filters:
+      and:
+        - log_type == "weekly"
+    order:
+      - week
+      - date
+      - file.name
+  - type: table
+    name: All Logs & Summaries
+    order:
+      - file.name
+      - log_type
+      - date
+      - project
+'''
+
+
 def make_welcome_home(folders: dict[str, str]) -> str:
     return f"""---
-title: "科研-现在就出发 Home（Research, Let's Go!）"
+title: "科研-现在就出发 · 一区冲刺工作台（Welcome Home）"
 tags:
   - dashboard
   - research-lets-go
 ---
 
-# 科研-现在就出发（Research, Let's Go!）
+# 科研-现在就出发 · 一区冲刺工作台
 
-> [!tip] 双库隔离原则：AI 读的归 AI，你想的归你
-> - **`01_AI_Papers/`（AI 论文阅读库）**：每篇论文在 `{folders['ai_notes']}/<论文简称>/` 下整齐存放 3 份互链文档：1 分钟简介与规范引用（`_Brief`）、深度精读与 8 维审稿审核（`_Notes`）、导师关键提问（`_AdvisorQA`）。学院分类记在 `school` 属性中直接在看板筛选，不建多层学院目录。
-> - **`02_My_Ideas/`（我的想法库）**：个人原创思考主权区，存放闪念、研究点子和待请教导师的困惑，通过双链挂回触发灵感的论文。
+> [!tip] 开箱大吉：祝早日定题、实验全绿、篇篇中一区 / 顶会 Oral！
+> 这是一套**零第三方插件即可开箱运行**的「一中枢 · 三核心库」科研工作台，配套 Agent Skill **`research-lets-go`（科研-现在就出发）** 使用（兼容 Antigravity、Claude Code、Codex CLI 与 ChatGPT）。
+> 它把科研前半程最卡人的四件事彻底串成闭环：**找准文献 → 看清证据与归因 → 扛住导师组会追问 → 把每天的推进和闪念酿成自己的顶刊立题**。
 
-## 快速看板（Obsidian 原生 Bases，零插件可用）
+---
 
-- [[Paper_Dashboard.base|AI 论文三视图看板（简介引用 / 精读审稿 / 导师问答）]]
-- [[Ideas_Dashboard.base|我的想法与问题看板（Ideas Dashboard）]]
+## 一、快速入口：一中枢 · 三核心库
 
-## 目录导航
+### 1. 总控中枢（`{folders['dashboard']}/`）
+- **[[Research_Memory|我的课题主线与约束记忆（先点这里填 3 行！）]]** — 记下你的研究方向、算力/实验硬约束与已排除的死胡同；填好激活后，AI 找文献、自动打 **A/B/C 精读优先级**、写日结都会先对齐它，告别每次重讲背景。
+- **[[Paper_Dashboard.base|AI 论文三视图看板]]** — 按学院、领域、精读优先级与审稿结论筛选全部已读论文。
+- **[[Ideas_Dashboard.base|我的原创想法与待问问题看板]]** — 集中管理闪念、立题卡与组会待请教问题。
+- **[[WorkLog_Dashboard.base|每日科研推进与周复盘台账]]** — 按日期与项目回看每天推进了什么、每周产出了什么。
 
-| 区域 | 目录 | 职责 |
+### 2. 三大核心库与模板区（每个目录内均附详细 `README` 指南）
+
+| 板块定位 | 所在目录 | 这里放什么 | 详细指南与模板入口 |
+| :--- | :--- | :--- | :--- |
+| **核心库一 · 他山之石**<br/>（别人做了什么） | `01_AI_Papers/` | 领域知识地图（含 Stage 1 待读候选队列）、单篇论文速览/精读/组会问答包、核心概念卡 | [[README_论文阅读库指南]]<br/>模板：[[Domain_MOC_Template]] |
+| **核心库二 · 原创主权**<br/>（我可以做什么） | `02_My_Ideas/` | 一句话零负担闪念（`Inbox`）、带先例排雷与 `E0` 量级估算的立题卡（`Sparks`）、待问导师困惑（`Questions`） | [[README_我的想法库指南]]<br/>模板：[[Idea_Spark_Template]] · [[Research_Question_Template]] |
+| **核心库三 · 每日脚印**<br/>（我今天推进了什么） | `{folders['daily_logs']}/` | 对话即归档的 `YYYY-MM-DD 主题.md` 日结三问 ＋ 周末自动汇总的 `YYYY-Wxx 周复盘与周报草稿.md` | [[README_每日工作与周复盘指南]]<br/>模板：[[Daily_Work_Log_Template]] |
+| **手动模板工具箱** | `{folders['templates']}/` | 供你在 Obsidian 内手动新建卡片时一键套用的 4 份原生模板（AI 自动脚本不依赖此目录） | [[README_模板使用指南]] |
+
+---
+
+## 二、这个 Skill 怎么帮你做科研？（核心能力与 8 位搭子）
+
+### 1. 四大看家本领
+1. **「贡献 → 方法 → 证据」三联溯源与归因审计**：不写水词摘要，把作者声称的每条贡献直接拉线到方法模块与消融实验；没剥离大底座或外围工程红利的涨点直接标**「归因未验证」**。
+2. **四步漏斗找文献，零容忍假引用**：从模糊中文方向出发，先跑 `probe` 锚定英文学术真名 → 双路概念块检索 → 种子论文双向引文滚雪球 → 四源去重验真（查无实据的灰区一律剔除），还可一键导出**知网专业检索 / Web of Science** 检索式。
+3. **按需供给 + 仅摘要硬护栏**：平时默认只出轻量 `_Brief.md`（不强塞长文）；只有摘要时只拆「作者声称主张」与「待全文核查清单」，**强制暂缓审稿打分**；同名不同 DOI/arXiv 论文自动分流目录，**绝不覆盖正文、绝不串用手写笔记**。
+4. **对话即归档日结 + 周末 10 分钟出周报**：白天正常跟 AI 推导、调参、读文献，收工前一句话自动生成 `YYYY-MM-DD 主题.md`，周末一句话汇总成周报草稿存入库内并在对话框向你汇报。
+
+### 2. 你的 8 位纯外号科研出发团（单轮只派最对口的 2–3 位，随时可点名）
+
+| 角色代号 | 定位与专长 | 什么时候适合直接点他名？ |
 | :--- | :--- | :--- |
-| 领域地图 | `{folders['ai_domains']}/` | 每个研究方向一张 MOC，读一篇自动追加一行三文档入口 |
-| AI 论文包 | `{folders['ai_notes']}/<Stem>/` | 每篇论文一个小文件夹，装 `_Brief.md`、`_Notes.md`、`_AdvisorQA.md` |
-| 核心概念卡 | `{folders['ai_concepts']}/` | 按需沉淀的跨论文高频概念 |
-| 想法闪念盒 | `{folders['idea_inbox']}/` | 组会与日常阅读的原始念头 |
-| 研究点子库 | `{folders['idea_sparks']}/` | 可验证的改进 Idea 与反例构想（反向双链回论文） |
-| 待请教清单 | `{folders['idea_questions']}/` | 暂时卡壳的问题，见导师前直接打开 |
+| **🦊 老狐狸** | 资深导师 · 品位定性与止损官 | 想听剥掉包装的大实话、排新手先读顺序、给新点子跑 F1–F10 止损 |
+| **👨‍🍳 掌勺大厨** | 顶刊主审稿人 · 硬菜品控官 | 按学院顶刊标准拆 `CRITICAL/MAJOR/MINOR` 硬伤、练 Rebuttal、预审你自己的初稿 |
+| **🦸 superhero** | 逻辑核验官 · 证据与归因定心丸 | 核验文献真伪、推公式、反算表格数字、查归因、严控日结「已完成/拟验证/待确认」 |
+| **⚔️ 大将军** | 冲锋探路先锋 · 速览与引文官 | 搜某方向主线与综述、1 分钟摸清论文干了啥、生成 BibTeX/国标/IEEE 规范引用 |
+| **🦊 小狐狸** | 机灵救场王 · 潜台词解码官 | 把难词压成考场口诀、拆穿导师提问潜台词、把结巴回答改写成 3 句干练组会口语 |
+| **🎭 显眼包** | 拆台立题手 · 五维唱反调官 | 拆开组合点子查先例排雷、打破顶刊滤镜、设计 `E0` 量级粗算与 2–3 天证伪探针 |
+| **🐋 鲸鱼** | 避坑警报器 · 踩雷示范官 | 检查组会发言稿里有没有“放到未来工作解决”“等算力上来就行”这类必被怼的雷句 |
+| **🐰 纯良小白兔** | 萌新代言人 · 零基础质检官 | 跨方向零基础看不懂缩写、符号单位或坐标轴时，替你叫停让团队从头讲透 |
+
+---
+
+## 三、新手直接复制就能用的 6 条高频口令
+
+1. **第一次用先建课题记忆**（建好后读论文自动给 A/B/C 评级）：
+   > `帮我建立课题记忆：我的研究方向是【填写你的方向】，实验/算力约束是【填写约束】，【某常见老路】已有大量先例不再当创新点。`
+2. **只有模糊方向，想找准文献或给点子查重排雷**：
+   > `用 research-lets-go 帮我调研【填写模糊方向或点子】：主线综述和反面先例都要，核验通过后写进 Obsidian 领域待读队列，并给我新手 3 步先读路线。`
+3. **按需读单篇论文**（可指定 `速览` / `精读` / `组会准备` / `完整精读三件套`）：
+   > `用 research-lets-go 精读 /path/to/paper.pdf，重点拆贡献-方法-证据归因并存进 Obsidian。`
+4. **上组会前练嘴皮子（一对一模拟导师过招）**：
+   > `模拟导师`（每次只问 1 题，支持切换：权威挑剔型 / 精准建设型 / 温和质疑型 / 严厉否定型）
+5. **读了几篇同方向论文后，跨论文找 Gap 定立题**：
+   > `基于我 Obsidian 库里【领域名】已读的几篇论文，做一次跨论文横向对比，帮我找 1–2 个能做 E0 量级判定和 2–3 天证伪探针的立题方向。`
+6. **每天收工归档 & 每周末生成周报 + 库体检**：
+   > - 日结：`把咱们今天推进的内容整理成今天的科研日结，存进 Obsidian。`
+   > - 周结：`帮我做本周科研复盘和知识库体检，周总结直接存进库里并在对话框告诉我一声。`
+"""
+
+
+def make_papers_readme(folders: dict[str, str]) -> str:
+    return f"""---
+title: "AI 论文阅读库使用指南（01_AI_Papers）"
+type: "folder-guide"
+tags:
+  - folder-guide
+  - ai-reading
+---
+
+# AI 论文阅读库使用指南（他山之石：别人做了什么）
+
+这里存放所有经 `research-lets-go` 核验检索、速览、精读与组会准备沉淀下来的文献资产。核心目标是帮你看清**「别人到底做到了哪一步、结论有多少真实证据支撑、我写论文时该怎么准确引用它」**。
+
+---
+
+## 一、本区三个子目录分别放什么？
+
+1. **`{folders['ai_domains']}/`（领域知识地图 MOC）**
+   - 每个研究方向自动维护一张 `<Domain>.md` 地图，内含上下两张表：
+     - **上方「核心论文演进表」**：你已经速览或精读过的论文，自动挂齐 `简介 · 精读 · 导师QA` 双链入口与审稿定性；
+     - **下方「待读候选文献队列」**：Stage 1 找文献时通过四源 API 验真入队的待读清单（绝不在 `Notes/` 里建未读空壳文件污染看板）。
+2. **`{folders['ai_notes']}/<YYYY-FirstAuthor-ShortTitle>/`（单篇论文文件夹）**
+   - 每篇读过的论文独占一个子文件夹，**按需生成 1–3 份互链笔记**（不强塞全套）：
+     - `<Stem>_Brief.md`：1 分钟概览 ＋ 🦊 老狐狸一眼定性 ＋ 条件式 A/B/C 评级 ＋ 规范引用（BibTeX / 国标 / IEEE / APA）；
+     - `<Stem>_Notes.md`：以「贡献 → 方法 → 证据」三联溯源与归因审计为核心的方法拆解、`CRITICAL/MAJOR/MINOR` 模拟审稿与五维立题启发；
+     - `<Stem>_AdvisorQA.md`：9 类导师高频提问折叠自测框 ＋ 连环追问链 ＋ 卡壳保命三连招。
+3. **`{folders['ai_concepts']}/`（核心概念词卡）**
+   - **仅在你主动点名时创建**（避免生成一堆没用的名词解释垃圾卡），用来沉淀跨多篇论文反复出现的核心数学工具或物理机制（如 `Control-Barrier-Function.md`）。
+
+---
+
+## 二、安全护栏与手写保护规则（放心记自己的心得）
+
+- **手写笔记区永不丢失**：每篇 `_Notes.md`、`_AdvisorQA.md` 和领域地图底部都有一行 `<!-- USER-NOTES-START -->`。你在这行下面手写的任何批注、吐槽和复盘，AI 重新生成或升级笔记时都会**原封不动保留**。
+- **同名论文自动防撞**：脚本按 DOI / arXiv ID 识别论文唯一身份。就算两篇不同论文碰巧同年同姓同简称，也会自动加 `-arxiv-<ID>` 或 `-doi-<hash>` 分开存放，绝不覆盖正文、绝不串用手写笔记。
+- **仅摘要输入暂缓审稿**：如果只喂了摘要没给全文，笔记会自动标为 `input_scope: "abstract-only"`，只列待核查清单，绝不瞎打审稿分。
+
+---
+
+## 三、平时怎么用最高效？
+
+- **找新文献入队**：跟 AI 说 `用 research-lets-go 调研【方向】，把核验通过的文献存进领域待读队列` → 打开 `{folders['ai_domains']}/` 挑顺位靠前的下载 PDF；
+- **日常 25 分钟精读动线**：先花 1 分钟扫 `_Brief.md` → 再看 `_Notes.md` 的「第 0 节导师定性」「第 5.5 节贡献-方法-证据三联表」「第 6.1 节 CRITICAL/MAJOR 硬伤」和「第 8 节引用边界」；
+- **组会前 15 分钟突击**：打开 `_AdvisorQA.md`，**先别点开折叠框**，自己出声答一遍再点开对照潜台词与 🐋 鲸鱼避坑提醒，或者直接跟 AI 发一句 `模拟导师` 实战练 3 轮。
+
+---
+
+## 四、配套看板与模板在哪？
+
+- **全局检索筛选看板**：[[Paper_Dashboard.base]]（三视图切换：简介引用 / 精读审稿 / 组会问答）
+- **手动建领域页模板**：[[Domain_MOC_Template]]（位于 `{folders['templates']}/`；单篇论文笔记建议直接让 AI 通过落盘脚本生成，可自动完成严格 YAML 与身份校验）
+"""
+
+
+def make_ideas_readme(folders: dict[str, str]) -> str:
+    return f"""---
+title: "我的想法库使用指南（02_My_Ideas）"
+type: "folder-guide"
+tags:
+  - folder-guide
+  - my-idea
+---
+
+# 我的想法库使用指南（原创主权：我可以做什么）
+
+如果说 `01_AI_Papers/` 记录的是“别人做了什么”，这里记录的就是**“我可以做什么”**。
+**本区属于你的纯原创主权区**：未经你在对话中明确点头指令，AI 绝不擅自往这里塞文件，且落盘脚本采用**永不覆盖机制**（同名自动递增序号），绝不改删你已有的任何想法。
+
+---
+
+## 一、三个子目录怎么分工？（两档自然演进）
+
+很多同学记不下想法，是因为一上来就想写出完美的开题报告。这里按成熟度分成轻量两档＋一个问题盒：
+
+1. **`{folders['idea_inbox']}/`（第一档 · 闪念快记盒）**
+   - **放什么**：看论文、听组会、走路发呆时突然冒出的半句话念头（哪怕很粗糙、甚至可能是错的）。
+   - **怎么记**：**一个念头一个文件，想到多少记多少，零模板压力**。可以直接在 Obsidian 新建，也可以随口跟 AI 说：`记一条闪念到 Inbox：……`。
+2. **`{folders['idea_sparks']}/`（第二档 · 立题深挖卡）**
+   - **放什么**：从 `Inbox` 或跨论文对比里筛出来、准备真正花精力验证的候选论文立题。
+   - **核心四要素**（详见模板 [[Idea_Spark_Template]]）：
+     1. **演变过程**：最初怎么想的 → 查完文献/算完数后怎么修正的；
+     2. **先例排雷表**（标清【全文】/【摘要】/【题录】）：诚实写明哪篇是强基线、哪篇是最接近威胁、**哪条天真创新点早被人做过了不能再吹**；
+     3. **因果链与主要风险**：会不会问题“太容易”（常规基线已经够用）？或者新机制理论收益微乎其微？
+     4. **`E0` 最小量级估算 / 2–3 天证伪探针**：**在动手搭大工程前，先用真实物理/算力参数算清数量级**，写死什么结果继续推进、什么结果立刻止损换题。
+3. **`{folders['idea_questions']}/`（待请教导师与待攻克问题）**
+   - **放什么**：推导卡壳处、实验反常现象、需要导师拍板的路线选择题。
+   - **黄金习惯**：按 [[Research_Question_Template]] 带上**“我已经排查了什么 + 我的初步猜测”**去开组会或找导师，沟通效率翻十倍。
+
+---
+
+## 二、推荐日常与周末用法
+
+- **刚冒出点子想排雷**：跟 AI 说 `我有个想法：…… 帮我按 Mode 1B 拆开查一下有没有先例，再让显眼包和老狐狸做个 F1–F10 立题体检`；
+- **读完 2–5 篇同领域论文想找突破口**：跟 AI 说 `基于【领域名】已读笔记做跨论文横评，帮我找 1–2 个能做 E0 量级判定的立题方向`；确认靠谱后再说 `把这个提案存进 Sparks`；
+- **每周末优胜劣汰**：想法不记会丢，记了不翻会烂。每周末跑一次周复盘（`vault-status` 会自动提醒搁置超过 14 天的种子），值得做的往下推一步 `E0`，被证伪的果断标 `dropped` 止损。
+
+---
+
+## 三、配套看板与手动模板在哪？
+
+- **想法全局看板**：[[Ideas_Dashboard.base]]（可按 `idea_type`、`status`、关联领域与灵感来源论文筛选）
+- **立题深挖模板**：[[Idea_Spark_Template]]
+- **待问问题模板**：[[Research_Question_Template]]
+- *(手动套模板方法见 [[README_模板使用指南]])*
+"""
+
+
+def make_daily_readme(folders: dict[str, str]) -> str:
+    return f"""---
+title: "每日科研工作与周复盘指南（03_Daily_Logs）"
+type: "folder-guide"
+tags:
+  - folder-guide
+  - daily-log
+---
+
+# 每日科研工作与周复盘指南（每日脚印：我推进了什么）
+
+很多同学装了 Obsidian 却坚持不下来记日记，是因为传统空白日历页（`2026-12-01.md`）每晚盯着白纸不知道写啥，最后记成“今天看了两篇论文、改了代码”的无效流水账。
+
+本库采用**「按具体推进主题命名 ＋ 对话即归档」**机制，让你几乎不用额外花力气码字，就能把每天的推导、实验、文献调研变成月底写论文和周末发周报的硬素材。
+
+---
+
+## 一、这里放哪两类文件？
+
+1. **主题式科研日结：`YYYY-MM-DD 主题.md`**（日期后空一格）
+   - *示例*：`2026-12-01 多终端耦合建模与基线对照设计.md`
+   - 主题直接写当天真正往前推了一步的具体事项；如果同一天推进了两件完全独立的工作，可以拆成同日两篇，检索时一目了然。
+2. **周末汇总与周报草稿：`YYYY-Wxx 周复盘与周报草稿.md`**
+   - *示例*：`2026-W49 周复盘与周报草稿.md`
+   - 每周末自动汇总近 7 天的日结、新读论文与想法库动态生成，存进本目录的同时 AI 会在对话框把核心摘要直接报给你，改两句就能发给导师当周报。
+
+---
+
+## 二、最省力的用法：「对话即归档」三问法
+
+白天你本来就在和 AI 讨论公式、排查仿真报错、核对文献边界；**收工前不用自己从头写，直接发一句**：
+> `把咱们今天推进的内容整理成今天的科研日结，存进 Obsidian。`
+
+**🦸 superhero** 与 **🦊 老狐狸** 会自动按以下**三问结构**帮你提炼归档（没有实质材料的小节自动省略，绝不凑字数）：
+1. **主线与当前状态（今天推进了什么？）**：今天明确了什么新判断或决定？比昨天进步在哪？还有哪项参数或信息待核实？
+2. **具体任务、验证与证据边界（现有证据支持什么？）**：
+   - **严控状态动词强度**：**「已完成」**只能用于已跑出的实际结果或已落盘的产出；未跑的方案一律标**「建议 / 拟验证」**；缺的参数标**「待确认」**；
+   - **严守证据层级**：写清楚结论来自**文献调研、纸面粗算、数值仿真、桌面实验还是实机运行**，绝不把仿真结果写成实测结论。
+3. **下一步（最先干什么？）**：只列下次开工最先做的 1–2 个具体动作，以及满足什么条件才进入下一阶段。
+
+*(每篇日结底部同样带有 `<!-- USER-NOTES-START -->` 手写保护区，你随时可以补充个人吐槽或灵感，重跑 `--overwrite` 时自动保留。)*
+
+---
+
+## 三、配套看板与手动模板在哪？
+
+- **工作推进与周报看板**：[[WorkLog_Dashboard.base]]（分「每日推进」「周复盘」「全部记录」三个视图，自动关联当天读过的论文与想法）
+- **手动新建日结模板**：[[Daily_Work_Log_Template]]（如果不经 AI、想自己在 Obsidian 手写日结时一键插入，设置方法见 [[README_模板使用指南]]）
+"""
+
+
+def make_templates_readme(folders: dict[str, str]) -> str:
+    return f"""---
+title: "手动模板使用指南（99_Templates）"
+type: "folder-guide"
+tags:
+  - folder-guide
+  - templates
+---
+
+# 手动模板使用指南（零第三方插件即插即用）
+
+本目录存放 **4 份纯原生 Obsidian 模板**（仅使用 Obsidian 官方自带的 `{{{{date}}}}` 日期变量，无需安装 Templater 等任何第三方社区插件）。
+
+> [!info] 和 AI 自动落盘是什么关系？
+> 当你在 Antigravity / Claude Code / Codex 里让 `research-lets-go` 帮你保存论文、记日结或存立题卡时，脚本会自动生成并严格校验 YAML 属性，**完全不依赖本目录**。
+> 本目录专门留给你**平时不打开 AI、想自己在 Obsidian 里随手新建结构化卡片**时一键套用。
+
+---
+
+## 一、4 份模板分别什么时候用？
+
+| 模板文件 | 推荐存放目标目录 | 用途说明 |
+| :--- | :--- | :--- |
+| [[Daily_Work_Log_Template]] | `{folders['daily_logs']}/` | 手写 `YYYY-MM-DD 主题.md` 每日科研总结（含三问结构与手写保护区） |
+| [[Idea_Spark_Template]] | `{folders['idea_sparks']}/` | 手写候选论文立题卡（含想法演变、先例排雷表、风险分析与 `E0` 量级估算） |
+| [[Research_Question_Template]] | `{folders['idea_questions']}/` | 记录卡壳困惑与自己的初步猜测，组会/见导师前直接打开提问 |
+| [[Domain_MOC_Template]] | `{folders['ai_domains']}/` | 手动开辟一个全新研究方向的领域知识地图（含核心演进表与待读候选队列） |
+
+---
+
+## 二、30 秒开启 Obsidian 原生一键套模板（只需设一次）
+
+1. 打开 Obsidian 左下角 **设置（Settings） → 核心插件（Core plugins）**，确认打开 **模板（Templates）**；
+2. 点击左侧齿轮进入 **核心插件 → 模板（Templates）** 设置页：
+   - **模板文件夹位置（Template folder location）** 填入：`{folders['templates']}`
+   - **日期格式（Date format）** 填入：`YYYY-MM-DD`
+3. 以后新建任意空白笔记后，按 `Cmd + P`（Windows 按 `Ctrl + P`）输入 `Insert template`（插入模板），点选上面任意一个模板即可一秒填好结构。
+"""
+
+
+RESEARCH_MEMORY_TEMPLATE = """---
+title: "我的课题主线与约束记忆（Research Memory）"
+type: "research-memory"
+school: ""
+status: "template"
+tags:
+  - dashboard
+  - research-memory
+---
+
+# 我的课题主线与约束记忆（Research Memory）
+
+> [!info] 这一页怎么用？
+> 不用长篇大论，填几行大白话就行（或者直接跟 AI 说：**“帮我建立课题记忆：我是做……的”**）。填好后把顶部 YAML 的 `status` 改为 `"active"`：以后找文献、读论文自动触发 **A/B/C 精读评级**、评估新点子和整理每日总结时，出发团都会自动对齐这里的约束，再也不用每次重新介绍背景。
+
+## 1. 当前研究主线（我在解决什么核心问题？）
+- 主研究方向（一句话）：（待填写，例如：近距编队星间激光通信在姿轨机动干扰下的保链控制）
+- 所属学院透镜：（待填写，例如：`automation-control` 或 `cs-ai`）
+- 现阶段子目标：（例如：正在摸底文献 / 正在搭基线仿真 / 正在写第一篇小论文）
+
+## 2. 平台、算力与实验硬约束（不符合的路线直接帮我劝退）
+- 硬件 / 仿真平台约束：（例如：单卡 24G 显存、星载算力受限、MuJoCo / Basilisk 仿真等）
+- 数据 / 实验条件边界：（例如：暂无真实在轨数据，首轮仅做高保真数值仿真或桌面气浮台验证）
+
+## 3. 已排除的死胡同与伪创新（别再往这些坑里推）
+- 已有大量先例、不再单独当创新点的做法：（例如：单纯把算法搬进新模拟器、单星常规分频协调等）
+- 当前明确不碰的支线：
+
+## 4. 目标投稿出口与近期节点
+- 目标期刊 / 会议：
+- 近期关键截止节点：
+
+---
+
+<!-- USER-NOTES-START -->
+## 随手补充备注（手写保护区）
+
+- 
+"""
+
+
+DAILY_LOG_TEMPLATE = """---
+title: "{{date}} 填写今天推进的具体主题"
+log_type: "daily"
+date: {{date}}
+project: ""
+domain: ""
+related_papers: []
+related_ideas: []
+tags:
+  - daily-log
+---
+
+# {{date}} 填写今天推进的具体主题
+
+## 1. 主线与当前状态（今天推进了什么？）
+- 当天新增进展或关键决定（比此前明确了什么，还有哪项关键信息待核实）：
+
+## 2. 具体研究或工程任务
+- **[已完成 / 拟验证 / 待确认] 事项一**：做了什么、依据是什么、产出了什么文件或结果。
+
+## 3. 验证、对照与文献证据边界（现有证据支持什么？）
+- 明确区分**文献调研 / 量级粗算 / 数值仿真 / 实物测试**，不跨级外推结论：
+  1. 场景与对比基线：
+  2. 实测结果或拟验证指标：
+- 相关文献与产出归档：
+
+## 4. 下一步（最先执行的动作与进入下一阶段的条件）
+- 最先核实或完成的 1 件事：
+
+---
+
+<!-- USER-NOTES-START -->
+## 个人随手备注（手写保护区）
+
+- 
 """
 
 
@@ -191,27 +555,31 @@ status: "seed"
 domain: "[[填写所属领域]]"
 inspired_by:
   - "[[关联触发这篇灵感的论文笔记]]"
-created: <% tp.date.now("YYYY-MM-DD") %>
+created: {{date}}
 tags:
   - my-idea
   - spark
 ---
 
-# 💡 <点子标题>
+# <点子标题>
 
-> [!abstract] 一句话想法
-> 如果把 …… 改成 / 结合 ……，或许能解决 …… 的痛点。
+> [!abstract] 当前核心主张（一句话）
+> 在什么具体场景与约束下，针对什么真冲突，提出什么机制？（并注明哪一层基础做法已有先例、不作创新点）
 
-## 1. 触发背景（我为什么突然想到这个？）
-- 读 [[论文名]] 时注意到它的一个短板 / 启发：……
+## 1. 想法演变与触发背景
+- 最初念头 → 修正后的具体问题（受 [[论文或日结]] 启发）：
 
-## 2. 核心假设与初步做法
-- 核心猜测：……
-- 最小可验证思路（MVP）：……
+## 2. 现有研究已做到哪 & 先例排雷（【全文】/【摘要】/【题录】）
+| 代表文献 | 已有贡献 | 与本想法的关系（强基线 / 最接近威胁 / 否定某天真主张） | 阅读深度 |
+| :--- | :--- | :--- | :--- |
+|  |  |  | 【摘要】 |
 
-## 3. 潜在风险与待查问题
-- 导师可能会质疑的地方：……
-- 下一步最小验证动作（查文献 / 跑 Toy 实验）：……
+## 3. 可主张的研究缺口与主要风险
+- 需要建立的因果链：
+- 最大翻车风险（例如：问题本身太容易、常规基线已够用、收益量级太小）：
+
+## 4. E0 最小量级估算 / 2–3 天证伪探针
+- 不写大工程前，先用真实数量级或最小 Toy 实验算清哪一个关键数字？什么结果直接止损换题？
 """
 
 
@@ -222,19 +590,19 @@ status: "open"
 domain: "[[填写所属领域]]"
 inspired_by:
   - "[[关联论文或上下文]]"
-created: <% tp.date.now("YYYY-MM-DD") %>
+created: {{date}}
 tags:
   - my-idea
   - question
 ---
 
-# ❓ <问题描述>
+# <问题描述>
 
 ## 1. 我卡在哪一步？
 - 具体现象 / 公式 / 实验困惑：……
 
 ## 2. 我已经尝试过的理解或排查
-- 我的初步猜测：……（带猜测问导师，比直接说“我不懂”好 10 倍）
+- 我的初步猜测：……（带猜测和量级估算去问导师，比空手问“怎么办”有效十倍）
 
 ## 3. 后续解答记录（问完导师或查清后补记）
 - 结论：……
@@ -257,9 +625,15 @@ tags:
 
 ## 核心论文演进表（科研-现在就出发 自动维护）
 
-| 年份 | 论文三文档入口 | 一句话核心定位 | 模拟审稿结论 | 状态 |
+| 年份 | 论文文档入口 | 一句话核心定位 | 模拟审稿结论 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
 <!-- PAPER-TABLE-END -->
+
+## 待读候选文献队列（科研-现在就出发 自动维护）
+
+| 顺位 | 年份 | 文献与核验链接 | 身份ID (DOI/arXiv) | 检索视角 | 证据级 | 作者主张（基于摘要） |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+<!-- CANDIDATE-TABLE-END -->
 
 ---
 
@@ -269,6 +643,12 @@ tags:
 - 目前觉得最关键的 2–3 个痛点：
 - 我想切入的潜在研究空白（Research Gap）：
 """
+
+
+def resolve_zone_root(vault_path: Path, leaf_rel: str) -> Path:
+    leaf = (vault_path / leaf_rel).resolve()
+    parent = leaf.parent
+    return parent if parent != vault_path.resolve() else leaf
 
 
 def write_if_needed(path: Path, content: str, force: bool) -> str:
@@ -285,7 +665,7 @@ def main() -> None:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Overwrite starter dashboard and template files if they already exist.",
+        help="Overwrite starter dashboard, folder READMEs, and template files if they exist (never overwrites Research_Memory.md).",
     )
     args = parser.parse_args()
 
@@ -299,19 +679,30 @@ def main() -> None:
             target_dir.mkdir(parents=True, exist_ok=True)
             created_dirs.append(rel)
 
-    starter_files = {
-        vault_path / folders["dashboard"] / "Welcome_Home.md": make_welcome_home(folders),
-        vault_path / folders["dashboard"] / "Paper_Dashboard.base": make_paper_dashboard_base(folders),
-        vault_path / folders["dashboard"] / "Ideas_Dashboard.base": make_ideas_dashboard_base(folders),
-        vault_path / folders["templates"] / "Idea_Spark_Template.md": IDEA_SPARK_TEMPLATE,
-        vault_path / folders["templates"] / "Research_Question_Template.md": QUESTION_TEMPLATE,
-        vault_path / folders["templates"] / "Domain_MOC_Template.md": DOMAIN_MOC_TEMPLATE,
-    }
+    papers_root = resolve_zone_root(vault_path, folders["ai_notes"])
+    ideas_root = resolve_zone_root(vault_path, folders["idea_sparks"])
+
+    starter_files: list[tuple[Path, str, bool]] = [
+        (vault_path / folders["dashboard"] / "Welcome_Home.md", make_welcome_home(folders), args.force),
+        # Never overwrite Research_Memory.md once created, even under --force
+        (vault_path / folders["dashboard"] / "Research_Memory.md", RESEARCH_MEMORY_TEMPLATE, False),
+        (vault_path / folders["dashboard"] / "Paper_Dashboard.base", make_paper_dashboard_base(folders), args.force),
+        (vault_path / folders["dashboard"] / "Ideas_Dashboard.base", make_ideas_dashboard_base(folders), args.force),
+        (vault_path / folders["dashboard"] / "WorkLog_Dashboard.base", make_worklog_dashboard_base(folders), args.force),
+        (papers_root / "README_论文阅读库指南.md", make_papers_readme(folders), args.force),
+        (ideas_root / "README_我的想法库指南.md", make_ideas_readme(folders), args.force),
+        (vault_path / folders["daily_logs"] / "README_每日工作与周复盘指南.md", make_daily_readme(folders), args.force),
+        (vault_path / folders["templates"] / "README_模板使用指南.md", make_templates_readme(folders), args.force),
+        (vault_path / folders["templates"] / "Daily_Work_Log_Template.md", DAILY_LOG_TEMPLATE, args.force),
+        (vault_path / folders["templates"] / "Idea_Spark_Template.md", IDEA_SPARK_TEMPLATE, args.force),
+        (vault_path / folders["templates"] / "Research_Question_Template.md", QUESTION_TEMPLATE, args.force),
+        (vault_path / folders["templates"] / "Domain_MOC_Template.md", DOMAIN_MOC_TEMPLATE, args.force),
+    ]
 
     written = []
     skipped = []
-    for file_path, content in starter_files.items():
-        status = write_if_needed(file_path, content, args.force)
+    for file_path, content, allow_force in starter_files:
+        status = write_if_needed(file_path, content, allow_force)
         rel_path = str(file_path.relative_to(vault_path))
         if status == "written":
             written.append(rel_path)

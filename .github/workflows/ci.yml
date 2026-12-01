@@ -23,7 +23,7 @@ jobs:
           python3 -m py_compile scripts/*.py
           bash -n scripts/install.sh
 
-      - name: Verify SKILL.md frontmatter & no personal paths
+      - name: Verify SKILL.md frontmatter, SSOT markers & no personal paths
         run: |
           python3 - <<'PY'
           import pathlib, re
@@ -35,6 +35,7 @@ jobs:
           fm = m.group(1)
           assert "name: research-lets-go" in fm, "SKILL.md name must be research-lets-go"
           assert "description:" in fm, "SKILL.md missing description"
+          assert "<!-- SHARED-CORE-START -->" in skill_text and "<!-- SHARED-CORE-END -->" in skill_text
 
           skip = {
               "obsidian.config.local.json",
@@ -57,15 +58,22 @@ jobs:
           print("SKILL.md & privacy checks passed.")
           PY
 
-      - name: Verify ChatGPT bundle builds and is up to date
+      - name: Verify Local & ChatGPT SSOT parity
         run: |
-          python3 scripts/build_chatgpt_pack.py
-          git diff --exit-code adapters/gpt/chatgpt-dist/
+          python3 scripts/build_chatgpt_pack.py --check
 
-      - name: Run Obsidian scripts sandbox end-to-end test
+      - name: Run full offline regression suite (YAML gate, DOI/arXiv collision, abstract-only, search dedup, candidate queue, list-domain)
         run: |
           python3 - <<'PY'
           import json, pathlib, subprocess, tempfile
+
+          def run_cmd(args, expect_ok=True):
+              proc = subprocess.run(args, text=True, capture_output=True)
+              if expect_ok:
+                  assert proc.returncode == 0, f"Expected success, got {proc.returncode}:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+                  return json.loads(proc.stdout)
+              assert proc.returncode != 0, f"Expected failure, but succeeded:\nSTDOUT:{proc.stdout}"
+              return proc.stderr
 
           with tempfile.TemporaryDirectory() as tmp:
               tmp_path = pathlib.Path(tmp)
@@ -78,104 +86,514 @@ jobs:
               assert (vault / "00_Dashboard/Paper_Dashboard.base").exists()
               assert (vault / "00_Dashboard/Ideas_Dashboard.base").exists()
 
-              brief = tmp_path / "b.md"
-              notes = tmp_path / "n.md"
-              qa = tmp_path / "q.md"
-              brief.write_text(
-                  "---\n"
-                  "title: \"Demo\"\nshort_title: \"Demo\"\npaper_id: \"2026-Demo\"\n"
-                  "doc_role: \"brief\"\nyear: 2026\nschool: \"cs-ai\"\n"
-                  "domain: \"[[Demo-Domain]]\"\nreading_priority: \"\"\n"
-                  "status: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n---\n\n# Brief\n",
+              # 1. Invalid YAML must fail BEFORE writing any file
+              invalid_cases = [
+                  ("unclosed_quote", "---\ntitle: \"Unclosed\ndoc_role: \"brief\"\nyear: 2026\ndate_read: 2026-11-30\n---\n# Body\n"),
+                  ("unquoted_colon", "---\ntitle: SpaceMind: Unquoted Colon\ndoc_role: \"brief\"\nyear: 2026\ndate_read: 2026-11-30\n---\n# Body\n"),
+                  ("tab_indent", "---\ntitle: \"Tab\"\ndoc_role: \"brief\"\nyear: 2026\ndate_read: 2026-11-30\ntags:\n\t- paper\n---\n# Body\n"),
+                  ("string_year", "---\ntitle: \"StrYear\"\ndoc_role: \"brief\"\nyear: \"2026\"\ndate_read: 2026-11-30\n---\n# Body\n"),
+                  ("dup_key", "---\ntitle: \"Dup\"\ntitle: \"Dup2\"\ndoc_role: \"brief\"\nyear: 2026\ndate_read: 2026-11-30\n---\n# Body\n"),
+                  ("bad_date", "---\ntitle: \"BadDate\"\ndoc_role: \"brief\"\nyear: 2026\ndate_read: 2026-02-30\n---\n# Body\n"),
+                  ("abstract_with_verdict", "---\ntitle: \"Abs\"\ndoc_role: \"notes\"\ninput_scope: \"abstract-only\"\nreviewer_decision: \"Borderline (Major Revision)\"\nyear: 2026\ndate_read: 2026-11-30\n---\n# Body\n"),
+              ]
+              for name, content in invalid_cases:
+                  f = tmp_path / f"bad_{name}.md"
+                  f.write_text(content, encoding="utf-8")
+                  role = "notes" if "notes" in content else "brief"
+                  run_cmd([
+                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                      "save-doc", "--role", role, "--file", str(f), "--stem", f"2026-Bad-{name}",
+                  ], expect_ok=False)
+                  assert not (vault / "01_AI_Papers/Notes" / f"2026-Bad-{name}").exists(), f"Invalid YAML {name} wrote files!"
+
+              # 2. Atomic save-bundle: if Notes is invalid, Brief must NOT be written
+              valid_brief = tmp_path / "valid_b.md"
+              valid_brief.write_text(
+                  "---\ntitle: \"Atomic\"\nshort_title: \"Atomic\"\npaper_id: \"2026-Atomic\"\n"
+                  "doc_role: \"brief\"\narxiv_id: \"2601.00001\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\nschool: \"cs-ai\"\ndomain: \"[[Demo]]\"\nreading_priority: \"\"\n"
+                  "status: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n---\n# Brief\n",
                   encoding="utf-8",
               )
-              notes.write_text(
-                  "---\n"
-                  "title: \"Demo Notes\"\nshort_title: \"Demo\"\npaper_id: \"2026-Demo\"\n"
-                  "doc_role: \"notes\"\nyear: 2026\nschool: \"cs-ai\"\n"
-                  "domain: \"[[Demo-Domain]]\"\nreading_priority: \"\"\n"
-                  "reviewer_decision: \"Weak Accept (Minor Revision)\"\n"
-                  "status: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n---\n\n# Notes\n\n"
-                  "<!-- USER-NOTES-START -->\n## My Notes\n",
+              valid_qa = tmp_path / "valid_q.md"
+              valid_qa.write_text(
+                  "---\ntitle: \"Atomic QA\"\nshort_title: \"Atomic\"\npaper_id: \"2026-Atomic\"\n"
+                  "doc_role: \"advisor-qa\"\narxiv_id: \"2601.00001\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\nschool: \"cs-ai\"\ndomain: \"[[Demo]]\"\nstatus: \"prep\"\ndate_read: 2026-11-30\n---\n# QA\n",
                   encoding="utf-8",
               )
-              qa.write_text(
-                  "---\n"
-                  "title: \"Demo QA\"\nshort_title: \"Demo\"\npaper_id: \"2026-Demo\"\n"
-                  "doc_role: \"advisor-qa\"\nyear: 2026\nschool: \"cs-ai\"\n"
-                  "domain: \"[[Demo-Domain]]\"\nstatus: \"prep\"\ndate_read: 2026-11-30\n---\n\n# QA\n\n"
-                  "<!-- USER-NOTES-START -->\n## Sparring\n",
+              run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-bundle",
+                  "--brief-file", str(valid_brief),
+                  "--notes-file", str(tmp_path / "bad_unclosed_quote.md"),
+                  "--qa-file", str(valid_qa),
+                  "--stem", "2026-Atomic",
+              ], expect_ok=False)
+              assert not (vault / "01_AI_Papers/Notes/2026-Atomic").exists(), "Non-atomic partial write occurred!"
+
+              # 3. Abstract-only with deferred verdict is accepted
+              abs_notes = tmp_path / "abs_notes.md"
+              abs_notes.write_text(
+                  "---\ntitle: \"Abstract Only Paper\"\nshort_title: \"AbsOnly\"\npaper_id: \"2026-AbsOnly\"\n"
+                  "doc_role: \"notes\"\ndoi: \"10.1145/9999999\"\ninput_scope: \"abstract-only\"\n"
+                  "reviewer_decision: \"Deferred (Abstract-Only)\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Demo]]\"\nstatus: \"reading\"\ndate_read: 2026-11-30\n---\n# Notes\n",
+                  encoding="utf-8",
+              )
+              res_abs = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "notes", "--file", str(abs_notes), "--stem", "2026-AbsOnly",
+              ])
+              assert res_abs["status"] == "ok"
+
+              # 4. Demand-driven save-doc + incremental Domain MOC upgrade
+              a_brief = tmp_path / "a_brief.md"
+              a_brief.write_text(
+                  "---\ntitle: \"Paper Alpha\"\nshort_title: \"Agent\"\npaper_id: \"2026-Wu-Agent\"\n"
+                  "doc_role: \"brief\"\narxiv_id: \"2601.11111v1\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\nschool: \"cs-ai\"\ndomain: \"[[Agents]]\"\nreading_priority: \"\"\n"
+                  "status: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n"
+                  "notes_link: \"[[2026-Wu-Agent_Notes]]\"\nqa_link: \"[[2026-Wu-Agent_AdvisorQA]]\"\n---\n# Alpha Brief\n",
+                  encoding="utf-8",
+              )
+              r_a1 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "brief", "--file", str(a_brief),
+                  "--stem", "2026-Wu-Agent", "--domain", "Agents", "--moc-summary", "Alpha summary",
+              ])
+              moc_path = pathlib.Path(r_a1["moc"]["path"])
+              assert "[[2026-Wu-Agent_Brief|简介]]" in moc_path.read_text(encoding="utf-8")
+              assert "[[2026-Wu-Agent_Notes|精读]]" not in moc_path.read_text(encoding="utf-8")
+
+              a_notes = tmp_path / "a_notes.md"
+              a_notes.write_text(
+                  "---\ntitle: \"Paper Alpha — 精读与审稿审核\"\nshort_title: \"Agent\"\npaper_id: \"2026-Wu-Agent\"\n"
+                  "doc_role: \"notes\"\narxiv_id: \"2601.11111v2\"\ninput_scope: \"full-text\"\n"
+                  "reviewer_decision: \"Weak Accept (Minor Revision)\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Agents]]\"\nstatus: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n"
+                  "brief_link: \"[[2026-Wu-Agent_Brief]]\"\n---\n# Alpha Notes\n\n<!-- USER-NOTES-START -->\n## My Notes\n",
+                  encoding="utf-8",
+              )
+              r_a2 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "notes", "--file", str(a_notes),
+                  "--stem", "2026-Wu-Agent", "--domain", "Agents",
+              ])
+              # Same base arXiv ID (v1 vs v2) -> SAME paper, upgrades MOC in place
+              assert r_a2["stem"] == "2026-Wu-Agent" and r_a2["disambiguated_from"] is None
+              assert r_a2["moc"]["action"] == "updated"
+              assert "[[2026-Wu-Agent_Brief|简介]] · [[2026-Wu-Agent_Notes|精读]]" in moc_path.read_text(encoding="utf-8")
+
+              # Add human notes to Paper Alpha
+              alpha_notes_path = pathlib.Path(r_a2["file"])
+              alpha_notes_path.write_text(
+                  alpha_notes_path.read_text(encoding="utf-8") + "\n- KEEP_ALPHA_HUMAN_NOTE\n",
                   encoding="utf-8",
               )
 
-              out = subprocess.check_output(
-                  [
-                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
-                      "save-bundle",
-                      "--brief-file", str(brief),
-                      "--notes-file", str(notes),
-                      "--qa-file", str(qa),
-                      "--stem", "2026-Demo",
-                      "--domain", "Demo-Domain",
-                      "--moc-summary", "Demo summary",
-                  ],
-                  text=True,
-              )
-              res = json.loads(out)
-              assert res["status"] == "ok" and not res["warnings"], res
-
-              # Add human notes and re-save to verify protection
-              saved_notes = pathlib.Path(res["files"]["notes"])
-              saved_notes.write_text(
-                  saved_notes.read_text(encoding="utf-8") + "\n- KEEP_THIS_HUMAN_NOTE\n",
+              # 5. Same stem, DIFFERENT arXiv ID -> must disambiguate, NEVER overwrite Alpha, NEVER leak Alpha's user notes!
+              b_notes = tmp_path / "b_notes.md"
+              b_notes.write_text(
+                  "---\ntitle: \"Paper Beta — 精读与审稿审核\"\nshort_title: \"Agent\"\npaper_id: \"2026-Wu-Agent\"\n"
+                  "doc_role: \"notes\"\narxiv_id: \"2602.22222\"\ninput_scope: \"full-text\"\n"
+                  "reviewer_decision: \"Borderline (Major Revision)\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Agents]]\"\nstatus: \"reading\"\nrating: 4\ndate_read: 2026-11-30\n"
+                  "brief_link: \"[[2026-Wu-Agent_Brief]]\"\n---\n# Beta Notes\n\n<!-- USER-NOTES-START -->\n## My Notes\n",
                   encoding="utf-8",
               )
-              out2 = subprocess.check_output(
-                  [
-                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
-                      "save-bundle",
-                      "--brief-file", str(brief),
-                      "--notes-file", str(notes),
-                      "--qa-file", str(qa),
-                      "--stem", "2026-Demo",
-                      "--domain", "Demo-Domain",
-                  ],
-                  text=True,
-              )
-              res2 = json.loads(out2)
-              assert res2["preserved_user_notes"]["notes"] is True
-              assert "KEEP_THIS_HUMAN_NOTE" in saved_notes.read_text(encoding="utf-8")
-              assert res2["moc"]["action"] == "already_linked"
+              r_b = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "notes", "--file", str(b_notes),
+                  "--stem", "2026-Wu-Agent", "--domain", "Agents", "--moc-summary", "Beta summary",
+              ])
+              assert r_b["disambiguated_from"] == "2026-Wu-Agent"
+              assert r_b["stem"] == "2026-Wu-Agent-arxiv-2602.22222", r_b
+              assert r_b["preserved_user_notes"] is False
+              beta_text = pathlib.Path(r_b["file"]).read_text(encoding="utf-8")
+              assert "KEEP_ALPHA_HUMAN_NOTE" not in beta_text, "Cross-paper human note leak!"
+              assert "paper_id: \"2026-Wu-Agent-arxiv-2602.22222\"" in beta_text
+              assert "[[2026-Wu-Agent-arxiv-2602.22222_Brief]]" in beta_text
+              assert "KEEP_ALPHA_HUMAN_NOTE" in alpha_notes_path.read_text(encoding="utf-8")
+              assert "# Alpha Notes" in alpha_notes_path.read_text(encoding="utf-8")
 
-              # Append sparring & save idea (verify non-overwrite)
-              recap = tmp_path / "recap.md"
-              recap.write_text("- Good clarity\n", encoding="utf-8")
-              subprocess.run(
-                  [
-                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
-                      "append-sparring", "--note", "2026-Demo",
-                      "--content-file", str(recap),
-                  ],
-                  check=True,
+              # Re-saving Paper Alpha (same arXiv base) still preserves Alpha's human notes
+              r_a3 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "notes", "--file", str(a_notes),
+                  "--stem", "2026-Wu-Agent", "--domain", "Agents",
+              ])
+              assert r_a3["stem"] == "2026-Wu-Agent" and r_a3["preserved_user_notes"] is True
+              assert "KEEP_ALPHA_HUMAN_NOTE" in alpha_notes_path.read_text(encoding="utf-8")
+
+              # 6. Same stem, DIFFERENT DOI -> must also disambiguate cleanly
+              c_brief = tmp_path / "c_brief.md"
+              c_brief.write_text(
+                  "---\ntitle: \"Paper Gamma\"\nshort_title: \"Agent\"\npaper_id: \"2026-Wu-Agent\"\n"
+                  "doc_role: \"brief\"\ndoi: \"10.1109/TRO.2026.777777\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\nschool: \"automation-control\"\ndomain: \"[[Agents]]\"\nstatus: \"reading\"\ndate_read: 2026-11-30\n---\n# Gamma\n",
+                  encoding="utf-8",
               )
-              idea = tmp_path / "idea.md"
-              idea.write_text("My research spark.\n", encoding="utf-8")
-              i1 = json.loads(subprocess.check_output(
-                  [
-                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
-                      "save-idea", "--kind", "spark", "--title", "Test Spark",
-                      "--slug", "test-spark", "--content-file", str(idea),
-                  ],
-                  text=True,
-              ))
-              i2 = json.loads(subprocess.check_output(
-                  [
-                      "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
-                      "save-idea", "--kind", "spark", "--title", "Test Spark",
-                      "--slug", "test-spark", "--content-file", str(idea),
-                  ],
-                  text=True,
-              ))
+              r_c = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "brief", "--file", str(c_brief),
+                  "--stem", "2026-Wu-Agent", "--domain", "Agents",
+              ])
+              assert r_c["disambiguated_from"] == "2026-Wu-Agent"
+              assert r_c["stem"].startswith("2026-Wu-Agent-doi-"), r_c
+
+              # 7. save-idea non-overwrite & invalid YAML rejection
+              bad_idea = tmp_path / "bad_idea.md"
+              bad_idea.write_text("---\ntitle: Bad: Idea\n---\nBody\n", encoding="utf-8")
+              run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-idea", "--kind", "spark", "--title", "Bad", "--content-file", str(bad_idea),
+              ], expect_ok=False)
+
+              good_idea = tmp_path / "idea.md"
+              good_idea.write_text("My research spark.\n", encoding="utf-8")
+              i1 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-idea", "--kind", "spark", "--title", "Test Spark",
+                  "--slug", "test-spark", "--content-file", str(good_idea),
+              ])
+              i2 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-idea", "--kind", "spark", "--title", "Test Spark",
+                  "--slug", "test-spark", "--content-file", str(good_idea),
+              ])
               assert i1["idea_path"] != i2["idea_path"], "save-idea overwrote existing file!"
-              print("All sandbox E2E checks passed.")
+
+              # 8. Stage 1 offline dedup (DOI, arXiv v1/v2, author+title Jaccard, publisher-over-preprint, sorting)
+              agent1 = tmp_path / "agent1.json"
+              agent1.write_text(
+                  json.dumps(
+                      {
+                          "papers": [
+                              {
+                                  "title": "Robust Dual-Loop On-Orbit Control",
+                                  "authors": ["Jane Doe", "Bob Smith"],
+                                  "year": 2025,
+                                  "venue": "arXiv",
+                                  "doi": "10.1109/TRO.2025.123456",
+                                  "arxiv_id": "2501.01234v1",
+                                  "url": "https://arxiv.org/abs/2501.01234",
+                                  "abstract": "Preprint abstract with full context.",
+                                  "citation_count": None,
+                                  "is_preprint": True,
+                                  "primary_source": "arxiv",
+                                  "verified_by": ["arxiv"],
+                                  "best_rank": 1,
+                                  "angles": ["mainstream"],
+                              },
+                              {
+                                  "title": "SpaceMind: Vision-Language Agent",
+                                  "authors": ["Alice Wu"],
+                                  "year": 2026,
+                                  "venue": "arXiv",
+                                  "doi": "",
+                                  "arxiv_id": "2604.14399v1",
+                                  "url": "https://arxiv.org/abs/2604.14399",
+                                  "abstract": "",
+                                  "citation_count": None,
+                                  "is_preprint": True,
+                                  "primary_source": "arxiv",
+                                  "verified_by": ["arxiv"],
+                                  "best_rank": 2,
+                                  "angles": ["mainstream"],
+                              },
+                              {
+                                  "title": "Control Barrier Functions for Safe On-Orbit Autonomous Servicing",
+                                  "authors": ["Wei Chen", "Bo Li"],
+                                  "year": 2024,
+                                  "venue": "Journal of Guidance",
+                                  "doi": "",
+                                  "arxiv_id": "",
+                                  "url": "https://example.org/p5",
+                                  "abstract": "",
+                                  "citation_count": 150,
+                                  "is_preprint": False,
+                                  "primary_source": "openalex",
+                                  "verified_by": ["openalex"],
+                                  "best_rank": 3,
+                                  "angles": ["mainstream"],
+                              },
+                          ]
+                      },
+                      ensure_ascii=False,
+                  ),
+                  encoding="utf-8",
+              )
+              agent2 = tmp_path / "agent2.json"
+              agent2.write_text(
+                  json.dumps(
+                      {
+                          "papers": [
+                              {
+                                  "title": "Robust Dual-Loop On-Orbit Control",
+                                  "authors": ["Jane Doe", "Bob Smith"],
+                                  "year": 2025,
+                                  "venue": "IEEE Transactions on Robotics",
+                                  "doi": "https://doi.org/10.1109/TRO.2025.123456",
+                                  "arxiv_id": "",
+                                  "url": "https://doi.org/10.1109/tro.2025.123456",
+                                  "abstract": "",
+                                  "citation_count": 42,
+                                  "is_preprint": False,
+                                  "primary_source": "crossref",
+                                  "verified_by": ["crossref"],
+                                  "best_rank": 2,
+                                  "angles": ["critic"],
+                              },
+                              {
+                                  "title": "SpaceMind: Vision-Language Agent",
+                                  "authors": ["Alice Wu"],
+                                  "year": 2026,
+                                  "venue": "arXiv",
+                                  "doi": "",
+                                  "arxiv_id": "arXiv:2604.14399v2",
+                                  "url": "https://arxiv.org/abs/2604.14399",
+                                  "abstract": "Updated v2 abstract.",
+                                  "citation_count": 2,
+                                  "is_preprint": True,
+                                  "primary_source": "arxiv",
+                                  "verified_by": ["arxiv"],
+                                  "best_rank": 1,
+                                  "angles": ["critic"],
+                              },
+                              {
+                                  "title": "Control Barrier Functions for Safe On-Orbit Autonomous Servicing!",
+                                  "authors": ["Chen, Wei"],
+                                  "year": 2024,
+                                  "venue": "Journal of Guidance",
+                                  "doi": "",
+                                  "arxiv_id": "",
+                                  "url": "https://example.org/p6",
+                                  "abstract": "",
+                                  "citation_count": 160,
+                                  "is_preprint": False,
+                                  "primary_source": "openalex",
+                                  "verified_by": ["openalex"],
+                                  "best_rank": 4,
+                                  "angles": ["cross-domain"],
+                              },
+                              {
+                                  "title": "Thermal Design of CubeSat Solar Arrays",
+                                  "authors": ["Wei Chen"],
+                                  "year": 2026,
+                                  "venue": "arXiv",
+                                  "doi": "",
+                                  "arxiv_id": "2603.99999",
+                                  "url": "https://arxiv.org/abs/2603.99999",
+                                  "abstract": "Thermal model.",
+                                  "citation_count": 3,
+                                  "is_preprint": True,
+                                  "primary_source": "arxiv",
+                                  "verified_by": ["arxiv"],
+                                  "best_rank": 5,
+                                  "angles": ["cross-domain"],
+                              },
+                          ]
+                      },
+                      ensure_ascii=False,
+                  ),
+                  encoding="utf-8",
+              )
+              merged_out = tmp_path / "merged.json"
+              dedup_res = run_cmd([
+                  "python3", "scripts/search_papers.py", "dedup",
+                  str(agent1), str(agent2), "--sort", "balanced", "--out", str(merged_out),
+              ])
+              assert dedup_res["raw_count"] == 7 and dedup_res["deduped_count"] == 4, dedup_res
+              by_title = {p["title"]: p for p in dedup_res["papers"]}
+              pub = by_title["Robust Dual-Loop On-Orbit Control"]
+              assert pub["venue"] == "IEEE Transactions on Robotics" and pub["is_preprint"] is False
+              assert pub["doi"] == "10.1109/tro.2025.123456" and pub["arxiv_id"] == "2501.01234v1"
+              assert pub["abstract"] == "Preprint abstract with full context."
+              assert pub["evidence_level"] == "L2 (abstract)" and pub["citation_count"] == 42
+              assert set(pub["angles"]) == {"mainstream", "critic"}
+              assert set(pub["verified_by"]) == {"arxiv", "crossref"}
+
+              sm = by_title["SpaceMind: Vision-Language Agent"]
+              assert sm["arxiv_base"] == "2604.14399" and sm["evidence_level"] == "L2 (abstract)"
+
+              cbf_hits = [p for p in dedup_res["papers"] if "Control Barrier Functions" in p["title"]]
+              assert len(cbf_hits) == 1, cbf_hits
+              cbf = cbf_hits[0]
+              assert cbf["citation_count"] == 160 and cbf["evidence_level"] == "L3 (metadata-only)"
+
+              sort_cites = run_cmd([
+                  "python3", "scripts/search_papers.py", "dedup",
+                  str(agent1), str(agent2), "--sort", "citations",
+              ])
+              assert sort_cites["papers"][0]["citation_count"] == 160
+              sort_recent = run_cmd([
+                  "python3", "scripts/search_papers.py", "dedup",
+                  str(agent1), str(agent2), "--sort", "recent",
+              ])
+              assert sort_recent["papers"][0]["year"] == 2026
+
+              # 8b. Query compiler, meta-word stripping, arXiv AND-compilation, --min-sources & export-queries
+              import sys
+              sys.path.insert(0, str(pathlib.Path("scripts").resolve()))
+              import search_papers as sp
+              cleaned_q, markers = sp.strip_meta_noise("中科院一区 JCR Q1 顶刊 satellite laser link")
+              assert cleaned_q == "satellite laser link" and len(markers) >= 3, (cleaned_q, markers)
+              blocks = sp.parse_concept_blocks(["on-orbit servicing|satellite rendezvous", "vision-language|embodied agent"])
+              oa_q = sp.compile_query_for_source("", blocks, "openalex")
+              ax_q = sp.compile_query_for_source("", blocks, "arxiv")
+              assert oa_q == '("on-orbit servicing" OR "satellite rendezvous") AND ("vision-language" OR "embodied agent")', oa_q
+              assert ax_q == '(all:"on-orbit servicing" OR all:"satellite rendezvous") AND (all:"vision-language" OR all:"embodied agent")', ax_q
+              ax_plain = sp.compile_arxiv_raw_query('vision agent "on-orbit servicing"')
+              assert ax_plain == 'all:vision AND all:agent AND all:"on-orbit servicing"', ax_plain
+
+              # Corroboration filter (--min-sources 2 keeps only papers verified by >=2 independent sources)
+              min_src_res = run_cmd([
+                  "python3", "scripts/search_papers.py", "dedup",
+                  str(agent1), str(agent2), "--min-sources", "2",
+              ])
+              assert min_src_res["returned_count"] == 1 and min_src_res["papers"][0]["doi"] == "10.1109/tro.2025.123456"
+
+              # Closed-DB paste-ready Boolean export (WOS / Scopus / IEEE / CNKI)
+              exp_res = run_cmd([
+                  "python3", "scripts/search_papers.py", "export-queries",
+                  "--blocks", "inter-satellite optical|laser link", "attitude maneuver|disturbance",
+                  "--zh-blocks", "星间激光|星间光通信", "姿轨控|干扰抑制",
+                  "--from-year", "2021", "--to-year", "2026",
+              ])
+              pq = exp_res["paste_ready_queries"]
+              assert 'TS=(("inter-satellite optical" OR "laser link") AND ("attitude maneuver" OR "disturbance")) AND PY=(2021-2026)' == pq["web_of_science"], pq
+              assert "SU %= ('星间激光' + '星间光通信') * ('姿轨控' + '干扰抑制')" in pq["cnki_professional"], pq
+
+              # 9. Stage 1 save-candidates: anti-hallucination gate, dedup, human-notes & read-row protection
+              bad_cands = tmp_path / "bad_cands.json"
+              bad_cands.write_text(
+                  json.dumps({"papers": [{"title": "Hallucinated Paper Without ID", "year": 2026}]}),
+                  encoding="utf-8",
+              )
+              run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-candidates", "--domain", "UnverifiedDomain", "--input-json", str(bad_cands),
+              ], expect_ok=False)
+              assert not (vault / "01_AI_Papers/Domains/UnverifiedDomain.md").exists(), "Unverified candidate created MOC!"
+
+              # Add human notes to Agents MOC first, then save verified candidates into Agents MOC
+              agents_moc = vault / "01_AI_Papers/Domains/Agents.md"
+              agents_moc.write_text(
+                  agents_moc.read_text(encoding="utf-8") + "\n- KEEP_DOMAIN_HUMAN_NOTE\n",
+                  encoding="utf-8",
+              )
+              cand_r1 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-candidates", "--domain", "Agents", "--school", "cs-ai",
+                  "--input-json", str(merged_out),
+              ])
+              assert cand_r1["added_count"] == 4 and cand_r1["skipped_duplicates"] == 0, cand_r1
+              moc_after = agents_moc.read_text(encoding="utf-8")
+              assert "KEEP_DOMAIN_HUMAN_NOTE" in moc_after
+              assert "[[2026-Wu-Agent_Brief|简介]] · [[2026-Wu-Agent_Notes|精读]]" in moc_after
+              assert "`doi:10.1109/tro.2025.123456`" in moc_after
+              assert "`arXiv:2604.14399" in moc_after
+
+              # Re-running save-candidates skips all 4 duplicates cleanly
+              cand_r2 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-candidates", "--domain", "Agents", "--school", "cs-ai",
+                  "--input-json", str(merged_out),
+              ])
+              assert cand_r2["added_count"] == 0 and cand_r2["skipped_duplicates"] == 4, cand_r2
+
+              # 10. Stage 4 list-domain accurately inventories all 3 disambiguated read papers in Agents
+              list_res = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "list-domain", "--domain", "Agents",
+              ])
+              assert list_res["paper_count"] == 3, list_res
+              stems = {p["stem"] for p in list_res["papers"]}
+              assert "2026-Wu-Agent" in stems and "2026-Wu-Agent-arxiv-2602.22222" in stems
+              assert any(s.startswith("2026-Wu-Agent-doi-") for s in stems)
+
+              # 11. Research Memory, Per-Library READMEs, Daily Logs (`YYYY-MM-DD 主题.md`), Weekly Review & Read-Only Vault Lint
+              assert (vault / "00_Dashboard/Research_Memory.md").exists()
+              assert (vault / "00_Dashboard/WorkLog_Dashboard.base").exists()
+              assert (vault / "01_AI_Papers/README_论文阅读库指南.md").exists()
+              assert (vault / "02_My_Ideas/README_我的想法库指南.md").exists()
+              assert (vault / "03_Daily_Logs/README_每日工作与周复盘指南.md").exists()
+              assert (vault / "99_Templates/README_模板使用指南.md").exists()
+              assert (vault / "03_Daily_Logs").is_dir()
+
+              mem_s0 = run_cmd(["python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "memory", "--action", "show"])
+              assert mem_s0["exists"] is True and mem_s0["is_active"] is False
+
+              # Add a user note to Research_Memory.md, update via CLI, and ensure --force init never wipes it
+              mem_file = vault / "00_Dashboard/Research_Memory.md"
+              mem_file.write_text(mem_file.read_text(encoding="utf-8") + "\n- KEEP_MEMORY_USER_NOTE\n", encoding="utf-8")
+              new_mem = tmp_path / "new_mem.md"
+              new_mem.write_text("## 1. 当前研究主线\n- 星间激光保链协同控制\n", encoding="utf-8")
+              mem_up = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "memory", "--action", "update", "--school", "automation-control", "--content-file", str(new_mem),
+              ])
+              assert mem_up["preserved_user_notes"] is True
+              assert "KEEP_MEMORY_USER_NOTE" in mem_file.read_text(encoding="utf-8")
+              subprocess.run(["python3", "scripts/init_obsidian_vault.py", "--vault", str(vault), "--force"], check=True)
+              assert "星间激光保链协同控制" in mem_file.read_text(encoding="utf-8"), "--force overwrote Research_Memory.md!"
+              mem_s1 = run_cmd(["python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "memory", "--action", "show"])
+              assert mem_s1["is_active"] is True
+
+              # Daily log: space-preserving filename, non-overwrite by default, user-note preservation with --overwrite
+              import datetime as _dt
+              today_iso = _dt.date.today().isoformat()
+              daily_body = tmp_path / "daily.md"
+              daily_body.write_text(
+                  "## 1. 主线与当前状态\n- **已完成**单星双终端运动学建模；含故意断链 [[GhostMissingPaper]] 用于体检测试。\n",
+                  encoding="utf-8",
+              )
+              d1 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "多终端耦合建模与基线验证", "--date", today_iso,
+                  "--domain", "Agents", "--related-papers", "2026-Wu-Agent_Notes",
+                  "--content-file", str(daily_body),
+              ])
+              d1_path = pathlib.Path(d1["daily_log_path"])
+              assert d1_path.name == f"{today_iso} 多终端耦合建模与基线验证.md", d1_path.name
+              d1_path.write_text(d1_path.read_text(encoding="utf-8") + "\n- KEEP_DAILY_HUMAN_NOTE\n", encoding="utf-8")
+
+              # Without --overwrite -> creates -2 instead of clobbering
+              d2 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "多终端耦合建模与基线验证", "--date", today_iso,
+                  "--content-file", str(daily_body),
+              ])
+              assert pathlib.Path(d2["daily_log_path"]).name == f"{today_iso} 多终端耦合建模与基线验证-2.md"
+
+              # With --overwrite -> updates d1 in place while preserving human notes
+              d1_up = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "多终端耦合建模与基线验证", "--date", today_iso,
+                  "--overwrite", "--content-file", str(daily_body),
+              ])
+              assert d1_up["daily_log_path"] == str(d1_path) and d1_up["preserved_user_notes"] is True
+              assert "KEEP_DAILY_HUMAN_NOTE" in d1_path.read_text(encoding="utf-8")
+
+              # Weekly review: writes YYYY-Wxx file and flags mandatory chat announcement
+              wk_body = tmp_path / "weekly.md"
+              wk_body.write_text("## 本周核心推进\n1. 完成双终端运动学基线与文献排雷。\n", encoding="utf-8")
+              wk_res = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-weekly", "--week", "2026-W49", "--title", "周复盘与周报草稿",
+                  "--content-file", str(wk_body),
+              ])
+              assert pathlib.Path(wk_res["weekly_path"]).name == "2026-W49 周复盘与周报草稿.md"
+              assert wk_res["chat_announcement_required"] is True
+
+              # Read-only vault-status lint catches [[GhostMissingPaper]] without touching any files
+              st_res = run_cmd(["python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status", "--days", "7"])
+              assert st_res["research_memory"]["is_active"] is True
+              assert len(st_res["recent_logs"]) >= 3
+              broken_targets = {b["missing_target"] for b in st_res["health_lint"]["broken_wikilinks"]}
+              assert "GhostMissingPaper" in broken_targets, broken_targets
+              assert st_res["health_lint"]["yaml_warning_count"] == 0, st_res["health_lint"]["yaml_warnings"]
+
+              print("ALL REGRESSION TESTS PASSED.")
           PY

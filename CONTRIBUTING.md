@@ -40,8 +40,9 @@
 python3 -m py_compile scripts/*.py
 bash -n scripts/install.sh
 
-# 2. 重建 ChatGPT 适配包并验证字符上限
+# 2. 重建并验证本地与 ChatGPT 真源一致性（含 8000 字符上限）
 python3 scripts/build_chatgpt_pack.py
+python3 scripts/build_chatgpt_pack.py --check
 
 # 3. 检查无本机绝对路径残留
 grep -rnE "/Users/|C:\\\\Users\\\\" . --exclude-dir=.git --exclude="obsidian.config.local.json" || echo "CLEAN"

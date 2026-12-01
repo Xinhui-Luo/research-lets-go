@@ -20,6 +20,7 @@ bash ./scripts/install.sh --target claude-code --scope project --project-dir /pa
 {
   "permissions": {
     "allow": [
+      "Bash(python3 <SKILL_DIR>/scripts/search_papers.py*)",
       "Bash(python3 <SKILL_DIR>/scripts/save_to_obsidian.py*)",
       "Bash(python3 <SKILL_DIR>/scripts/init_obsidian_vault.py*)"
     ]
