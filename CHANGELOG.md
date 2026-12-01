@@ -4,6 +4,25 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0] - 2026-12-01
+
+### Added
+- **Cross-Disciplinary Terminology Bridge & Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
+  - Added `prior_background` & `target_field` support in `00_Dashboard/Research_Memory.md` and `save_to_obsidian.py memory` to automatically activate source-to-target domain analogies when students switch fields between undergrad and grad school;
+  - 3-part jargon breaker (`🐰 纯良小白兔` bottleneck spotting + `🦊 小狐狸` 5-second black-box I/O & prior-major structural analogy with explicit breakdown boundaries + `🐋 鲸鱼` cross-disciplinary *False Friends* alerts), plus a 20-minute minimal prerequisite block in `_Brief.md` and inline nonce-symbol tables in `_Notes.md`;
+  - Upgraded `save_to_obsidian.py save-concept` (`--slug`, `--aliases`, `--prior-background`, idempotent `seen_in` frontmatter updates, human-note preservation) + `Concept_Card_Template.md` + `Concept Hover-Dictionary` 4th view in `Paper_Dashboard.base` + alias-aware & table-escaped (`\|`) `vault-status` wikilink resolution.
+
+### Changed
+- **Scholarly Prose & Cross-Model Consistency Gate (`references/humanizer-style.md`, `references/reading-workflow.md`, `scripts/save_to_obsidian.py`)**:
+  - Elevated the default writing style across all research notes, concept cards, advisor Q&A, and workspace guides to calm, restrained, formal academic prose;
+  - Added URIAL-style contrastive calibration pairs & golden few-shot exemplars to anchor sentence density across Claude, GPT/Codex, Gemini, and open-weights models;
+  - Added a deterministic pre-write **Style & Slot-Contract Linter** in `save_to_obsidian.py` (blocking AI marketing clichés, casual slang, decorative heading emojis, and shrunken/incomplete outputs with accurate `style/structure` error reasons, dedicated `partial` input-scope thresholds, `CRITICAL|MAJOR|MINOR` review support, and exemptions for blockquotes `>`, quoted original titles/excerpts, and `<!-- USER-NOTES-START -->` human scratchpads; override via `--no-style-lint`).
+- **Streamlined Domain-First Architecture (Removed College Classification)**: Removed the `references/disciplines/` college-classification module and `school` dashboard/template fields, organizing all literature cleanly by Domain MOCs and reducing the ChatGPT Knowledge bundle from `19/20` to `10/20` files.
+- **Expanded `SKILL.md` Routing & Trigger Keywords**: Added lightweight Single-Point Q&A routing (direct grounded answers without full templates or forced disk writes) and enriched frontmatter trigger keywords for Research Memory, daily logs, weekly reviews, and cross-disciplinary terminology bridging.
+
+### Fixed
+- **Bundle Cross-Paper Identity Check & OpenAlex `10.48550/arXiv.*` Normalization (`scripts/save_to_obsidian.py`)**: `save-bundle` now verifies pairwise `identities_match` across `_Brief`, `_Notes`, and `_AdvisorQA` before writing any file, and `normalize_arxiv` / `identities_match` recognize OpenAlex's `10.48550/arXiv.xxxx.xxxxx` DOI format as equivalent to `arXiv:xxxx.xxxxx`.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added

@@ -142,7 +142,7 @@ jobs:
                   encoding="utf-8",
               )
               res_abs = run_cmd([
-                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
                   "save-doc", "--role", "notes", "--file", str(abs_notes), "--stem", "2026-AbsOnly",
               ])
               assert res_abs["status"] == "ok"
@@ -158,7 +158,7 @@ jobs:
                   encoding="utf-8",
               )
               r_a1 = run_cmd([
-                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
                   "save-doc", "--role", "brief", "--file", str(a_brief),
                   "--stem", "2026-Wu-Agent", "--domain", "Agents", "--moc-summary", "Alpha summary",
               ])
@@ -176,7 +176,7 @@ jobs:
                   encoding="utf-8",
               )
               r_a2 = run_cmd([
-                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
                   "save-doc", "--role", "notes", "--file", str(a_notes),
                   "--stem", "2026-Wu-Agent", "--domain", "Agents",
               ])
@@ -203,7 +203,7 @@ jobs:
                   encoding="utf-8",
               )
               r_b = run_cmd([
-                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
                   "save-doc", "--role", "notes", "--file", str(b_notes),
                   "--stem", "2026-Wu-Agent", "--domain", "Agents", "--moc-summary", "Beta summary",
               ])
@@ -219,7 +219,7 @@ jobs:
 
               # Re-saving Paper Alpha (same arXiv base) still preserves Alpha's human notes
               r_a3 = run_cmd([
-                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
                   "save-doc", "--role", "notes", "--file", str(a_notes),
                   "--stem", "2026-Wu-Agent", "--domain", "Agents",
               ])
@@ -235,7 +235,7 @@ jobs:
                   encoding="utf-8",
               )
               r_c = run_cmd([
-                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
                   "save-doc", "--role", "brief", "--file", str(c_brief),
                   "--stem", "2026-Wu-Agent", "--domain", "Agents",
               ])
@@ -594,6 +594,224 @@ jobs:
               broken_targets = {b["missing_target"] for b in st_res["health_lint"]["broken_wikilinks"]}
               assert "GhostMissingPaper" in broken_targets, broken_targets
               assert st_res["health_lint"]["yaml_warning_count"] == 0, st_res["health_lint"]["yaml_warnings"]
+
+              # 12. Cross-Disciplinary Memory, Hover Concept Cards (aliases + idempotent seen_in + user-note protection)
+              mem_cd = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "memory", "--action", "update", "--school", "automation-control",
+                  "--prior-background", "机械设计与传统自动控制", "--target-field", "具身视觉语言大模型",
+                  "--content-file", str(new_mem),
+              ])
+              mem_show_cd = run_cmd(["python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "memory", "--action", "show"])
+              assert mem_show_cd["cross_disciplinary_active"] is True
+              assert mem_show_cd["prior_background"] == "机械设计与传统自动控制"
+
+              concept_body = tmp_path / "concept_mcp.md"
+              concept_body.write_text(
+                  "> [!tip] 核心机制速览（输入 → 输出）\n> - 输入结构化工具调用请求，输出外部传感器或执行器返回结果。\n\n"
+                  "> [!example] 跨学科同构映射与适用边界\n> - 结构上对应工业控制中的标准设备接口（CANopen / ROS Service），但采用异步 JSON 通信而非毫秒级硬实时报文。\n",
+                  encoding="utf-8",
+              )
+              cc1 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-concept", "--slug", "Model-Context-Protocol",
+                  "--name", "模型上下文协议 (Model Context Protocol, MCP)",
+                  "--aliases", "MCP", "模型上下文协议",
+                  "--prior-background", "机械设计与传统自动控制",
+                  "--domain", "Agents", "--from-paper", "2026-Wu-Agent_Notes",
+                  "--content-file", str(concept_body),
+              ])
+              assert cc1["action"] == "created"
+              c_path = pathlib.Path(cc1["concept_path"])
+              c_path.write_text(c_path.read_text(encoding="utf-8") + "\n- KEEP_CONCEPT_USER_NOTE\n", encoding="utf-8")
+
+              # Same paper re-run -> idempotent already_linked
+              cc_dup = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-concept", "--slug", "Model-Context-Protocol",
+                  "--name", "模型上下文协议 (Model Context Protocol, MCP)",
+                  "--from-paper", "2026-Wu-Agent_Notes", "--content-file", str(concept_body),
+              ])
+              assert cc_dup["action"] == "already_linked"
+
+              # Second paper -> appends context ABOVE user notes & updates YAML seen_in
+              concept_add = tmp_path / "concept_mcp_add.md"
+              concept_add.write_text("- 在 Beta 论文中用于连接仿真器与物理气浮台。\n", encoding="utf-8")
+              cc2 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-concept", "--slug", "Model-Context-Protocol",
+                  "--name", "模型上下文协议 (Model Context Protocol, MCP)",
+                  "--from-paper", "2026-Wu-Agent-arxiv-2602.22222_Notes",
+                  "--content-file", str(concept_add),
+              ])
+              assert cc2["action"] == "appended"
+              c_txt = c_path.read_text(encoding="utf-8")
+              assert '  - "[[2026-Wu-Agent-arxiv-2602.22222_Notes]]"' in c_txt
+              assert c_txt.index("在 Beta 论文中用于连接仿真器") < c_txt.index("KEEP_CONCEPT_USER_NOTE")
+
+              # Alias wikilink [[MCP]] and table-escaped [[MCP\|协议]] inside a note must resolve cleanly in vault-status!
+              alias_test_log = tmp_path / "alias_log.md"
+              alias_test_log.write_text("今天搞懂了 [[MCP]] 和 [[模型上下文协议]]：\n\n| 词条 |\n| :--- |\n| [[MCP\\|MCP 协议]] |\n", encoding="utf-8")
+              run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "跨专业术语悬停测试", "--date", today_iso,
+                  "--content-file", str(alias_test_log),
+              ])
+              st_res2 = run_cmd(["python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status", "--days", "7"])
+              assert st_res2["health_lint"]["yaml_warning_count"] == 0, st_res2["health_lint"]["yaml_warnings"]
+              broken_targets2 = {b["missing_target"] for b in st_res2["health_lint"]["broken_wikilinks"]}
+              assert "MCP" not in broken_targets2 and "模型上下文协议" not in broken_targets2, broken_targets2
+
+              # 13. Cross-Model Deterministic Style & Slot-Contract Linter Gate (DEFAULT ON!)
+              # 13a. Marketing cliché ("赋能") in daily log -> blocked before writing with accurate style reason
+              fluff_daily = tmp_path / "fluff_daily.md"
+              fluff_daily.write_text("今天以大模型为抓手赋能星间链路控制。\n", encoding="utf-8")
+              err_fluff = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "违规套话测试", "--date", today_iso, "--content-file", str(fluff_daily),
+              ], expect_ok=False)
+              assert "Pre-write style/structure validation failed" in err_fluff, err_fluff
+              assert "抓手" in err_fluff or "赋能" in err_fluff, err_fluff
+
+              # 13a-2. Quoted original titles/claims ("..." / “...” / 《...》) and blockquotes (`>`) are EXEMPT from banned-phrase false positives!
+              quoted_daily = tmp_path / "quoted_daily.md"
+              quoted_daily.write_text(
+                  "核查了中文综述《数字孪生赋能智能制造》中的对照基准，作者原话称“以数据闭环为抓手赋能产线控制”。\n"
+                  "> 原文摘录：该方案实现了颠覆性突破。\n",
+                  encoding="utf-8",
+              )
+              ok_qd = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "引文与引用块豁免测试", "--date", today_iso, "--content-file", str(quoted_daily),
+              ])
+              assert ok_qd["status"] == "ok"
+
+              # 13b. Casual slang ("吃什么"/"全挂") or decorative heading emoji ("🚀") -> blocked
+              slang_daily = tmp_path / "slang_daily.md"
+              slang_daily.write_text("## 🚀 实验记录\n去掉传感器后 0/2 全挂。\n", encoding="utf-8")
+              err_slang = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-daily", "--theme", "违规口语图标测试", "--date", today_iso, "--content-file", str(slang_daily),
+              ], expect_ok=False)
+              assert "decorative emoji" in err_slang and "全挂" in err_slang, err_slang
+
+              # 13c. Concept card missing top [!tip]/[!example] hover callouts -> blocked
+              bad_concept = tmp_path / "bad_concept.md"
+              bad_concept.write_text("普通段落定义，缺少置顶悬停框。\n", encoding="utf-8")
+              err_cc = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-concept", "--slug", "Bad-Concept", "--name", "错误概念卡", "--content-file", str(bad_concept),
+              ], expect_ok=False)
+              assert "Concept Card slot-contract check failed" in err_cc, err_cc
+              assert not (vault / "01_AI_Papers/Concepts/Bad-Concept.md").exists()
+
+              # 13d. Shrunken bullet-only Brief (GPT-style outline shrinkage) -> blocked
+              shrunk_brief = tmp_path / "shrunk_brief.md"
+              shrunk_brief.write_text(
+                  "---\ntitle: \"Shrunk\"\npaper_id: \"2026-Shrunk\"\ndoc_role: \"brief\"\n"
+                  "arxiv_id: \"2605.12345\"\ninput_scope: \"full-text\"\nyear: 2026\nschool: \"cs-ai\"\n"
+                  "domain: \"[[Agents]]\"\nstatus: \"reading\"\ndate_read: 2026-12-01\n---\n"
+                  "# Shrunk\n- 背景简写\n- 方法简写\n```bibtex\n@misc{s2026, title={Shrunk}}\n```\n",
+                  encoding="utf-8",
+              )
+              err_sb = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "brief", "--file", str(shrunk_brief), "--stem", "2026-Shrunk",
+              ], expect_ok=False)
+              assert "anti-shrinkage" in err_sb or "slot-contract" in err_sb, err_sb
+              assert not (vault / "01_AI_Papers/Notes/2026-Shrunk").exists()
+
+              # 13e. Full valid scholarly Brief WITH colloquial slang strictly inside USER-NOTES-START -> ACCEPTED!
+              good_brief = tmp_path / "good_brief.md"
+              good_brief.write_text(
+                  "---\ntitle: \"Rigorous Safe Control\"\nshort_title: \"SafeCtrl\"\npaper_id: \"2026-Li-SafeCtrl\"\n"
+                  "doc_role: \"brief\"\narxiv_id: \"2605.54321\"\ninput_scope: \"full-text\"\nyear: 2026\n"
+                  "school: \"automation-control\"\ndomain: \"[[Agents]]\"\nstatus: \"reading\"\ndate_read: 2026-12-01\n---\n"
+                  "# SafeCtrl：论文简介与规范引用\n\n"
+                  "## 2. 核心内容概览\n\n"
+                  "传统近距在轨自主操作依赖精确先验目标模型，在推力幅值受限与外环感知存在秒级通信时延的条件下，常规名义轨迹跟踪控制难以同时保证非合作目标逼近效率与安全避撞边界 `[Sec 1]`。\n\n"
+                  "作者提出双层异步控制架构，外环以低频视觉模块更新阶段航点，内环基于含输入延迟补偿的高阶控制障碍函数实时求解凸二次规划，在 200 组蒙特卡洛闭环仿真中实现了零越界安全保持，同时指出了目标快速翻滚工况下可行域收缩的适用边界 `[Sec 3, Tab 2]`。\n\n"
+                  "> [🦊 老狐狸 · 学术定位与研读建议]\n"
+                  "> 本文属于方法机制改进研究（Novel Method），将输入时延显式纳入受限推力安全滤波不变集推导，建议重点核查其最大允许时延上界公式。\n\n"
+                  "## 3. 规范引用\n\n```bibtex\n@misc{li2026safectrl,\n  title={Rigorous Safe Control},\n  author={Li, Wei},\n  year={2026}\n}\n```\n\n"
+                  "---\n\n<!-- USER-NOTES-START -->\n## 个人手写区\n- 我自己随手记老本行或者全挂都不会被脚本拦截！\n",
+                  encoding="utf-8",
+              )
+              ok_gb = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "brief", "--file", str(good_brief), "--stem", "2026-Li-SafeCtrl",
+              ])
+              assert ok_gb["status"] == "ok"
+
+              # 13f. Partial-scope Notes (`input_scope: "partial"`) uses relaxed threshold (<1000 chars, 1 table, no forced verdict), and full-text Notes with MINOR-only issues passes!
+              partial_notes = tmp_path / "partial_notes.md"
+              partial_notes.write_text(
+                  "---\ntitle: \"Partial Read Paper\"\nshort_title: \"PartRead\"\npaper_id: \"2026-PartRead\"\n"
+                  "doc_role: \"notes\"\narxiv_id: \"2606.11111\"\ninput_scope: \"partial\"\n"
+                  "year: 2026\ndomain: \"[[Agents]]\"\nstatus: \"reading\"\ndate_read: 2026-12-01\n---\n"
+                  "# Partial Read Paper\n\n"
+                  + ("当前已直读引言与第 3 节方法推导 `[Sec 1, Sec 3]`，第 4 节硬件实验表格因附录缺失暂列为待核查项。作者将状态约束改写为增广拉格朗日形式以降低条件数，通过分块消元保持线性阶段复杂度，但局部收敛半径依赖初始轨迹选择。\n\n" * 4)
+                  + "| 已读章节 | 核心内容核查 | 未读待核查部分 |\n"
+                  "| :--- | :--- | :--- |\n"
+                  "| Sec 3.1-3.2 | 给出半光滑牛顿步推导 `[Eq. 12]` | 附录硬件实测耗时分布待核查 |\n",
+                  encoding="utf-8",
+              )
+              ok_part = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "notes", "--file", str(partial_notes), "--stem", "2026-PartRead",
+              ])
+              assert ok_part["status"] == "ok"
+
+              minor_only_notes = tmp_path / "minor_notes.md"
+              minor_only_notes.write_text(
+                  "---\ntitle: \"Clean Strong Paper\"\nshort_title: \"StrongP\"\npaper_id: \"2026-StrongP\"\n"
+                  "doc_role: \"notes\"\narxiv_id: \"2606.22222\"\ninput_scope: \"full-text\"\n"
+                  "reviewer_decision: \"Strong Accept\"\nyear: 2026\ndomain: \"[[Agents]]\"\nstatus: \"reading\"\ndate_read: 2026-12-01\n---\n"
+                  "# Clean Strong Paper\n\n"
+                  + ("本文针对受限推力航天器近距交会问题提出了具备闭式递归可行性证明的安全预测控制律 `[Sec 2, Sec 3]`，并在 500 组蒙特卡洛仿真与气浮台双星对接实验中完整剥离了各子模块的归因贡献 `[Tab 2, Tab 3]`。" * 10)
+                  + "\n\n| 声称贡献 | 方法章节 | 实验表 | 归因状态 |\n| :--- | :--- | :--- | :--- |\n| C1 递归可行集 | Sec 3 | Tab 2 | 已完整剥离归因 |\n\n"
+                  + "| # | 严重度 | 定位 | 修改建议 |\n| :-: | :---: | :--- | :--- |\n| 1 | MINOR | `[Fig. 4]` 坐标轴单位字体偏小 | 放大图例字号 |\n",
+                  encoding="utf-8",
+              )
+              ok_minor = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-doc", "--role", "notes", "--file", str(minor_only_notes), "--stem", "2026-StrongP",
+              ])
+              assert ok_minor["status"] == "ok"
+
+              # 14. Pairwise save-bundle identity check & OpenAlex `10.48550/arXiv.*` equivalence
+              mismatch_notes = tmp_path / "mismatch_notes.md"
+              mismatch_notes.write_text(
+                  "---\ntitle: \"Different Paper\"\npaper_id: \"2026-Diff\"\ndoc_role: \"notes\"\n"
+                  "arxiv_id: \"2609.99999\"\ninput_scope: \"full-text\"\nyear: 2026\ndomain: \"[[Agents]]\"\n"
+                  "status: \"reading\"\ndate_read: 2026-12-01\n---\n# Diff\n",
+                  encoding="utf-8",
+              )
+              err_bundle_id = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-bundle",
+                  "--brief-file", str(valid_brief),
+                  "--notes-file", str(mismatch_notes),
+                  "--qa-file", str(valid_qa),
+                  "--stem", "2026-MixedBundle",
+              ], expect_ok=False)
+              assert "Pre-write bundle identity validation failed" in err_bundle_id, err_bundle_id
+              assert not (vault / "01_AI_Papers/Notes/2026-MixedBundle").exists()
+
+              # OpenAlex `10.48550/arXiv.2601.11111` must match `arxiv_id: "2601.11111v1"` (`2026-Wu-Agent`) without collision!
+              oa_arxiv_qa = tmp_path / "oa_arxiv_qa.md"
+              oa_arxiv_qa.write_text(
+                  "---\ntitle: \"Paper Alpha — 导师核心质询与组会答辩\"\nshort_title: \"Agent\"\npaper_id: \"2026-Wu-Agent\"\n"
+                  "doc_role: \"advisor-qa\"\ndoi: \"10.48550/arXiv.2601.11111\"\narxiv_id: \"\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\ndomain: \"[[Agents]]\"\nstatus: \"prep\"\ndate_read: 2026-12-01\n---\n# QA\n",
+                  encoding="utf-8",
+              )
+              r_oa_ax = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "advisor-qa", "--file", str(oa_arxiv_qa),
+                  "--stem", "2026-Wu-Agent", "--domain", "Agents",
+              ])
+              assert r_oa_ax["stem"] == "2026-Wu-Agent" and r_oa_ax["disambiguated_from"] is None, r_oa_ax
 
               print("ALL REGRESSION TESTS PASSED.")
           PY

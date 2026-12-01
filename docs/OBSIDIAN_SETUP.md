@@ -11,13 +11,13 @@
    - **`01_AI_Papers/`（核心库 1 · AI 论文阅读库）**：附带 `README_论文阅读库指南.md`，放按需生成的论文文档、领域地图 MOC（含待读候选队列）和按需概念卡；
    - **`02_My_Ideas/`（核心库 2 · 我的想法库 — 人类主权区）**：附带 `README_我的想法库指南.md`，放零负担闪念（`Inbox`）、带先例排雷与 `E0` 量级判定的立题卡（`Sparks`）和待问导师的问题（`Questions`），未经你确认 AI 不改删；
    - **`03_Daily_Logs/`（核心库 3 · 每日推进与周复盘）**：附带 `README_每日工作与周复盘指南.md`，不写空白日历流水账，每次跟 AI 推进完工作后直接归档为 `YYYY-MM-DD 主题.md`，周末一键汇总生成 `YYYY-Wxx 周复盘与周报草稿.md` 并存入库内（AI 同步在聊天窗口向你报备）。
-2. **不在库里建 8 层学院文件夹**：
-   大学学院分类只留在 Skill 内部透镜与笔记 YAML 的 `school` 字段里（直接用看板筛选），避免跨学科论文不知该放哪层目录的经典混乱。
+2. **按研究领域知识地图聚合文献**：
+   不拆繁琐的多层静态分类目录，统一通过 `01_AI_Papers/Domains/<Domain>.md` 领域地图与 YAML `domain` 字段在看板筛选，避免跨学科论文不知该放哪层目录的混乱。
 3. **论文身份隔离（DOI / arXiv ID 防覆盖与防串手写笔记）**：
    每篇论文整齐放在 `01_AI_Papers/Notes/<YYYY-FirstAuthor-ShortTitle>/` 下，并在 YAML 中写入 `doi`、`arxiv_id` 与 `input_scope`。
    - **同一篇论文重跑**（相同 DOI、相同 arXiv 基础号忽略 `v1/v2`，或相同规范化标题）：安全原地更新，自动保留 `<!-- USER-NOTES-START -->` 之后的手写内容；
    - **不同论文同名撞车**（相同 `<Stem>` 但 DOI / arXiv ID / 标题不同）：脚本自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 后缀并同步重写文内互链，**绝不覆盖原正文，绝不串用原论文的手写笔记**；
-   - **写前严格 YAML 校验**：脚本落盘前检查语法、引号、数字类型、日期与「仅摘要暂缓审稿」规则，**不合法直接中止且零文件写入**。
+   - **写前严格 YAML ＋ 跨模型文风与结构门禁**：脚本落盘前自动校验 YAML 语法/类型、「仅摘要暂缓审稿」规则，并执行确定性 **Style & Slot-Contract Linter**（拦截公关套话、口水俚语、标题装饰图标以及缩水漏表的残缺笔记；人类 `<!-- USER-NOTES-START -->` 手写保护区不受限制，极端引用场景可加 `--no-style-lint` 豁免），**不合法直接报错打回让模型原地修正，零脏文件写入**。
 4. **领域 MOC 双表联动（Stage 1 候选队列 ＋ Stage 2 已读演进表）**：
    - Stage 1 找文献调用 `save-candidates` 只把核验通过的文献追加到 `01_AI_Papers/Domains/<Domain>.md` 的「待读候选文献队列」（`<!-- CANDIDATE-TABLE-END -->` 上方），**绝不在 `Notes/` 建未读空壳文件**；
    - Stage 2 平时可先用 `save-doc` 只落盘 `_Brief.md`（领域页「核心论文演进表」只挂 `简介`），后续决定深读或准备组会再补写 `_Notes.md` / `_AdvisorQA.md`，脚本会自动把同一篇论文的 MOC 行原地升级挂齐入口；
@@ -36,7 +36,7 @@
 ├── 00_Dashboard/                       # 【总控中枢】
 │   ├── Welcome_Home.md                 # 一区冲刺工作台首页（含 Skill 玩法、8 人分工与口令速查）
 │   ├── Research_Memory.md              # 我的课题主线、硬约束与已排除死胡同（永远不被 --force 覆盖）
-│   ├── Paper_Dashboard.base            # 原生 Bases 三视图论文看板（含 school / reading_priority / reviewer_decision）
+│   ├── Paper_Dashboard.base            # 原生 Bases 四视图论文与概念词典看板（含 domain / reading_priority / reviewer_decision）
 │   ├── Ideas_Dashboard.base            # 原生 Bases 我的想法与待问问题看板
 │   └── WorkLog_Dashboard.base          # 原生 Bases 每日科研推进与周复盘看板
 ├── 01_AI_Papers/                       # 【核心库 1：别人做了什么】
@@ -150,10 +150,11 @@ python3 <SKILL_DIR>/scripts/init_obsidian_vault.py
 2. **链接格式设置（Files & Links）**：
    - `New link format` 选 **Shortest path when possible**；
    - `Use [[Wikilinks]]` 保持开启。这样跨文件夹引用 `[[2026-Wu-SpaceMind_Brief]]` 和领域页 `[[On-Orbit-Servicing]]` 都会秒跳转。
-3. **高效使用 `Paper_Dashboard.base` 三视图**：
-   - 视图 1 **`All Papers (Brief & Citations)`**：按 `school`（学院）、`domain`（领域）、`reading_priority`（A/B/C，告知研究方向时填入）和 `citekey` 快速找论文与引用；
-   - 视图 2 **`Deep Notes & Peer Review)`**：直接一眼扫出每篇的 `reviewer_decision`（如 `Borderline (Major Revision)`），方便做文献筛选；
-   - 视图 3 **`Advisor Q&A Prep`**：开组会前直接点进对应论文的 `_AdvisorQA.md` 折叠自测。
+3. **高效使用 `Paper_Dashboard.base` 四视图**：
+   - 视图 1 **`All Papers (Brief & Citations)`**：按 `domain`（领域）、`reading_priority`（A/B/C，告知研究方向或激活记忆卡时填入）和 `citekey` 快速检索论文与引用；
+   - 视图 2 **`Deep Notes & Peer Review`**：直接按 `reviewer_decision`（如 `Borderline (Major Revision)`）筛选精读笔记；
+   - 视图 3 **`Advisor Q&A Prep`**：开组会前直接点进对应论文的 `_AdvisorQA.md` 折叠自测；
+   - 视图 4 **`Concept Hover-Dictionary`**：集中浏览跨专业悬停概念词卡及其关联论文（`seen_in`）。
 4. **给关系图谱（Graph View）加 3 条极简配色分组**：
    打开 Graph View → Groups → 新增 3 组：
    - `path:01_AI_Papers/Domains` → 蓝色（领域枢纽）
@@ -210,9 +211,12 @@ python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-idea \
   --inspired-by 2026-Wu-SpaceMind_Notes \
   --content-file /tmp/idea.md
 
-# 7. 按需创建或追加一张概念词卡到 01_AI_Papers/Concepts/
+# 7. 创建或增量关联一张跨专业悬停概念词卡（带 Obsidian aliases 与本科老本行标记，幂等防重复）
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-concept \
-  --name Control-Barrier-Function \
+  --slug Control-Barrier-Function \
+  --name "控制障碍函数 (Control Barrier Function, CBF)" \
+  --aliases "CBF" "控制障碍函数" \
+  --prior-background "纯软件工程与计算机系统" \
   --domain On-Orbit-Servicing \
   --from-paper 2026-Wu-SpaceMind_Notes \
   --content-file /tmp/concept.md
@@ -236,7 +240,7 @@ python3 <SKILL_DIR>/scripts/search_papers.py dedup \
   /tmp/mainstream.json /tmp/snowball.json --sort balanced --out /tmp/merged.json
 
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-candidates \
-  --domain On-Orbit-Servicing --school automation-control \
+  --domain On-Orbit-Servicing \
   --input-json /tmp/merged.json
 
 python3 <SKILL_DIR>/scripts/search_papers.py export-queries \
@@ -250,7 +254,7 @@ python3 <SKILL_DIR>/scripts/save_to_obsidian.py list-domain \
 # 10. 日常科研管家：课题记忆卡、每日工作总结（YYYY-MM-DD 主题.md）、周末复盘与只读库体检
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py memory --action show
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py memory --action update \
-  --school automation-control --content-file /tmp/my_memory.md
+  --prior-background "机械工程与经典自动控制" --content-file /tmp/my_memory.md
 
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-daily \
   --theme "光压仿真未标定对照与敏感性进展" --date 2026-12-01 \

@@ -1,6 +1,6 @@
 # Obsidian 双库与三文件排版规范（Obsidian Integration Spec）
 
-本规范专为科研入门同学设计：**目录极简（不在库里拆多层学院文件夹，靠 YAML `school` 字段在看板筛选）**、**每篇论文整齐打包 3 份互链 Markdown**、**严格隔离 AI 论文阅读库与人类想法库**，并且**零第三方插件即可开箱用**（原生 Properties + Callouts + Mermaid + 原生 Bases 看板）。
+本规范专为科研入门与跨方向研究者设计：**目录清晰精简（按研究领域知识地图 MOC 聚合文献）**、**每篇论文整齐打包互链 Markdown**、**严格隔离 AI 论文阅读库与人类想法库**，并且**零第三方插件即可开箱用**（原生 Properties + Callouts + Mermaid + 原生 Bases 看板）。
 
 全部标题与行文严格遵守 [humanizer-style.md](./humanizer-style.md)：**章节标题不堆装饰 Emoji，仅在 8 位角色代号前保留专属表情，排版干净耐看，高信息密度。**
 
@@ -64,11 +64,10 @@ authors:
   - "Second Author"
 year: 2025
 venue: "IEEE TAC / NeurIPS / AER"
-school: "automation-control"
 domain: "[[Model-Predictive-Control]]"
 citekey: "smith2025demo"
-user_research_field: ""         # 仅用户明确告知自身研究领域时填写；未说留空
-reading_priority: ""            # 仅填 "A" / "B" / "C"；用户未说明研究领域时必须留空 ""
+user_research_field: ""         # 仅用户明确告知自身研究领域或激活课题记忆时填写；未说留空
+reading_priority: ""            # 仅填 "A" / "B" / "C"；未明确研究领域时必须留空 ""
 status: "reading"
 rating: 4
 date_read: 2026-11-30
@@ -79,7 +78,6 @@ qa_link: "[[2025-Smith-Demo_AdvisorQA]]"
 tags:
   - paper
   - paper/brief
-  - school/automation-control
 ---
 ```
 
@@ -95,7 +93,6 @@ arxiv_id: "2504.12345"
 input_scope: "full-text"        # 若为 "abstract-only"，reviewer_decision 必须为 "Deferred (Abstract-Only)" 或 ""
 year: 2025
 venue: "IEEE TAC / NeurIPS / AER"
-school: "automation-control"
 domain: "[[Model-Predictive-Control]]"
 concepts:
   - "[[Lyapunov-Stability]]"
@@ -113,14 +110,13 @@ tags:
   - paper
   - paper/notes
   - peer-review
-  - school/automation-control
 ---
 ```
 
 ### 3. `<Stem>_AdvisorQA.md`（组会准备：导师关键提问）
 ```yaml
 ---
-title: "论文完整标题 — 导师关键提问与过招"
+title: "论文完整标题 — 导师关键提问与组会答辩"
 short_title: "简短名称"
 paper_id: "2025-Smith-Demo"
 doc_role: "advisor-qa"
@@ -128,7 +124,6 @@ doi: ""
 arxiv_id: "2504.12345"
 input_scope: "full-text"
 year: 2025
-school: "automation-control"
 domain: "[[Model-Predictive-Control]]"
 status: "prep"
 date_read: 2026-11-30
@@ -137,7 +132,6 @@ notes_link: "[[2025-Smith-Demo_Notes]]"
 tags:
   - paper
   - paper/advisor-qa
-  - school/automation-control
 ---
 ```
 
@@ -163,12 +157,12 @@ tags:
 | 中文译名 | ... |
 | 作者与单位 | ... |
 | 年份与出处 | ... |
-| 匹配学院 / 领域 | ... / [[<Domain>]] |
+| 所属领域 | [[<Domain>]] |
 | 原文与代码链接 | ... |
 | 核心关键词 | ... |
 
-## 2. 一分钟读懂这篇论文（约 300–450 字）
-（4 段实在人话：背景与具体问题 → 核心做法与取舍 → 实验规模与关键数字 → 主要局限与适用边界；紧跟 **🦊 老狐狸 · 导师一眼定性** 2–3 句大实话；**仅当用户明确说明了自己的研究领域时**，再追加 1 小段「精读适配评级（A / B / C）」；未说明则不做评级判断）
+## 2. 核心内容概览（约 300–450 字）
+（4 段平实严谨的学术书面语：研究背景与核心问题 → 核心方法与设计权衡 → 实验设置与主要结论 → 主要局限与适用边界；紧跟 **🦊 老狐狸 · 学术定位与研读建议**；**仅当用户明确说明自身研究方向或课题记忆已激活时**，补充「精读适配评级（A / B / C）」；开启跨专业模式时补充「跨专业最小前置知识清单」与悬停词条链接）
 
 ## 3. 规范引用（Citation Hub）
 ### BibTeX
@@ -189,13 +183,13 @@ tags:
 > [!info] 三文档导航
 > [[<Stem>_Brief|简介与引用]] | **深度精读与审稿（当前）** | [[<Stem>_AdvisorQA|导师关键提问]] | [[<Domain>|所属领域地图]]
 
-## 0. 一句话总结与导师一眼定性（🦸 superhero ＋ 🦊 老狐狸）
+## 0. 核心摘要与学术定性（🦸 superhero ＋ 🦊 老狐狸）
 ## 1. 基本信息与读取置信度（🦸 superhero · L1–L3）
 ## 2. 第一遍阅读：领域背景与论文地图（⚔️ 大将军 / 🦊 小狐狸 / 🐋 鲸鱼 / 🐰 纯良小白兔）
-### 2.1 研究领域与演进脉络
-### 2.2 核心术语速查（含考场口诀与常见误解）
-### 2.3 作者声称的贡献与图表快速观察
-### 2.4 论文定位与核心阅读焦点（仅用户说明自身领域时附 A/B/C 评级）
+### 2.1 研究领域与技术演进脉络
+### 2.2 核心术语界定与跨学科同构映射
+### 2.3 作者声称贡献与关键图表导读
+### 2.4 论文定位与重点研读章节（仅明确课题方向时附 A/B/C 评级）
 ## 3. 第二遍阅读：问题与动机
 ### 3.1 研究问题
 ### 3.2 为什么这个问题重要（Who cares & why now）
@@ -250,8 +244,8 @@ tags:
 > - **[高分回答骨架]**：结论先行 → 原文依据 `[Sec/Fig/Tab]` → 个人判断
 > - **[🐋 鲸鱼 · 千万别这么答]**：……
 
-## 2. 连环追问链预演（🦊 老狐狸补刀 ＋ 🦊 小狐狸示范）
-## 3. 组会卡壳保命三连招（🦊 小狐狸）
+## 2. 递进追问链预演（🦊 老狐狸提问 ＋ 🦊 小狐狸应答示范）
+## 3. 组会临场应对策略（🦊 小狐狸）
 
 ---
 

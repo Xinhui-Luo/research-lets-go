@@ -13,7 +13,7 @@ bash ./scripts/install.sh --target codex --scope global
 
 ## 方案 B：ChatGPT 网页端（Custom GPT / Projects）
 
-运行一键打包脚本同步最新角色花名册、工作流与 8 大学院透镜到 `adapters/gpt/chatgpt-dist/`：
+运行一键打包脚本同步最新角色花名册与核心工作流到 `adapters/gpt/chatgpt-dist/`：
 
 ```bash
 python3 ./scripts/build_chatgpt_pack.py
@@ -22,5 +22,5 @@ python3 ./scripts/build_chatgpt_pack.py
 ### 30 秒配置
 1. 在 ChatGPT 新建 Custom GPT（建议命名：`科研-现在就出发 · Research, Let's Go!`）或新建 Project；
 2. 将 `adapters/gpt/chatgpt-dist/CUSTOM_GPT_INSTRUCTIONS.md` 全文粘贴到 **Instructions**；
-3. 将 `adapters/gpt/chatgpt-dist/knowledge/` 里的全部 **18 个 `.md` 文件**全选上传到 **Knowledge / Files**；
+3. 将 `adapters/gpt/chatgpt-dist/knowledge/` 里的全部 **10 个 `.md` 文件**全选上传到 **Knowledge / Files**；
 4. 勾选 **Web Search**（支持 Stage 1 找文献实时检索验真）与 **Code Interpreter**（可选，支持打包下载 `.md` 文件拖入 Obsidian）。

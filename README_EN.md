@@ -57,7 +57,9 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - Outputs `_Brief.md`, `_Notes.md`, or `_AdvisorQA.md` on demand; when `input_scope: "abstract-only"`, separates author claims from a full-text verification checklist and **strictly defers peer-review verdicts**.
 4. **Hardened Markdown &amp; Identity Safety (`scripts/save_to_obsidian.py`)**:
    - Fail-fast pre-write YAML validator + DOI/arXiv identity disambiguation so same-stem papers never overwrite each other or leak `<!-- USER-NOTES-START -->` human notes.
-5. **Single Source of Truth Across Local &amp; ChatGPT**:
+5. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
+   - Bridges undergraduate-to-graduate domain switches by pairing **5-second black-box I/O intuition** with **source-domain structural analogies** anchored to your prior background in `Research_Memory.md` (with explicit analogy breakdown boundaries &amp; cross-field *False Friends* alerts), saving reusable hover-preview concept cards in `01_AI_Papers/Concepts/`.
+6. **Single Source of Truth Across Local &amp; ChatGPT**:
    - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
 
 ---
@@ -85,6 +87,6 @@ python3 scripts/build_chatgpt_pack.py
 
 ## Contributing &amp; License
 
-Contributions—especially new University College lenses under `references/disciplines/`—are very welcome! Please see [CONTRIBUTING.md](./CONTRIBUTING.md).
+Contributions to research workflows, Obsidian scripts, and multi-platform adapters are very welcome! Please see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 Released under the [MIT License](./LICENSE).

@@ -1,6 +1,6 @@
 # 多 Agent 文献检索、术语探针与引文滚雪球指南（Stage 1 · Literature Discovery）
 
-本手册驱动「科研-现在就出发」的 **Stage 1：从模糊方向到精准文献队列**。针对科研新手最痛的**「只知道中文大白话或模糊方向，不知道英文学术真名，一搜要么漏光要么全是无关噪音」**问题，融合开源检索技能（`paper-search-pro` 概念块规划与封闭库检索式导出、`scholar-megasearch` 多源印证、`research-idea-and-battle` 先例排雷）与真实博士课题文献调研范式，采用**四步漏斗**完成零幻觉检索。
+本手册驱动「科研-现在就出发」的 **Stage 1：从初步研究方向到经核验的文献队列**。针对初涉某领域研究者常见的**「仅掌握中文日常描述或宽泛方向、不熟悉国际通行英文学术术语，导致检索召回不足或混入大量无关文献」**问题，融合概念块布尔规划、多源交叉印证与先例核查方法，采用**四步检索漏斗**完成零幻觉文献调研。
 
 ---
 
@@ -15,7 +15,7 @@
 
 ## 二、解决“方向模糊搜不准”的四步检索漏斗
 
-严禁把用户的中文大白话直译成 8–10 个英文单词一把塞进搜索框（OpenAlex 默认要求词全命中会导致召回归零；arXiv 裸词默认 OR 匹配会混入大量医学/无关论文）。必须按以下 4 步收敛：
+避免将中文宽泛描述直接逐字翻译为 8–10 个英文单词一次性输入检索框（OpenAlex 默认全词匹配易导致零结果；arXiv 未限定逻辑关系时默认 OR 匹配易引入跨学科噪声）。统一按以下 4 步收敛：
 
 ### Step 1：探针锚定学术真名（Probe Before Search）
 1. **剥离分区与修饰词**：先把“中科院一区 / JCR Q1 / 顶刊 / 高水平 / 最新”从检索词中剥离（它们是筛选条件，绝不能当关键词送进搜索引擎）。
@@ -77,7 +77,6 @@ python3 scripts/search_papers.py dedup \
 
 python3 scripts/save_to_obsidian.py save-candidates \
   --domain Optical-Formation-Control \
-  --school automation-control \
   --input-json /tmp/scout_curated.json
 
 # （可选）一键生成可直接粘贴进 WOS / Scopus / IEEE / 知网专业检索 的检索式

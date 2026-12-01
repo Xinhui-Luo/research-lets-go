@@ -5,8 +5,8 @@ Single Source of Truth design:
   - Extracts the exact <!-- SHARED-CORE-START --> ... <!-- SHARED-CORE-END --> block
     from SKILL.md verbatim (converting relative ./references/... links into flat
     Knowledge filenames) so local Agents and ChatGPT can NEVER drift out of sync.
-  - Copies all references/*.md and references/disciplines/*.md (except _TEMPLATE.md)
-    into adapters/gpt/chatgpt-dist/knowledge/.
+  - Copies all references/*.md into adapters/gpt/chatgpt-dist/knowledge/ (10 core files,
+    well within ChatGPT's 20-file Knowledge limit with ample room for future expansion).
   - Use `--check` in CI to assert zero drift between SKILL.md / references/ and
     adapters/gpt/chatgpt-dist/.
 """
@@ -42,11 +42,6 @@ def extract_shared_core(skill_text: str) -> str:
 
     # Convert local relative reference links to flat ChatGPT Knowledge filenames
     core = re.sub(
-        r"\[([^\]]+)\]\(\./references/disciplines/([^)]+)\)",
-        r"\1（知识库 `discipline-\2`）",
-        core,
-    )
-    core = re.sub(
         r"\[([^\]]+)\]\(\./references/([^)]+)\)",
         r"\1（知识库 `\2`）",
         core,
@@ -54,11 +49,9 @@ def extract_shared_core(skill_text: str) -> str:
     return core
 
 
-def build_instructions(discipline_files: list[Path]) -> str:
+def build_instructions(knowledge_names: list[str]) -> str:
     shared_core = extract_shared_core(SKILL_MD.read_text(encoding="utf-8"))
-    school_list = ", ".join(
-        f"`discipline-{p.name}`" for p in sorted(discipline_files) if not p.name.startswith("_")
-    )
+    kb_list = "、".join(f"`{name}`" for name in sorted(knowledge_names))
 
     text = f"""# 科研-现在就出发（Research, Let's Go!）— ChatGPT 适配指令
 
@@ -70,13 +63,13 @@ def build_instructions(discipline_files: list[Path]) -> str:
 
 ## 五、ChatGPT 网页端交付与 Obsidian 手动落盘规则
 
-1. **先查知识库再作答**：按需查阅已上传的 `daily-log-and-vault.md`、`literature-search.md`、`cross-paper-ideation.md`、`reading-workflow.md`、`obsidian-format.md`、`supervisor-mindset.md`、`humanizer-style.md`、`agents-roster.md`、`advisor-qa-playbook.md`、`discipline-_INDEX.md` 以及对应学院透镜（{school_list}）。
-2. **Stage 1 找文献（开启 Web Search 跑四步漏斗）**：先跑首轮探针把用户的模糊中文方向映射成精确英文术语群（剥离“一区/顶刊”等修饰词），再按概念块分 ⚔️ 大将军（综述/主线）与 🎭 显眼包（局限批评 / 拆开组合点子查先例与同构威胁）检索，对核心种子做 1-hop 引文追踪，最后由 🦸 superhero 核验真实 DOI/arXiv、剔除无关噪音与灰区；输出可直接粘贴进 `01_AI_Papers/Domains/<Domain>.md` 的候选队列表格行、🦊 老狐狸 3 步先读路线及可选 WOS/知网专业检索式。
-3. **Stage 2/3 严格按需输出独立 `markdown` 代码块**：速览仅出 `<Stem>_Brief.md`；精读仅出 `<Stem>_Notes.md`；组会仅出 `<Stem>_AdvisorQA.md`；**仅用户明确要求完整精读/三件套时**才依次输出 3 个代码块（开启 Code Interpreter 时可顺手打包下载）。
-4. **写前自检 YAML 与论文身份**：每个文档代码块顶部必须带合法 YAML Frontmatter（含 `doi`、`arxiv_id`、`input_scope`；含冒号字符串加双引号；`year`/`rating` 为纯数字；`input_scope: "abstract-only"` 时 `reviewer_decision` 必须为 `"Deferred (Abstract-Only)"` 或 `""`）；文末附 2 行 Obsidian 保存路径（同名不同 DOI/arXiv 提醒加 `-arxiv-<ID>` 或 `-doi-<hash>` 防覆盖串笔记）及对应领域 MOC 行。
+1. **先查知识库再作答**：按需查阅已上传的 {kb_list}。若用户仅针对单点细节提问（某个公式、图表或局部概念），直接带原文锚点 `[Sec/Tab/Eq]` 简明作答，不套用整篇精读模板。
+2. **Stage 1 找文献（开启 Web Search 跑四步漏斗）**：先跑首轮探针将初步中文方向映射为标准英文术语群（剥离“一区/顶刊”等修饰词），再按概念块分 ⚔️ 大将军（综述/主线）与 🎭 显眼包（局限分析 / 拆开组合点子查先例与同构威胁）检索，对核心种子做 1-hop 引文追踪，最后由 🦸 superhero 核验真实 DOI/arXiv、剔除无关噪音与无据条目；输出可直接粘贴进 `01_AI_Papers/Domains/<Domain>.md` 的候选队列表格行、🦊 老狐狸 3 步建议阅读顺序及可选 WOS/知网专业检索式。
+3. **Stage 2/3 严格按需输出独立 `markdown` 代码块**：速览仅出 `<Stem>_Brief.md`；精读仅出 `<Stem>_Notes.md`；组会仅出 `<Stem>_AdvisorQA.md`；跨专业高频概念按需附 `Concepts/<Slug>.md`；**仅用户明确要求完整精读/三件套时**才依次输出 3 个代码块（开启 Code Interpreter 时可打包下载）。
+4. **写前自检 YAML、身份与文风结构**：每个文档代码块顶部必须带合法 YAML Frontmatter（含 `doi`、`arxiv_id`、`input_scope`；含冒号字符串加双引号；`year`/`rating` 为纯数字；`input_scope: "abstract-only"` 时 `reviewer_decision` 必须为 `"Deferred (Abstract-Only)"` 或 `""`），并对照 `humanizer-style.md` 黄金标杆自检文风与必选表格；文末附 2 行 Obsidian 保存路径（同名不同 DOI/arXiv 提醒加 `-arxiv-<ID>` 或 `-doi-<hash>` 防覆盖串笔记）及对应领域 MOC 行。
 5. **Stage 4 跨论文立题 & 日常科研管家（日结 / 周复盘 / 课题记忆）**：
    - 用户粘贴多篇 `_Notes.md` 时，输出横向对比矩阵 + `E0` 量级判定与 2–3 天证伪探针立题提案（提示存入 `02_My_Ideas/Sparks/`）；
-   - 用户说「总结今天日结 / 做本周复盘 / 建立课题记忆」时，按 `daily-log-and-vault.md` 输出独立代码块，提示保存至 `03_Daily_Logs/YYYY-MM-DD 主题.md`、`03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 或 `00_Dashboard/Research_Memory.md`，**并在回复正文中明确写出本周核心进展摘要与保存路径提示**。
+   - 用户提出「总结今天日结 / 做本周复盘 / 建立课题记忆」时，按 `daily-log-and-vault.md` 输出独立代码块，提示保存至 `03_Daily_Logs/YYYY-MM-DD 主题.md`、`03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 或 `00_Dashboard/Research_Memory.md`，**并在回复正文中明确写出本周核心进展摘要与保存路径提示**。
 """
     return text.strip() + "\n"
 
@@ -86,17 +79,17 @@ def collect_expected_knowledge() -> dict[str, Path]:
     expected: dict[str, Path] = {}
     for md_file in sorted(ref_dir.glob("*.md")):
         expected[md_file.name] = md_file
-    disc_dir = ref_dir / "disciplines"
-    for md_file in sorted(disc_dir.glob("*.md")):
-        if md_file.name == "_TEMPLATE.md":
-            continue
-        expected[f"discipline-{md_file.name}"] = md_file
     return expected
 
 
 def run_check() -> None:
-    disc_files = sorted((SKILL_ROOT / "references" / "disciplines").glob("*.md"))
-    expected_instructions = build_instructions(disc_files)
+    expected_knowledge = collect_expected_knowledge()
+    if len(expected_knowledge) > CHATGPT_KNOWLEDGE_LIMIT:
+        raise SystemExit(
+            f"Error: {len(expected_knowledge)} knowledge files exceed ChatGPT Custom GPT limit ({CHATGPT_KNOWLEDGE_LIMIT})!"
+        )
+
+    expected_instructions = build_instructions(sorted(expected_knowledge))
     if len(expected_instructions) > CHATGPT_CHAR_LIMIT:
         raise SystemExit(
             f"Error: Generated instructions are {len(expected_instructions)} chars (> {CHATGPT_CHAR_LIMIT})."
@@ -107,11 +100,6 @@ def run_check() -> None:
     if not inst_path.exists() or inst_path.read_text(encoding="utf-8") != expected_instructions:
         mismatches.append("CUSTOM_GPT_INSTRUCTIONS.md is missing or out of sync with SKILL.md")
 
-    expected_knowledge = collect_expected_knowledge()
-    if len(expected_knowledge) > CHATGPT_KNOWLEDGE_LIMIT:
-        raise SystemExit(
-            f"Error: {len(expected_knowledge)} knowledge files exceed ChatGPT Custom GPT limit ({CHATGPT_KNOWLEDGE_LIMIT})!"
-        )
     actual_names = {p.name for p in KNOWLEDGE_DIR.glob("*.md")} if KNOWLEDGE_DIR.exists() else set()
     if actual_names != set(expected_knowledge):
         missing = sorted(set(expected_knowledge) - actual_names)
@@ -158,8 +146,7 @@ def run_build() -> None:
         shutil.copy2(src_path, dest)
         copied.append(name)
 
-    disc_files = sorted((SKILL_ROOT / "references" / "disciplines").glob("*.md"))
-    instructions = build_instructions(disc_files)
+    instructions = build_instructions(copied)
     char_count = len(instructions)
     if char_count > CHATGPT_CHAR_LIMIT:
         raise SystemExit(

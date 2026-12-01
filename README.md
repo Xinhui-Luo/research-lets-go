@@ -54,7 +54,7 @@ flowchart LR
 ├── 00_Dashboard/                       # 【总控中枢：全景导航、课题记忆与免插件看板】
 │   ├── Welcome_Home.md                 # 开箱总导航（含 Skill 玩法、8 人分工与高频口令速查）
 │   ├── Research_Memory.md              # 课题主线与硬约束记忆卡（AI 跨对话自动对齐，永不误覆盖）
-│   ├── Paper_Dashboard.base            # 原生 Bases 看板 1：按学院/领域/优先级/审稿结论筛论文
+│   ├── Paper_Dashboard.base            # 原生 Bases 看板 1：按领域/优先级/审稿结论筛查论文与概念卡
 │   ├── Ideas_Dashboard.base            # 原生 Bases 看板 2：集中管理原创点子与待问导师问题
 │   └── WorkLog_Dashboard.base          # 原生 Bases 看板 3：按日期与项目查看每日推进与周复盘
 ├── 01_AI_Papers/                       # 【核心库 1：别人做了什么 — AI 论文阅读库】
@@ -84,8 +84,8 @@ flowchart LR
 1. **100% 本地纯文本 `.md` ＋ 零第三方插件依赖**：基于标准 YAML Properties、`[[Wikilinks]]`、Callout、Mermaid 与 Obsidian 原生 **Bases（`.base`）数据库看板**，不装 Dataview / Templater 也能跑满全套体验；老库只需改 3 行路径映射即可无损接入。
 2. **AI 笔记与个人原创物理隔离**：`01_AI_Papers/`（他山之石）与 `02_My_Ideas/`（原创主权）严格分家，未经你明确指令 AI 绝不改删想法库文件。
 3. **手写批注保护锁（`<!-- USER-NOTES-START -->`）**：每篇 `.md` 笔记底部都预留手写保护区，AI 重新生成或升级同一篇论文时，你在保护区写的心得、吐槽和复盘**原封不动保留**。
-4. **DOI / arXiv ID 论文唯一身份防撞 ＋ 写前严校 YAML**：两篇不同论文哪怕同年同姓撞了简称，脚本也会自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 分目录并重写内部 `[[双链]]`，**绝不覆盖旧正文、绝不串用手写笔记**；非法 YAML 在写盘前直接拦截（零脏文件写入）。
-5. **跨对话课题记忆 ＋ 全库双链健康体检**：`Research_Memory.md` 让 AI 记住你的课题主线与算力/硬件约束（读论文自动触发条件式 **A/B/C 精读评级**）；内置只读 `vault-status` 一键扫描近 7 天动态与全库失效 `[[双链]]`。
+4. **DOI / arXiv ID 论文唯一身份防撞 ＋ 写前严校 YAML 与跨模型文风/结构门禁**：两篇不同论文哪怕同年同姓撞了简称，脚本也会自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 分目录并重写内部 `[[双链]]`，**绝不覆盖旧正文、绝不串用手写笔记**；同时内置确定性 **Style & Slot-Contract Linter**，在写盘前自动拦截坏 YAML、公关套话（赋能/抓手等）、随意俚语、标题装饰 Emoji 以及部分模型偷懒缩水的残缺大纲，确保不同同学使用不同 AI 模型也能产出质量一致的严谨 `.md` 笔记。
+5. **跨对话课题记忆 ＋ 跨专业鼠标悬停术语词典（ScholarPhi 风格）**：`Research_Memory.md` 不仅记录研究方向与实验约束（自动触发 **A/B/C 精读优先级**），还支持记录**本科/前置学科背景**——阅读跨领域论文时，自动给出严谨的核心机制输入输出界定与前置学科同构映射（附类比适用边界与同名异义辨析），沉淀至 `01_AI_Papers/Concepts/`；在 Obsidian 阅读笔记时**将鼠标悬停于双链词条即可浮窗查阅**，配合只读 `vault-status` 体检确保全库双链完整。
 
 ---
 
@@ -97,10 +97,9 @@ flowchart LR
   - **Stage 2 · 单篇按需速览 / 精读 & 仅摘要护栏**：默认只出轻量 `_Brief.md`；按需展开 `_Notes.md` 深度精读与 `CRITICAL/MAJOR/MINOR` 审稿；**仅提供摘要时（`input_scope: "abstract-only"`）强制只拆作者主张与待核查清单，暂缓一切审稿评级**。
   - **Stage 3 · 组会准备与模拟导师一对一过招**：生成折叠自测问答 `_AdvisorQA.md`，支持 4 种真实导师心态单题追问（每次 1 题）与复盘归档。
   - **Stage 4 · 跨论文找 Gap、立题 MVP 与每日科研管家**：跨多篇已读 `.md` 织横向对比矩阵 → `E0` 最小量级估算与 2–3 天证伪探针 → F1–F10 止损审查；收工前一句指令把当天工作对话压成 `YYYY-MM-DD 主题.md`，周末一键汇总周报草稿。
-- **动态调度的 8 人纯外号科研出发团 ＋ 8 大大学学院透镜**：
-  - 全员纯外号零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**），单轮只派最对口的 2–3 位，章节标题清爽不堆装饰 Emoji；
-  - 内置 8 个可插拔大学学院评审透镜（`cs-ai`、`ee-info`、`automation-control`、`mechanical-energy`、`materials-chem`、`math-physics`、`econ-management`、`interdisciplinary`）；
-  - 本地与 ChatGPT 共享单一真源（`build_chatgpt_pack.py --check` CI 强制零漂移校验）。
+- **按需调度的 8 位协作角色 ＋ 单一真源跨端同步**：
+  - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**），单轮仅按需调度最对口的 2–3 位，章节标题清爽不堆装饰 Emoji；
+  - 支持轻量单点细节答疑（直答带原文锚点，不强制写盘）；本地与 ChatGPT 共享单一真源（`build_chatgpt_pack.py --check` CI 强制零漂移校验，仅 10 份核心知识文件）。
 
 ---
 
@@ -126,7 +125,7 @@ python3 scripts/init_obsidian_vault.py
 # 本地 Agent：一键软链到 Antigravity + Claude Code + Codex CLI
 bash scripts/install.sh --target all --scope global
 
-# ChatGPT 网页端（Custom GPT / Projects）：一键生成指令与 18 份知识库上传包
+# ChatGPT 网页端（Custom GPT / Projects）：一键生成指令与 10 份知识库上传包
 python3 scripts/build_chatgpt_pack.py
 ```
 
@@ -154,6 +153,7 @@ research-lets-go/
 │   ├── USER_GUIDE.md                  # 完整使用指南与全场景口令速查
 │   └── OBSIDIAN_SETUP.md              # Obsidian 建库、老库映射与落盘命令教程
 ├── references/
+│   ├── cross-disciplinary-bridge.md   # 跨专业衔接：核心机制输入输出、前置学科同构映射、同名异义辨析与悬停概念卡
 │   ├── daily-log-and-vault.md         # Obsidian 日常管家：课题记忆卡、主题日结、想法演进与周复盘体检
 │   ├── literature-search.md           # Stage 1：术语探针、概念块检索、双向滚雪球、四源去重与检索式导出
 │   ├── cross-paper-ideation.md        # Stage 4：跨论文对比矩阵、E0 量级判定、F1-F10 止损与 MVP 提案
@@ -162,17 +162,16 @@ research-lets-go/
 │   ├── agents-roster.md               # 8 人科研出发团花名册与阶段路由表
 │   ├── reading-workflow.md            # 速览 / 精读 / 组会准备 / 完整三件套内容规范（含仅摘要护栏）
 │   ├── obsidian-format.md             # Obsidian 目录结构、DOI/arXiv 身份与严格 YAML Schema 规范
-│   ├── advisor-qa-playbook.md         # 9 类质疑、4 种导师心态、组会过招与新点子体检手册
-│   └── disciplines/                   # 插件式大学学院透镜（_INDEX.md + _TEMPLATE.md + 8 大学院）
+│   └── advisor-qa-playbook.md         # 9 类质疑、4 种提问风格、组会演练与研究设想评估手册
 ├── scripts/
 │   ├── search_papers.py               # 零依赖四源检索/术语探针/引文滚雪球/去重/知网与WOS检索式导出
 │   ├── init_obsidian_vault.py         # 初始化 Obsidian 一中枢三核心库、各目录 README 与原生 Bases 看板
-│   ├── save_to_obsidian.py            # 严校 YAML、DOI/arXiv 防撞、论文/候选队列/日结/周复盘/只读体检
+│   ├── save_to_obsidian.py            # 严校 YAML 与文风结构门禁、DOI/arXiv 防撞、日结/周复盘/只读体检
 │   ├── install.sh                     # 一键软链安装到 Antigravity / Claude Code / Codex CLI
 │   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT Custom GPT / Projects 上传包
 ├── adapters/                          # Antigravity / Claude Code / GPT 平台适配说明与打包产物
 ├── obsidian.config.example.json       # Obsidian 路径与自定义目录映射配置模板
-├── CONTRIBUTING.md                    # 贡献指南（欢迎 PR 新增大学学院透镜）
+├── CONTRIBUTING.md                    # 贡献指南
 ├── CHANGELOG.md                       # 版本变更日志
 └── LICENSE                            # MIT License
 ```
@@ -181,7 +180,7 @@ research-lets-go/
 
 ## 参与贡献与致谢
 
-- 欢迎提 Issue 或 PR 新增更多大学学院/细分专业透镜，详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+- 欢迎提 Issue 或 PR 参与完善规则、脚本与多端适配，详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 - **方法论灵感致谢**：
   - S. Keshav (*How to Read a Paper*) 与 Andrew Ng (CS230) 论文阅读方法；
   - [HKUSTDial/Supervisor-Skills](https://github.com/HKUSTDial/Supervisor-Skills) 的资深导师评审、立题评估与 Rebuttal 心态框架；

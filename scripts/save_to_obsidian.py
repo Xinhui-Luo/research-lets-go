@@ -71,6 +71,10 @@ ARXIV_URL_PATTERN = re.compile(
     r"arxiv\.org/(?:abs|pdf)/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/[0-9]{7}(?:v\d+)?)",
     re.IGNORECASE,
 )
+ARXIV_DOI_PATTERN = re.compile(
+    r"10\.48550/arxiv\.([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/[0-9]{7}(?:v\d+)?)",
+    re.IGNORECASE,
+)
 ARXIV_RAW_PATTERN = re.compile(
     r"^(?:arxiv:)?([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/[0-9]{7}(?:v\d+)?)$",
     re.IGNORECASE,
@@ -167,11 +171,15 @@ def normalize_arxiv(raw: str | None) -> tuple[str, str]:
     if m_url:
         cand = m_url.group(1).lower()
     else:
-        cleaned = re.sub(r"\.pdf$", "", text, flags=re.IGNORECASE)
-        m_raw = ARXIV_RAW_PATTERN.match(cleaned)
-        if not m_raw:
-            return "", ""
-        cand = m_raw.group(1).lower()
+        cleaned = re.sub(r"\.pdf$", "", text, flags=re.IGNORECASE).rstrip(".,;)")
+        m_doi = ARXIV_DOI_PATTERN.search(cleaned)
+        if m_doi:
+            cand = m_doi.group(1).lower()
+        else:
+            m_raw = ARXIV_RAW_PATTERN.match(cleaned)
+            if not m_raw:
+                return "", ""
+            cand = m_raw.group(1).lower()
     base = re.sub(r"v\d+$", "", cand)
     return base, cand
 
@@ -180,9 +188,9 @@ def normalize_title(raw: str | None) -> str:
     if not raw:
         return ""
     text = str(raw).strip()
-    # Strip standard role suffixes appended on _Notes / _AdvisorQA titles
+    # Strip standard role suffixes appended on _Notes / _AdvisorQA / _Brief titles
     text = re.sub(
-        r"\s*[—–-]\s*(精读与审稿审核|导师关键提问与过招|论文简介与规范引用|brief|notes|advisor\s*q&?a)\s*$",
+        r"\s*[—–-]\s*(?:精读[^—–-]*|导师[^—–-]*|组会[^—–-]*|论文简介[^—–-]*|仅摘要[^—–-]*|1\s*分钟[^—–-]*|brief|notes|advisor\s*q&?a)\s*$",
         "",
         text,
         flags=re.IGNORECASE,
@@ -558,6 +566,246 @@ def validate_paper_frontmatter(
     return fm, errors
 
 
+# ---------------------------------------------------------------------------
+# Deterministic Cross-Model Style & Slot-Contract Linter Gate
+# ---------------------------------------------------------------------------
+
+BANNED_FLUFF_PHRASES: tuple[str, ...] = (
+    "赋能",
+    "抓手",
+    "颠覆性",
+    "划时代",
+    "干货满满",
+    "开启新篇章",
+    "拭目以待",
+    "总而言之，",
+    "综上所述，",
+    "毫无疑问，",
+    "不可否认的是",
+)
+
+BANNED_COLLOQUIAL_PHRASES: tuple[str, ...] = (
+    "吃什么",
+    "吐什么",
+    "喂给它",
+    "全挂",
+    "傻卷",
+    "傻啃",
+    "作死",
+    "保命三连招",
+    "老本行",
+    "假朋友",
+    "拦路虎",
+    "练嘴皮子",
+    "贴脑门",
+)
+
+ALLOWED_ROLE_ICON_CHARS: tuple[str, ...] = (
+    "🦊",
+    "👨‍🍳",
+    "👨",
+    "🍳",
+    "🦸",
+    "⚔️",
+    "⚔",
+    "🎭",
+    "🐋",
+    "🐰",
+    "\ufe0f",
+    "\u200d",
+)
+
+DECORATIVE_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+GROUNDING_ANCHOR_RE = re.compile(r"\[(?:Sec|Tab|Table|Fig|Eq|Ref|App|Alg|p\.)", re.IGNORECASE)
+MD_TABLE_SEP_RE = re.compile(r"^\s*\|[\s:\-|]+\|\s*$", re.MULTILINE)
+
+
+QUOTED_OR_CODE_SPAN_RE = re.compile(
+    r"`[^`\n]+`|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』|《[^》\n]*》|\"[^\"\n]*\"|'[^'\n]*'"
+)
+
+
+def _blank_fenced_code_preserving_lines(text: str) -> str:
+    """Replace fenced code blocks with newline-preserving blanks so line numbers stay exact."""
+    return re.sub(
+        r"```.*?```",
+        lambda m: "\n" * m.group(0).count("\n"),
+        text,
+        flags=re.DOTALL,
+    )
+
+
+def validate_markdown_style_and_structure(
+    markdown: str,
+    role: str | None = None,
+    input_scope: str = "",
+) -> list[str]:
+    """Deterministic cross-model prose style & structural completeness linter.
+
+    Enforces:
+      1. Zero decorative emojis in Markdown headings (outside the 8 crew role icons);
+      2. Zero AI marketing clichés or overly colloquial slang in AI-authored body text
+         (YAML frontmatter, fenced/inline code, blockquotes `>`, quoted titles/excerpts,
+         and `<!-- USER-NOTES-START -->` human notes are exempt);
+      3. Role-specific anti-shrinkage & slot contracts (`brief`, `notes`, `advisor-qa`, `concept`),
+         with dedicated relaxed thresholds for `abstract-only` and `partial` input scopes.
+    """
+    errors: list[str] = []
+    normalized = markdown.replace("\r\n", "\n")
+
+    body_text = normalized
+    body_start_line = 1
+    if normalized.startswith("---\n"):
+        end_idx = normalized.find("\n---\n", 4)
+        if end_idx != -1:
+            body_start_line = normalized[: end_idx + 5].count("\n") + 1
+            body_text = normalized[end_idx + 5 :]
+
+    # Never police the user's own handwritten notes below USER_MARKER
+    if USER_MARKER in body_text:
+        body_text = body_text.split(USER_MARKER, 1)[0]
+
+    no_fenced = _blank_fenced_code_preserving_lines(body_text)
+    lines = no_fenced.split("\n")
+
+    for offset, raw_line in enumerate(lines):
+        line_no = body_start_line + offset
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+
+        # 1. Heading decorative emoji gate
+        if stripped.startswith("#") and re.match(r"^#{1,6}\s+", stripped):
+            cleaned_heading = re.sub(r"`[^`\n]+`", "", stripped)
+            for allowed in ALLOWED_ROLE_ICON_CHARS:
+                cleaned_heading = cleaned_heading.replace(allowed, "")
+            m_em = DECORATIVE_EMOJI_RE.search(cleaned_heading)
+            if m_em:
+                errors.append(
+                    f"Line {line_no}: decorative emoji {m_em.group(0)!r} in Markdown heading ({stripped!r}); "
+                    "keep headings plain text (only the 8 crew role icons are permitted)."
+                )
+
+        # 2. Banned fluff & colloquialism gate (exempt blockquotes `>`, inline code, and quoted titles/excerpts)
+        if not stripped.startswith(">"):
+            prose_line = QUOTED_OR_CODE_SPAN_RE.sub("", raw_line)
+            for fluff in BANNED_FLUFF_PHRASES:
+                if fluff in prose_line:
+                    errors.append(
+                        f"Line {line_no}: AI/marketing cliché {fluff!r} detected; "
+                        "rewrite in concrete, factual scholarly prose (see references/humanizer-style.md)."
+                    )
+            for slang in BANNED_COLLOQUIAL_PHRASES:
+                if slang in prose_line:
+                    errors.append(
+                        f"Line {line_no}: colloquial/casual expression {slang!r} detected; "
+                        "rewrite in formal scholarly Chinese (see references/humanizer-style.md)."
+                    )
+
+    # 3. Role-specific anti-shrinkage & slot-contract checks
+    clean_chars = len(re.sub(r"\s+", "", no_fenced))
+
+    if role == "brief":
+        min_brief_chars = 260 if input_scope in {"abstract-only", "partial"} else 320
+        if clean_chars < min_brief_chars:
+            errors.append(
+                f"Brief anti-shrinkage check failed: body has only {clean_chars} non-whitespace chars "
+                f"(expected >= {min_brief_chars} chars covering overview, academic positioning, and citations)."
+            )
+        if not re.search(r"```bibtex|@(?:article|inproceedings|misc|book|phdthesis|techreport)\s*\{", body_text, re.IGNORECASE):
+            errors.append(
+                "Brief slot-contract check failed: missing BibTeX citation block (` ```bibtex `)."
+            )
+        if input_scope not in {"abstract-only", "partial"}:
+            prose_paras = [
+                ln.strip()
+                for ln in lines
+                if len(re.sub(r"\s+", "", ln)) >= 45
+                and not re.match(r"^(?:#{1,6}\s|\||[-*+]\s|\d+\.\s|>)", ln.strip())
+            ]
+            if len(prose_paras) < 2:
+                errors.append(
+                    "Brief slot-contract check failed: full-text Brief overview must contain at least 2 complete "
+                    "prose paragraphs (do not collapse the overview into skeletal bullet lists)."
+                )
+
+    elif role == "notes":
+        if input_scope == "abstract-only":
+            if clean_chars < 280:
+                errors.append(
+                    f"Abstract-only Notes anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 280)."
+                )
+            if not any(kw in no_fenced for kw in ("待查", "待核查", "核查清单")):
+                errors.append(
+                    "Abstract-only Notes slot-contract check failed: must include a full-text verification checklist ('待核查'/'待查')."
+                )
+        elif input_scope == "partial":
+            if clean_chars < 450:
+                errors.append(
+                    f"Partial-text Notes anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 450)."
+                )
+            table_count = len(MD_TABLE_SEP_RE.findall(no_fenced))
+            if table_count < 1:
+                errors.append(
+                    "Partial-text Notes slot-contract check failed: expected at least 1 Markdown summary/verification table."
+                )
+            if not (GROUNDING_ANCHOR_RE.search(body_text) or any(kw in no_fenced for kw in ("待查", "待核查", "未读"))):
+                errors.append(
+                    "Partial-text Notes slot-contract check failed: must cite available section anchors (`[Sec ...]`) or mark unread sections ('待核查')."
+                )
+        else:
+            if clean_chars < 1000:
+                errors.append(
+                    f"Full-text Notes anti-shrinkage check failed: body has only {clean_chars} non-whitespace chars "
+                    "(expected >= 1000 chars for full 0-10 deep reading & review)."
+                )
+            table_count = len(MD_TABLE_SEP_RE.findall(no_fenced))
+            if table_count < 2:
+                errors.append(
+                    f"Full-text Notes slot-contract check failed: found {table_count} Markdown table(s), "
+                    "expected >= 2 (e.g. Contribution-Method-Evidence attribution table & severity-graded review table)."
+                )
+            if not GROUNDING_ANCHOR_RE.search(body_text):
+                errors.append(
+                    "Full-text Notes slot-contract check failed: missing explicit paper grounding anchors "
+                    "(e.g. `[Sec 3]`, `[Tab 2]`, `[Fig 1]`, `[Eq 1]`, `[p.4]`)."
+                )
+            if not any(kw in no_fenced for kw in ("归因", "三联")):
+                errors.append(
+                    "Full-text Notes slot-contract check failed: missing Contribution-Method-Evidence attribution analysis ('归因'/'三联')."
+                )
+            if not re.search(r"\b(?:CRITICAL|MAJOR|MINOR)\b", body_text):
+                errors.append(
+                    "Full-text Notes slot-contract check failed: missing CRITICAL/MAJOR/MINOR severity-graded peer review."
+                )
+
+    elif role == "advisor-qa":
+        if clean_chars < 450:
+            errors.append(
+                f"AdvisorQA anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 450)."
+            )
+        q_count = len(re.findall(r"^>\s*\[!question\]", no_fenced, flags=re.MULTILINE))
+        if q_count < 4:
+            errors.append(
+                f"AdvisorQA slot-contract check failed: found {q_count} `> [!question]` callout(s), expected >= 4."
+            )
+
+    elif role == "concept":
+        top_preview = "\n".join(no_fenced.split("\n")[:30])
+        if "[!tip]" not in top_preview or "[!example]" not in top_preview:
+            errors.append(
+                "Concept Card slot-contract check failed: top 30 lines must include both `> [!tip]` (I/O overview) "
+                "and `> [!example]` (cross-disciplinary structural analogy & boundary) for Obsidian Hover Preview."
+            )
+
+    return errors
+
+
+def _non_arxiv_doi(doi: str) -> str:
+    """Return publisher DOI, ignoring synthetic `10.48550/arxiv.*` DOIs (handled via arxiv_base)."""
+    return "" if ARXIV_DOI_PATTERN.search(doi or "") else (doi or "")
+
+
 def extract_paper_identity(
     fm: dict[str, Any],
     cli_doi: str | None = None,
@@ -568,6 +816,8 @@ def extract_paper_identity(
     arxiv_base, arxiv_raw = normalize_arxiv(cli_arxiv_id)
     if not arxiv_base:
         arxiv_base, arxiv_raw = normalize_arxiv(fm.get("arxiv_id"))
+    if not arxiv_base and doi:
+        arxiv_base, arxiv_raw = normalize_arxiv(doi)
     if not arxiv_base:
         arxiv_base, arxiv_raw = normalize_arxiv(source)
     norm_title = normalize_title(fm.get("title"))
@@ -581,13 +831,14 @@ def extract_paper_identity(
 
 
 def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
-    doi = next((x.doi for x in identities if x.doi), "")
+    pub_doi = next((_non_arxiv_doi(x.doi) for x in identities if _non_arxiv_doi(x.doi)), "")
+    any_doi = pub_doi or next((x.doi for x in identities if x.doi), "")
     arxiv_base = next((x.arxiv_base for x in identities if x.arxiv_base), "")
     arxiv_raw = next((x.arxiv_raw for x in identities if x.arxiv_raw), "")
     norm_title = next((x.norm_title for x in identities if x.norm_title), "")
     source = next((x.source for x in identities if x.source), "")
     return PaperIdentity(
-        doi=doi,
+        doi=any_doi,
         arxiv_base=arxiv_base,
         arxiv_raw=arxiv_raw,
         norm_title=norm_title,
@@ -597,17 +848,21 @@ def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
 
 def identities_match(existing: PaperIdentity, incoming: PaperIdentity) -> bool:
     """Conservatively decide whether two identities refer to the exact same paper."""
-    if existing.doi and incoming.doi:
-        return existing.doi == incoming.doi
+    ex_pub_doi = _non_arxiv_doi(existing.doi)
+    in_pub_doi = _non_arxiv_doi(incoming.doi)
+    if ex_pub_doi and in_pub_doi:
+        return ex_pub_doi == in_pub_doi
     if existing.arxiv_base and incoming.arxiv_base:
         return existing.arxiv_base == incoming.arxiv_base
+    if existing.doi and incoming.doi:
+        return existing.doi == incoming.doi
 
     # Cross-ID or single-ID cases: require identical non-empty normalized title
     if existing.norm_title and incoming.norm_title and existing.norm_title == incoming.norm_title:
         # Reject if both have distinct non-empty source URLs pointing to different identifiers
         if existing.source and incoming.source and existing.source != incoming.source:
-            ex_doi, ex_ax = normalize_doi(existing.source), normalize_arxiv(existing.source)[0]
-            in_doi, in_ax = normalize_doi(incoming.source), normalize_arxiv(incoming.source)[0]
+            ex_doi, ex_ax = _non_arxiv_doi(normalize_doi(existing.source)), normalize_arxiv(existing.source)[0]
+            in_doi, in_ax = _non_arxiv_doi(normalize_doi(incoming.source)), normalize_arxiv(incoming.source)[0]
             if (ex_doi and in_doi and ex_doi != in_doi) or (ex_ax and in_ax and ex_ax != in_ax):
                 return False
         return True
@@ -746,7 +1001,6 @@ def update_domain_moc(
     vault_path: Path,
     folders: dict[str, str],
     domain_name: str,
-    school: str,
     year: str,
     stem: str,
     paper_dir: Path,
@@ -768,7 +1022,6 @@ def update_domain_moc(
         content = f"""---
 title: "{domain_name} MOC"
 type: "domain-moc"
-school: "{school or 'interdisciplinary'}"
 tags:
   - domain-moc
   - ai-reading
@@ -838,12 +1091,15 @@ tags:
     return moc_path, "appended"
 
 
-def _emit_validation_failure(errors: dict[str, list[str]]) -> None:
+def _emit_validation_failure(
+    errors: dict[str, list[str]],
+    reason: str = "Pre-write YAML validation failed; no files were written.",
+) -> None:
     print(
         json.dumps(
             {
                 "status": "error",
-                "reason": "Pre-write YAML validation failed; no files were written.",
+                "reason": reason,
                 "errors": errors,
             },
             ensure_ascii=False,
@@ -876,9 +1132,39 @@ def _derive_requested_stem(
 
 def cmd_validate(args: argparse.Namespace) -> None:
     md_text = Path(args.file).expanduser().read_text(encoding="utf-8")
+    if args.role == "concept":
+        yaml_errs: list[str] = []
+        if md_text.startswith("---"):
+            try:
+                parse_frontmatter_strict(md_text)
+            except ValidationError as exc:
+                yaml_errs.append(str(exc))
+        if yaml_errs:
+            _emit_validation_failure({args.file: yaml_errs})
+        if not getattr(args, "no_style_lint", False):
+            style_errs = validate_markdown_style_and_structure(md_text, role="concept")
+            if style_errs:
+                _emit_validation_failure(
+                    {args.file: style_errs},
+                    reason="Pre-write style/structure validation failed; no files were written.",
+                )
+        print(json.dumps({"status": "ok", "file": str(Path(args.file).expanduser().resolve()), "doc_role": "concept"}, ensure_ascii=False, indent=2))
+        return
+
     fm, errs = validate_paper_frontmatter(md_text, expected_role=args.role)
     if errs:
         _emit_validation_failure({args.file: errs})
+    if not getattr(args, "no_style_lint", False):
+        style_errs = validate_markdown_style_and_structure(
+            md_text,
+            role=str(fm.get("doc_role") or args.role or ""),
+            input_scope=str(fm.get("input_scope") or ""),
+        )
+        if style_errs:
+            _emit_validation_failure(
+                {args.file: style_errs},
+                reason="Pre-write style/structure validation failed; no files were written.",
+            )
     identity = extract_paper_identity(fm)
     print(
         json.dumps(
@@ -902,6 +1188,17 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
     fm, errs = validate_paper_frontmatter(raw_md, expected_role=args.role)
     if errs:
         _emit_validation_failure({args.role or "document": errs})
+    if not getattr(args, "no_style_lint", False):
+        style_errs = validate_markdown_style_and_structure(
+            raw_md,
+            role=str(fm.get("doc_role") or args.role or ""),
+            input_scope=str(fm.get("input_scope") or ""),
+        )
+        if style_errs:
+            _emit_validation_failure(
+                {args.role or "document": style_errs},
+                reason="Pre-write style/structure validation failed; no files were written.",
+            )
 
     role = str(fm["doc_role"])
     incoming_id = extract_paper_identity(fm, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id)
@@ -927,7 +1224,6 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
                 vault_path=vault_path,
                 folders=folders,
                 domain_name=domain_clean,
-                school=str(fm.get("school") or "interdisciplinary"),
                 year=str(fm.get("year") or args.year or "-"),
                 stem=final_stem,
                 paper_dir=paper_dir,
@@ -969,13 +1265,55 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     fm_notes, err_notes = validate_paper_frontmatter(notes_md, expected_role="notes")
     fm_qa, err_qa = validate_paper_frontmatter(qa_md, expected_role="advisor-qa")
 
-    all_errors = {
+    yaml_errors = {
         k: v
         for k, v in [("brief", err_brief), ("notes", err_notes), ("advisor_qa", err_qa)]
         if v
     }
-    if all_errors:
-        _emit_validation_failure(all_errors)
+    if yaml_errors:
+        _emit_validation_failure(yaml_errors)
+
+    if not getattr(args, "no_style_lint", False):
+        s_brief = validate_markdown_style_and_structure(
+            brief_md, role="brief", input_scope=str(fm_brief.get("input_scope") or "")
+        )
+        s_notes = validate_markdown_style_and_structure(
+            notes_md, role="notes", input_scope=str(fm_notes.get("input_scope") or "")
+        )
+        s_qa = validate_markdown_style_and_structure(
+            qa_md, role="advisor-qa", input_scope=str(fm_qa.get("input_scope") or "")
+        )
+        style_errors = {
+            k: v
+            for k, v in [("brief", s_brief), ("notes", s_notes), ("advisor_qa", s_qa)]
+            if v
+        }
+        if style_errors:
+            _emit_validation_failure(
+                style_errors,
+                reason="Pre-write style/structure validation failed; no files were written.",
+            )
+
+    # Pairwise bundle identity consistency check BEFORE touching disk
+    raw_id_brief = extract_paper_identity(fm_brief)
+    raw_id_notes = extract_paper_identity(fm_notes)
+    raw_id_qa = extract_paper_identity(fm_qa)
+    bundle_id_errs: list[str] = []
+    for (name_a, id_a), (name_b, id_b) in (
+        (("brief", raw_id_brief), ("notes", raw_id_notes)),
+        (("brief", raw_id_brief), ("advisor_qa", raw_id_qa)),
+        (("notes", raw_id_notes), ("advisor_qa", raw_id_qa)),
+    ):
+        if not identities_match(id_a, id_b):
+            bundle_id_errs.append(
+                f"Identity mismatch between {name_a} ({dataclasses.asdict(id_a)}) "
+                f"and {name_b} ({dataclasses.asdict(id_b)})."
+            )
+    if bundle_id_errs:
+        _emit_validation_failure(
+            {"bundle_identity": bundle_id_errs},
+            reason="Pre-write bundle identity validation failed; the three files do not belong to the same paper.",
+        )
 
     incoming_id = merge_identities(
         [
@@ -1012,7 +1350,6 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
                 vault_path=vault_path,
                 folders=folders,
                 domain_name=domain_clean,
-                school=str(fm_brief.get("school") or fm_notes.get("school") or "interdisciplinary"),
                 year=str(fm_brief.get("year") or args.year or "-"),
                 stem=final_stem,
                 paper_dir=paper_dir,
@@ -1077,7 +1414,10 @@ def cmd_save_candidates(args: argparse.Namespace) -> None:
     data = json.loads(raw_json)
     items = data.get("papers") if isinstance(data, dict) else data
     if not isinstance(items, list) or not items:
-        _emit_validation_failure({"candidates": ["Input JSON must contain a non-empty list of candidate papers."]})
+        _emit_validation_failure(
+            {"candidates": ["Input JSON must contain a non-empty list of candidate papers."]},
+            reason="Pre-write candidate verification failed; no files were written.",
+        )
 
     # Pre-write anti-hallucination gate: every candidate MUST have title + (doi or arxiv_id or verified url)
     validation_errors: list[str] = []
@@ -1087,7 +1427,7 @@ def cmd_save_candidates(args: argparse.Namespace) -> None:
             continue
         title = str(item.get("title") or "").strip()
         doi = normalize_doi(item.get("doi"))
-        ax_base, _ = normalize_arxiv(item.get("arxiv_id") or item.get("url"))
+        ax_base, _ = normalize_arxiv(item.get("arxiv_id") or item.get("doi") or item.get("url"))
         url = str(item.get("url") or "").strip()
         if not title:
             validation_errors.append(f"Item #{idx}: missing required 'title'.")
@@ -1096,7 +1436,10 @@ def cmd_save_candidates(args: argparse.Namespace) -> None:
                 f"Item #{idx} ({title!r}): unverified candidate must have a real DOI, arXiv ID, or http(s) URL."
             )
     if validation_errors:
-        _emit_validation_failure({"candidates": validation_errors})
+        _emit_validation_failure(
+            {"candidates": validation_errors},
+            reason="Pre-write candidate verification failed; no files were written.",
+        )
 
     domains_dir.mkdir(parents=True, exist_ok=True)
     domain_clean = strip_wikilink(args.domain)
@@ -1107,7 +1450,6 @@ def cmd_save_candidates(args: argparse.Namespace) -> None:
         content = f"""---
 title: "{domain_clean} MOC"
 type: "domain-moc"
-school: "{args.school or 'interdisciplinary'}"
 tags:
   - domain-moc
   - ai-reading
@@ -1246,7 +1588,6 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
                     "stem": stem,
                     "title": "",
                     "year": fm.get("year") or 0,
-                    "school": fm.get("school") or "",
                     "doi": "",
                     "arxiv_id": "",
                     "input_scope": "",
@@ -1369,41 +1710,114 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
     print(json.dumps({"status": "ok", "idea_path": str(target_path)}, ensure_ascii=False, indent=2))
 
 
+def _append_seen_in_frontmatter(md_text: str, paper_clean: str) -> str:
+    """Insert a new `seen_in` wikilink entry into YAML frontmatter if present."""
+    if not paper_clean or not md_text.startswith("---\n"):
+        return md_text
+    end_idx = md_text.find("\n---\n", 4)
+    if end_idx == -1:
+        return md_text
+    fm_block = md_text[4:end_idx]
+    rest = md_text[end_idx:]
+    entry_line = f'  - "[[{paper_clean}]]"'
+    if f"[[{paper_clean}]]" in fm_block:
+        return md_text
+    if re.search(r"^seen_in:[ \t]*\[[ \t]*\][ \t]*$", fm_block, flags=re.MULTILINE):
+        fm_block = re.sub(
+            r"^seen_in:[ \t]*\[[ \t]*\][ \t]*$",
+            f"seen_in:\n{entry_line}",
+            fm_block,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    elif re.search(r"^seen_in:[ \t]*$", fm_block, flags=re.MULTILINE):
+        fm_block = re.sub(
+            r"^(seen_in:[ \t]*(?:\n[ \t]*-[ \t]+.*)*)",
+            rf"\1\n{entry_line}",
+            fm_block,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    else:
+        fm_block = fm_block.rstrip() + f"\nseen_in:\n{entry_line}"
+    return f"---\n{fm_block}{rest}"
+
+
 def cmd_save_concept(args: argparse.Namespace) -> None:
+    """Create, update, or incrementally enrich a ScholarPhi-style Obsidian Hover Concept Card."""
     vault_path, folders = load_config(args.vault)
     concepts_dir = vault_path / folders["ai_concepts"]
-    stem = sanitize_slug(args.name)
+    stem = sanitize_slug(args.slug or args.name)
     target_path = concepts_dir / f"{stem}.md"
     body = read_input_text(args.content_file).strip()
     today = dt.date.today().isoformat()
 
-    if not target_path.exists() and body.startswith("---"):
+    if body.startswith("---"):
         try:
             parse_frontmatter_strict(body)
         except ValidationError as exc:
             _emit_validation_failure({"concept": [str(exc)]})
 
-    concepts_dir.mkdir(parents=True, exist_ok=True)
+    paper_clean = strip_wikilink(args.from_paper) if args.from_paper else ""
 
-    if target_path.exists():
+    if target_path.exists() and not args.overwrite:
         existing = target_path.read_text(encoding="utf-8")
-        paper_ref = f"[[{strip_wikilink(args.from_paper)}]]" if args.from_paper else ""
-        addition = f"\n\n### 补充语境（{today}{(' · ' + paper_ref) if paper_ref else ''}）\n\n{body}\n"
-        target_path.write_text(existing.rstrip() + addition, encoding="utf-8")
-        action = "appended"
+        if paper_clean and f"[[{paper_clean}]]" in existing:
+            action = "already_linked"
+        else:
+            if not getattr(args, "no_style_lint", False):
+                s_errs = validate_markdown_style_and_structure(body, role=None)
+                if s_errs:
+                    _emit_validation_failure(
+                        {"concept": s_errs},
+                        reason="Pre-write style/structure validation failed; no files were written.",
+                    )
+            updated = _append_seen_in_frontmatter(existing, paper_clean) if paper_clean else existing
+            paper_ref = f"[[{paper_clean}]]" if paper_clean else ""
+            addition = f"\n\n### 补充语境（{today}{(' · ' + paper_ref) if paper_ref else ''}）\n\n{body}\n"
+            if USER_MARKER in updated:
+                before_u, after_u = updated.split(USER_MARKER, 1)
+                updated = f"{before_u.rstrip()}{addition}\n---\n\n{USER_MARKER}{after_u}"
+            else:
+                updated = updated.rstrip() + addition
+            if updated.startswith("---\n"):
+                try:
+                    parse_frontmatter_strict(updated)
+                except ValidationError as exc:
+                    _emit_validation_failure({"concept": [str(exc)]})
+            concepts_dir.mkdir(parents=True, exist_ok=True)
+            target_path.write_text(updated, encoding="utf-8")
+            action = "appended"
     else:
         if body.startswith("---"):
             final_content = body + "\n"
         else:
-            domain_line = f'domain: "[[{strip_wikilink(args.domain)}]]"\n' if args.domain else ""
-            from_line = (
-                f'seen_in:\n  - "[[{strip_wikilink(args.from_paper)}]]"\n' if args.from_paper else ""
-            )
+            aliases_list: list[str] = []
+            for cand_alias in [args.name] + list(args.aliases or []):
+                cleaned_a = str(cand_alias).strip()
+                if cleaned_a and cleaned_a != stem and cleaned_a not in aliases_list:
+                    aliases_list.append(cleaned_a)
+            aliases_yaml = "aliases: []\n"
+            if aliases_list:
+                items = "\n".join(f'  - "{a.replace(chr(34), chr(92) + chr(34))}"' for a in aliases_list)
+                aliases_yaml = f"aliases:\n{items}\n"
+
+            prior_bg = (args.prior_background or "").replace('"', '\\"')
+            domain_line = f'domain: "[[{strip_wikilink(args.domain)}]]"\n' if args.domain else 'domain: ""\n'
+            from_line = f'seen_in:\n  - "[[{paper_clean}]]"\n' if paper_clean else "seen_in: []\n"
             safe_name = args.name.replace('"', '\\"')
+            body_clean = re.sub(rf"^#\s+{re.escape(args.name)}\s*\n+", "", body).strip()
+            user_tail = (
+                ""
+                if USER_MARKER in body_clean
+                else f"\n\n---\n\n{USER_MARKER}\n## 我的理解与补充例子（手写保护区）\n\n- \n"
+            )
             final_content = (
                 f"---\n"
                 f'title: "{safe_name}"\n'
                 f'type: "concept"\n'
+                f"{aliases_yaml}"
+                f'prior_background: "{prior_bg}"\n'
                 f"{domain_line}"
                 f"{from_line}"
                 f"created: {today}\n"
@@ -1412,14 +1826,27 @@ def cmd_save_concept(args: argparse.Namespace) -> None:
                 f"  - ai-reading\n"
                 f"---\n\n"
                 f"# {args.name}\n\n"
-                f"{body}\n"
+                f"{body_clean}"
+                f"{user_tail}"
             )
-        target_path.write_text(final_content, encoding="utf-8")
-        action = "created"
+        if not getattr(args, "no_style_lint", False):
+            s_errs = validate_markdown_style_and_structure(final_content, role="concept")
+            if s_errs:
+                _emit_validation_failure(
+                    {"concept": s_errs},
+                    reason="Pre-write style/structure validation failed; no files were written.",
+                )
+        concepts_dir.mkdir(parents=True, exist_ok=True)
+        if args.overwrite and target_path.exists():
+            write_note_safely(target_path, final_content, allow_preserve_user_notes=True)
+            action = "updated"
+        else:
+            target_path.write_text(final_content, encoding="utf-8")
+            action = "created"
 
     print(
         json.dumps(
-            {"status": "ok", "concept_path": str(target_path), "action": action},
+            {"status": "ok", "concept_path": str(target_path), "stem": stem, "action": action},
             ensure_ascii=False,
             indent=2,
         )
@@ -1439,6 +1866,9 @@ def cmd_memory(args: argparse.Namespace) -> None:
                         "status": "ok",
                         "exists": False,
                         "is_active": False,
+                        "cross_disciplinary_active": False,
+                        "prior_background": "",
+                        "target_field": "",
                         "memory_path": str(mem_path),
                         "content": "",
                     },
@@ -1449,10 +1879,14 @@ def cmd_memory(args: argparse.Namespace) -> None:
             return
         content = mem_path.read_text(encoding="utf-8")
         is_active = True
+        prior_bg = ""
+        target_f = ""
         try:
             fm = parse_frontmatter_strict(content)
             if str(fm.get("status") or "").lower() == "template":
                 is_active = False
+            prior_bg = str(fm.get("prior_background") or "").strip()
+            target_f = str(fm.get("target_field") or "").strip()
         except Exception:
             pass
         print(
@@ -1461,6 +1895,9 @@ def cmd_memory(args: argparse.Namespace) -> None:
                     "status": "ok",
                     "exists": True,
                     "is_active": is_active,
+                    "cross_disciplinary_active": bool(prior_bg),
+                    "prior_background": prior_bg,
+                    "target_field": target_f,
                     "memory_path": str(mem_path),
                     "content": content,
                 },
@@ -1478,12 +1915,14 @@ def cmd_memory(args: argparse.Namespace) -> None:
             _emit_validation_failure({"research_memory": [str(exc)]})
         final_content = body + "\n"
     else:
-        school_val = (args.school or "").replace('"', '\\"')
+        prior_val = (args.prior_background or "").replace('"', '\\"')
+        target_val = (args.target_field or "").replace('"', '\\"')
         final_content = (
             "---\n"
             'title: "我的课题主线与约束记忆（Research Memory）"\n'
             'type: "research-memory"\n'
-            f'school: "{school_val}"\n'
+            f'prior_background: "{prior_val}"\n'
+            f'target_field: "{target_val}"\n'
             'status: "active"\n'
             "tags:\n"
             "  - dashboard\n"
@@ -1503,6 +1942,7 @@ def cmd_memory(args: argparse.Namespace) -> None:
                 "status": "ok",
                 "action": "updated",
                 "memory_path": str(mem_path),
+                "prior_background": args.prior_background or "",
                 "preserved_user_notes": preserved,
             },
             ensure_ascii=False,
@@ -1567,6 +2007,14 @@ def cmd_save_daily(args: argparse.Namespace) -> None:
             f"{user_tail}"
         )
 
+    if not getattr(args, "no_style_lint", False):
+        s_errs = validate_markdown_style_and_structure(final_content, role="daily")
+        if s_errs:
+            _emit_validation_failure(
+                {"daily_log": s_errs},
+                reason="Pre-write style/structure validation failed; no files were written.",
+            )
+
     daily_dir.mkdir(parents=True, exist_ok=True)
     base_name = sanitize_human_filename(heading_title)
     if args.overwrite:
@@ -1630,6 +2078,14 @@ def cmd_save_weekly(args: argparse.Namespace) -> None:
             f"{body_clean}"
             f"{user_tail}"
         )
+
+    if not getattr(args, "no_style_lint", False):
+        s_errs = validate_markdown_style_and_structure(final_content, role="weekly")
+        if s_errs:
+            _emit_validation_failure(
+                {"weekly_review": s_errs},
+                reason="Pre-write style/structure validation failed; no files were written.",
+            )
 
     daily_dir.mkdir(parents=True, exist_ok=True)
     base_name = sanitize_human_filename(heading_title)
@@ -1789,7 +2245,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
     scannable_md: list[Path] = []
     if vault_path.exists():
         for f in vault_path.rglob("*"):
-            if not f.is_file() or any(part.startswith(".") for part in f.parts):
+            if not f.is_file() or any(part.startswith(".") for part in f.relative_to(vault_path).parts):
                 continue
             if f.suffix in {".md", ".base", ".canvas"}:
                 known_targets.add(f.stem.lower())
@@ -1802,16 +2258,54 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
 
     broken_links: list[dict[str, str]] = []
     yaml_warnings: list[dict[str, str]] = []
+    style_warnings: list[dict[str, Any]] = []
     wikilink_re = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
+
+    ai_lint_prefixes = tuple(
+        p.rstrip("/") + "/"
+        for p in (folders["ai_notes"], folders["ai_concepts"], folders["daily_logs"])
+    )
+
+    for md_file in sorted(scannable_md):
+        raw_txt = md_file.read_text(encoding="utf-8", errors="ignore")
+        if raw_txt.startswith("---\n"):
+            try:
+                fm_a = parse_frontmatter_strict(raw_txt)
+                aliases_val = fm_a.get("aliases")
+                if isinstance(aliases_val, list):
+                    for al in aliases_val:
+                        if str(al).strip():
+                            known_targets.add(str(al).strip().lower())
+                elif isinstance(aliases_val, str) and aliases_val.strip():
+                    known_targets.add(aliases_val.strip().lower())
+            except ValidationError:
+                pass
 
     for md_file in sorted(scannable_md):
         raw_txt = md_file.read_text(encoding="utf-8", errors="ignore")
         rel_str = md_file.relative_to(vault_path).as_posix()
+        fm_cur: dict[str, Any] = {}
         if raw_txt.startswith("---\n"):
             try:
-                parse_frontmatter_strict(raw_txt)
+                fm_cur = parse_frontmatter_strict(raw_txt)
             except ValidationError as exc:
                 yaml_warnings.append({"file": rel_str, "error": str(exc)})
+
+        if (
+            rel_str.startswith(ai_lint_prefixes)
+            and not md_file.name.upper().startswith("README")
+            and str(fm_cur.get("type") or "") != "folder-guide"
+        ):
+            inferred_role = str(fm_cur.get("doc_role") or "")
+            if not inferred_role and str(fm_cur.get("type") or "") == "concept":
+                inferred_role = "concept"
+            s_errs = validate_markdown_style_and_structure(
+                raw_txt,
+                role=inferred_role or None,
+                input_scope=str(fm_cur.get("input_scope") or ""),
+            )
+            if s_errs:
+                style_warnings.append({"file": rel_str, "errors": s_errs})
 
         # Strip frontmatter before scanning body links, or scan non-code body:
         # Note: in Brief/Notes frontmatter, sibling links like notes_link: "[[Stem_Notes]]" might point to
@@ -1823,7 +2317,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 body_part = raw_txt[end_idx + 5 :]
         clean_body = _strip_code_spans(body_part)
         for m in wikilink_re.finditer(clean_body):
-            target = m.group(1).strip()
+            target = m.group(1).rstrip("\\").strip()
             if not target or target.startswith("<") or "填写" in target:
                 continue
             if target.lower() not in known_targets:
@@ -1851,6 +2345,8 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                     "scanned_markdown_files": len(scannable_md),
                     "yaml_warning_count": len(yaml_warnings),
                     "yaml_warnings": yaml_warnings[:20],
+                    "style_warning_count": len(style_warnings),
+                    "style_warnings": style_warnings[:20],
                     "broken_wikilink_count": len(broken_links),
                     "broken_wikilinks": broken_links[:30],
                 },
@@ -1864,11 +2360,16 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Validate and write Research, Let's Go! notes safely to Obsidian.")
     parser.add_argument("--vault", help="Override Obsidian vault path.")
+    parser.add_argument(
+        "--no-style-lint",
+        action="store_true",
+        help="Bypass prose style & structural completeness linter (YAML & identity checks still apply).",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_val = sub.add_parser("validate", help="Pre-validate a paper markdown file without writing.")
+    p_val = sub.add_parser("validate", help="Pre-validate a paper or concept markdown file without writing.")
     p_val.add_argument("--file", required=True, help="Path to markdown file.")
-    p_val.add_argument("--role", choices=["brief", "notes", "advisor-qa"], help="Expected doc_role.")
+    p_val.add_argument("--role", choices=["brief", "notes", "advisor-qa", "concept"], help="Expected doc_role.")
     p_val.set_defaults(func=cmd_validate)
 
     p_doc = sub.add_parser(
@@ -1907,7 +2408,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Append verified literature-scouting candidates into Domains/<Domain>.md.",
     )
     p_cand.add_argument("--domain", required=True, help="Target domain MOC name (e.g. On-Orbit-Servicing).")
-    p_cand.add_argument("--school", default="interdisciplinary", help="College slug if creating new Domain MOC.")
+    p_cand.add_argument("--school", default="", help=argparse.SUPPRESS)
     p_cand.add_argument("--input-json", required=True, help="Path to JSON file from search_papers.py (or custom candidate list).")
     p_cand.set_defaults(func=cmd_save_candidates)
 
@@ -1933,16 +2434,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_idea.add_argument("--content-file", help="Path to idea body (reads stdin if omitted).")
     p_idea.set_defaults(func=cmd_save_idea)
 
-    p_concept = sub.add_parser("save-concept", help="Create or append a concept card.")
-    p_concept.add_argument("--name", required=True, help="Concept name.")
+    p_concept = sub.add_parser("save-concept", help="Create or incrementally update a ScholarPhi-style Hover Concept Card.")
+    p_concept.add_argument("--name", required=True, help="Concept display title (e.g. '控制障碍函数 (Control Barrier Function)').")
+    p_concept.add_argument("--slug", help="Clean English filename slug (e.g. 'Control-Barrier-Function').")
+    p_concept.add_argument("--aliases", nargs="*", help="Obsidian aliases for hover/wikilink matching (e.g. CBF 控制障碍函数).")
+    p_concept.add_argument("--prior-background", help="User's undergraduate/familiar source background used for analogy.")
     p_concept.add_argument("--domain", help="Related domain name.")
     p_concept.add_argument("--from-paper", help="Paper note stem where this concept appeared.")
+    p_concept.add_argument("--overwrite", action="store_true", help="Rewrite main body in place while preserving user notes.")
     p_concept.add_argument("--content-file", help="Path to concept markdown (reads stdin if omitted).")
     p_concept.set_defaults(func=cmd_save_concept)
 
     p_mem = sub.add_parser("memory", help="Read or update 00_Dashboard/Research_Memory.md.")
     p_mem.add_argument("--action", choices=["show", "update"], default="show")
-    p_mem.add_argument("--school", help="Optional college lens slug when creating memory.")
+    p_mem.add_argument("--school", default="", help=argparse.SUPPRESS)
+    p_mem.add_argument("--prior-background", help="Undergraduate / familiar prior discipline (enables cross-disciplinary bridge).")
+    p_mem.add_argument("--target-field", help="New target graduate research field.")
     p_mem.add_argument("--content-file", help="Path to updated memory markdown (for --action update).")
     p_mem.set_defaults(func=cmd_memory)
 
