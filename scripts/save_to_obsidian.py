@@ -798,6 +798,27 @@ def validate_markdown_style_and_structure(
                 "and `> [!example]` (cross-disciplinary structural analogy & boundary) for Obsidian Hover Preview."
             )
 
+    elif role == "baseline-spec":
+        if clean_chars < 350:
+            errors.append(
+                f"Baseline Spec anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 350)."
+            )
+        table_count = len(MD_TABLE_SEP_RE.findall(no_fenced))
+        if table_count < 1:
+            errors.append(
+                "Baseline Spec slot-contract check failed: expected >= 1 Markdown table "
+                "(module de-escalation matrix and/or canonical parameter table)."
+            )
+        if not re.search(r"\bType-[ABC]\b", body_text):
+            errors.append(
+                "Baseline Spec slot-contract check failed: must explicitly classify foundational data paradigm "
+                "(`Type-A`, `Type-B`, or `Type-C`)."
+            )
+        if not any(kw in no_fenced for kw in ("判据", "验收", "Pass", "Sanity")):
+            errors.append(
+                "Baseline Spec slot-contract check failed: missing explicit L0 simulation pass/sanity criteria ('验收'/'判据')."
+            )
+
     return errors
 
 
@@ -1132,7 +1153,7 @@ def _derive_requested_stem(
 
 def cmd_validate(args: argparse.Namespace) -> None:
     md_text = Path(args.file).expanduser().read_text(encoding="utf-8")
-    if args.role == "concept":
+    if args.role in ("concept", "baseline-spec"):
         yaml_errs: list[str] = []
         if md_text.startswith("---"):
             try:
@@ -1142,13 +1163,13 @@ def cmd_validate(args: argparse.Namespace) -> None:
         if yaml_errs:
             _emit_validation_failure({args.file: yaml_errs})
         if not getattr(args, "no_style_lint", False):
-            style_errs = validate_markdown_style_and_structure(md_text, role="concept")
+            style_errs = validate_markdown_style_and_structure(md_text, role=args.role)
             if style_errs:
                 _emit_validation_failure(
                     {args.file: style_errs},
                     reason="Pre-write style/structure validation failed; no files were written.",
                 )
-        print(json.dumps({"status": "ok", "file": str(Path(args.file).expanduser().resolve()), "doc_role": "concept"}, ensure_ascii=False, indent=2))
+        print(json.dumps({"status": "ok", "file": str(Path(args.file).expanduser().resolve()), "doc_role": args.role}, ensure_ascii=False, indent=2))
         return
 
     fm, errs = validate_paper_frontmatter(md_text, expected_role=args.role)
@@ -1666,6 +1687,7 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
     vault_path, folders = load_config(args.vault)
     bucket_map = {
         "spark": folders["idea_sparks"],
+        "baseline-spec": folders["idea_sparks"],
         "question": folders["idea_questions"],
         "inbox": folders["idea_inbox"],
     }
@@ -1685,12 +1707,25 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
             items = "\n".join(f'  - "[[{strip_wikilink(p)}]]"' for p in args.inspired_by)
             inspired_yaml = f"inspired_by:\n{items}\n"
         domain_line = f'domain: "[[{strip_wikilink(args.domain)}]]"\n' if args.domain else ""
-        status_default = "open" if args.kind == "question" else "seed"
+        paradigm_val = (args.data_paradigm or "").strip()
+        if not paradigm_val and args.kind == "baseline-spec":
+            m_par = re.search(r"\b(Type-[ABC])\b", body)
+            paradigm_val = m_par.group(1) if m_par else "Type-B"
+        paradigm_line = f'data_paradigm: "{paradigm_val}"\n' if paradigm_val else ""
+        status_map = {"question": "open", "baseline-spec": "l0-spec"}
+        status_default = status_map.get(args.kind, "seed")
         safe_title = args.title.replace('"', '\\"')
+        scratchpad = ""
+        if args.kind == "baseline-spec" and USER_MARKER not in body:
+            scratchpad = (
+                f"\n\n---\n\n{USER_MARKER}\n"
+                "## 导师反馈与仿真记录备注（手写保护区）\n\n- \n"
+            )
         final_content = (
             f"---\n"
             f'title: "{safe_title}"\n'
             f'idea_type: "{args.kind}"\n'
+            f"{paradigm_line}"
             f'status: "{status_default}"\n'
             f"{domain_line}"
             f"{inspired_yaml}"
@@ -1700,14 +1735,22 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
             f"  - {args.kind}\n"
             f"---\n\n"
             f"# {args.title}\n\n"
-            f"{body}\n"
+            f"{body}{scratchpad}\n"
         )
+
+    if not getattr(args, "no_style_lint", False) and args.kind == "baseline-spec":
+        style_errs = validate_markdown_style_and_structure(final_content, role="baseline-spec")
+        if style_errs:
+            _emit_validation_failure(
+                {args.kind: style_errs},
+                reason="Pre-write style/structure validation failed; no files were written.",
+            )
 
     target_dir.mkdir(parents=True, exist_ok=True)
     stem = sanitize_slug(f"{today}-{args.slug or args.title}")
     target_path = next_unique_path(target_dir, stem)
     target_path.write_text(final_content, encoding="utf-8")
-    print(json.dumps({"status": "ok", "idea_path": str(target_path)}, ensure_ascii=False, indent=2))
+    print(json.dumps({"status": "ok", "kind": args.kind, "idea_path": str(target_path)}, ensure_ascii=False, indent=2))
 
 
 def _append_seen_in_frontmatter(md_text: str, paper_clean: str) -> str:
@@ -2367,9 +2410,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_val = sub.add_parser("validate", help="Pre-validate a paper or concept markdown file without writing.")
+    p_val = sub.add_parser("validate", help="Pre-validate a paper, concept, or baseline-spec markdown file without writing.")
     p_val.add_argument("--file", required=True, help="Path to markdown file.")
-    p_val.add_argument("--role", choices=["brief", "notes", "advisor-qa", "concept"], help="Expected doc_role.")
+    p_val.add_argument("--role", choices=["brief", "notes", "advisor-qa", "concept", "baseline-spec"], help="Expected doc_role.")
     p_val.set_defaults(func=cmd_validate)
 
     p_doc = sub.add_parser(
@@ -2425,11 +2468,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_spar.add_argument("--content-file", help="Path to recap markdown (reads stdin if omitted).")
     p_spar.set_defaults(func=cmd_append_sparring)
 
-    p_idea = sub.add_parser("save-idea", help="Save a user idea/question into 02_My_Ideas/.")
-    p_idea.add_argument("--kind", choices=["spark", "question", "inbox"], default="spark")
-    p_idea.add_argument("--title", required=True, help="Idea or question title.")
+    p_idea = sub.add_parser("save-idea", help="Save a user idea/question/L0-baseline-spec into 02_My_Ideas/.")
+    p_idea.add_argument("--kind", choices=["spark", "question", "inbox", "baseline-spec"], default="spark")
+    p_idea.add_argument("--title", required=True, help="Idea, question, or L0 baseline spec title.")
     p_idea.add_argument("--slug", help="Optional English slug for filename.")
     p_idea.add_argument("--domain", help="Optional related domain.")
+    p_idea.add_argument("--data-paradigm", choices=["Type-A", "Type-B", "Type-C"], help="Foundational data paradigm for baseline-spec.")
     p_idea.add_argument("--inspired-by", nargs="*", help="Related paper note stems.")
     p_idea.add_argument("--content-file", help="Path to idea body (reads stdin if omitted).")
     p_idea.set_defaults(func=cmd_save_idea)

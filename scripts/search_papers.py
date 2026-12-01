@@ -17,6 +17,8 @@ Capabilities inspired by open-source research skills (paper-search-pro, scholar-
   5. `dedup`          3-tier deduplication (DOI -> arXiv base ID -> first-author surname + title Jaccard >= 0.90),
                       publisher-over-preprint merge, multi-source corroboration filter (`--min-sources`), & ranking.
   6. `export-queries` Generate paste-ready Boolean search strings for closed databases (WOS, Scopus, IEEE, 知网 CNKI).
+  7. `baseline-hunt`  De-escalate complex topics/papers: trace high-citation foundational root papers & canonical
+                      public datasets / standard benchmark test cases, with domain data-paradigm classification.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import collections
 import json
 import math
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,8 +36,14 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "ResearchLetsGo/1.3 (https://github.com/Xinhui-Luo/research-lets-go)"
+USER_AGENT = "ResearchLetsGo/1.4 (https://github.com/Xinhui-Luo/research-lets-go)"
 DEFAULT_TIMEOUT = 15
+
+RESOURCE_URL_PATTERN = re.compile(
+    r"(https?://(?:www\.)?(?:github\.com|gitlab\.com|zenodo\.org|huggingface\.co|kaggle\.com|"
+    r"figshare\.com|archive\.ics\.uci\.edu|ieee-dataport\.org|datadryad\.org|osf\.io)/[^\s\"'<>)\]]+)",
+    re.IGNORECASE,
+)
 
 DOI_PATTERN = re.compile(r"(10\.\d{4,9}/[^\s\"'<>?#]+)", re.IGNORECASE)
 ARXIV_URL_PATTERN = re.compile(
@@ -273,8 +282,16 @@ def http_get_bytes(url: str, timeout: int = DEFAULT_TIMEOUT, mailto: str | None 
         url,
         headers={"User-Agent": ua, "Accept": "application/json, application/atom+xml, */*"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt == 0:
+                time.sleep(1.2)
+                continue
+            raise
+    raise RuntimeError("Unreachable")
 
 
 # ---------------------------------------------------------------------------
@@ -386,7 +403,7 @@ def _parse_openalex_work(item: dict[str, Any], rank: int = 1, angle: str = "") -
         if k.get("display_name")
     ]
     is_arxiv_doi = doi.startswith("10.48550/arxiv.")
-    return _make_record(
+    rec = _make_record(
         title=title,
         authors=authors,
         year=int(year) if isinstance(year, int) else 0,
@@ -410,6 +427,10 @@ def _parse_openalex_work(item: dict[str, Any], rank: int = 1, angle: str = "") -
         topics=topics,
         keywords=keywords,
     )
+    work_type = (item.get("type") or "").strip().lower()
+    if work_type:
+        rec["work_type"] = work_type
+    return rec
 
 
 def search_openalex(
@@ -419,6 +440,7 @@ def search_openalex(
     to_year: int | None = None,
     sort: str = "balanced",
     reviews_only: bool = False,
+    work_type: str | None = None,
     mailto: str | None = None,
     timeout: int = DEFAULT_TIMEOUT,
 ) -> list[dict[str, Any]]:
@@ -433,6 +455,8 @@ def search_openalex(
         filters.append(f"to_publication_date:{to_year}-12-31")
     if reviews_only:
         filters.append("type:review")
+    elif work_type:
+        filters.append(f"type:{work_type}")
     if filters:
         params["filter"] = ",".join(filters)
     if sort == "citations":
@@ -1108,28 +1132,33 @@ def cmd_snowball(args: argparse.Namespace) -> None:
                     "year": oa_work.get("publication_year"),
                 }
             )
-            # 1. Backward references (batch fetch via OpenAlex filter=openalex:W1|W2|...)
+            # 1. Backward references (batch fetch up to 100 in chunks of 50 so OpenAlex sorts ALL refs by citations)
             if args.direction in ("both", "backward"):
-                ref_ids = [
+                all_ref_ids = [
                     normalize_openalex_id(r)
                     for r in (oa_work.get("referenced_works") or [])
                     if normalize_openalex_id(r)
-                ][: args.per_seed]
-                if ref_ids:
+                ][:100]
+                if all_ref_ids:
                     try:
-                        params = {
-                            "filter": f"openalex:{'|'.join(ref_ids)}",
-                            "per-page": str(len(ref_ids)),
-                            "sort": "cited_by_count:desc",
-                        }
-                        if args.mailto:
-                            params["mailto"] = args.mailto
-                        b_url = f"https://api.openalex.org/works?{urllib.parse.urlencode(params)}"
-                        b_data = json.loads(http_get_bytes(b_url, timeout=args.timeout, mailto=args.mailto).decode("utf-8"))
-                        for rank, item in enumerate(b_data.get("results") or [], start=1):
-                            rec = _parse_openalex_work(item, rank=rank, angle="snowball-backward")
-                            if rec:
-                                seed_neighbors.append(rec)
+                        fetched_back: list[dict[str, Any]] = []
+                        for start_idx in range(0, len(all_ref_ids), 50):
+                            chunk_ids = all_ref_ids[start_idx : start_idx + 50]
+                            params = {
+                                "filter": f"openalex:{'|'.join(chunk_ids)}",
+                                "per-page": str(len(chunk_ids)),
+                                "sort": "cited_by_count:desc",
+                            }
+                            if args.mailto:
+                                params["mailto"] = args.mailto
+                            b_url = f"https://api.openalex.org/works?{urllib.parse.urlencode(params)}"
+                            b_data = json.loads(http_get_bytes(b_url, timeout=args.timeout, mailto=args.mailto).decode("utf-8"))
+                            for rank, item in enumerate(b_data.get("results") or [], start=1):
+                                rec = _parse_openalex_work(item, rank=rank, angle="snowball-backward")
+                                if rec:
+                                    fetched_back.append(rec)
+                        fetched_back.sort(key=lambda r: int(r.get("citation_count") or 0), reverse=True)
+                        seed_neighbors.extend(fetched_back[: args.per_seed])
                     except Exception as exc:
                         seed_errors[f"{seed}:backward"] = str(exc)
 
@@ -1444,6 +1473,354 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
     )
 
 
+def extract_resource_hints(*texts: str | None) -> list[str]:
+    """Extract explicit public dataset/code repository URLs mentioned in verified metadata."""
+    seen: list[str] = []
+    for raw in texts:
+        if not raw:
+            continue
+        for m in RESOURCE_URL_PATTERN.finditer(str(raw)):
+            cand = m.group(1).rstrip(".,;)")
+            if cand and cand not in seen:
+                seen.append(cand)
+    return seen
+
+
+def classify_baseline_role(rec: dict[str, Any]) -> str:
+    """Classify a record into dataset_or_benchmark, tutorial_or_survey, or foundational_root."""
+    wtype = (rec.get("work_type") or "").lower()
+    if wtype == "dataset":
+        return "dataset_or_benchmark"
+    blob = " ".join(
+        [
+            rec.get("title") or "",
+            rec.get("venue") or "",
+            " ".join(rec.get("keywords") or []),
+        ]
+    ).lower()
+    if re.search(
+        r"\b(?:dataset|datasets|data set|benchmark|benchmarks|testbed|corpus|standard test|test system|suite)\b",
+        blob,
+    ):
+        return "dataset_or_benchmark"
+    if wtype == "review" or re.search(
+        r"\b(?:survey|review|tutorial|primer|introduction to|fundamentals of|overview)\b",
+        blob,
+    ):
+        return "tutorial_or_survey"
+    return "foundational_root"
+
+
+def infer_data_paradigm_hint(
+    topic_text: str,
+    dataset_hits: list[dict[str, Any]],
+    root_hits: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Recommend Type-A (public toy dataset), Type-B (canonical plant/scenario), or Type-C (synthetic ground-truth)."""
+    corpus = " ".join(
+        [topic_text or ""]
+        + [r.get("title") or "" for r in root_hits[:6]]
+        + [" ".join(r.get("topics") or []) for r in root_hits[:6]]
+    ).lower()
+
+    physics_ctrl_hits = len(
+        re.findall(
+            r"\b(?:control|controller|planning|planner|dynamics|kinematics|spacecraft|satellite|orbital|"
+            r"legged|manipulator|robotics|robot|gnc|attitude|trajectory|mpc|lqr|pid|lyapunov|power system|"
+            r"ieee \d+-bus|finite element|aerospace|vehicle|guidance)\b",
+            corpus,
+        )
+    )
+    est_inv_hits = len(
+        re.findall(
+            r"\b(?:kalman|state estimation|filtering|system identification|inverse problem|denoising|pde|ode)\b",
+            corpus,
+        )
+    )
+    ml_data_hits = len(
+        re.findall(
+            r"\b(?:classification|segmentation|object detection|nlp|question answering|time series forecasting|"
+            r"fault diagnosis|bearing|imagenet|cifar|mnist|uci|recommender)\b",
+            corpus,
+        )
+    )
+    verified_dataset_records = sum(
+        1 for d in dataset_hits if (d.get("work_type") == "dataset" or (d.get("citation_count") or 0) >= 10)
+    )
+
+    if ml_data_hits > physics_ctrl_hits or (verified_dataset_records >= 3 and physics_ctrl_hits == 0):
+        return {
+            "recommended_paradigm": "Type-A (Public Canonical Toy Dataset)",
+            "rationale": "Topic aligns with data-driven tasks or has established public benchmark datasets.",
+            "action_hint": (
+                "Select the smallest canonical public dataset (or single-condition subset) from `datasets_and_benchmarks` "
+                "before attempting custom or multimodal datasets."
+            ),
+        }
+    if est_inv_hits >= 2 and est_inv_hits >= physics_ctrl_hits:
+        return {
+            "recommended_paradigm": "Type-C (Synthetic Ground-Truth Generator)",
+            "rationale": "Topic centers on estimation/filtering/identification/PDEs where exact analytical truth x*(t) is vital.",
+            "action_hint": (
+                "Construct a deterministic synthetic trajectory/signal with known ground truth x*(t) and controlled SNR "
+                "from a foundational root paper before testing noisy field logs."
+            ),
+        }
+    if physics_ctrl_hits >= 1:
+        return {
+            "recommended_paradigm": "Type-B (Canonical Plant & Standard Test Scenario)",
+            "rationale": "Topic is physics/dynamics/control/planning-driven where external static .csv datasets rarely exist.",
+            "action_hint": (
+                "Do NOT chase non-existent .csv datasets. Extract canonical simplified plant/geometry parameters, boundary "
+                "conditions, and standard step/obstacle test cases from `foundational_roots`."
+            ),
+        }
+    return {
+        "recommended_paradigm": "Type-A or Type-B (Verify Against Foundational Root Paper)",
+        "rationale": "Mixed or general domain signals; inspect `foundational_roots` and `datasets_and_benchmarks`.",
+        "action_hint": (
+            "If `datasets_and_benchmarks` contains a standard community toy dataset, use Type-A; otherwise extract "
+            "simplified mathematical parameters and synthetic inputs (Type-B/Type-C) from the top foundational root."
+        ),
+    }
+
+
+def _enrich_baseline_record(rec: dict[str, Any]) -> dict[str, Any]:
+    rec["baseline_role"] = classify_baseline_role(rec)
+    hints = extract_resource_hints(rec.get("abstract"), rec.get("url"), rec.get("open_access_url"))
+    if hints:
+        rec["resource_hints"] = hints
+    return rec
+
+
+def _matches_core_tokens(rec: dict[str, Any], core_tokens: set[str]) -> bool:
+    if not core_tokens:
+        return True
+    blob_tokens = tokenize_title(f"{rec.get('title') or ''} {rec.get('abstract') or ''}")
+    need = 1 if len(core_tokens) <= 1 else 2
+    return len(core_tokens & blob_tokens) >= need
+
+
+def cmd_baseline_hunt(args: argparse.Namespace) -> None:
+    """De-escalate a complex paper or brand-new topic: hunt foundational root papers & canonical datasets/benchmarks."""
+    if not args.from_paper and not args.topic and not args.blocks:
+        raise SystemExit("Error: Provide at least one of --from-paper, --topic, or --blocks.")
+
+    sources = [s.strip().lower() for s in args.sources.split(",") if s.strip()]
+    errors: dict[str, str] = {}
+    seed_info: dict[str, Any] | None = None
+    root_pool: list[dict[str, Any]] = []
+    data_pool: list[dict[str, Any]] = []
+
+    # 1. If a "too complex" paper is given, trace all its references sorted by citation count
+    derived_topic = ""
+    if args.from_paper:
+        oa_seed = _resolve_openalex_seed(args.from_paper, mailto=args.mailto, timeout=args.timeout)
+        if oa_seed and oa_seed.get("id"):
+            seed_oa_id = normalize_openalex_id(oa_seed.get("id"))
+            seed_topics = [
+                t.get("display_name", "").strip()
+                for t in (oa_seed.get("topics") or [])[:3]
+                if t.get("display_name")
+            ]
+            seed_keywords = [
+                k.get("display_name", "").strip()
+                for k in (oa_seed.get("keywords") or [])[:5]
+                if k.get("display_name")
+            ]
+            seed_info = {
+                "input": args.from_paper,
+                "openalex_id": seed_oa_id,
+                "title": oa_seed.get("display_name") or oa_seed.get("title"),
+                "year": oa_seed.get("publication_year"),
+                "topics": seed_topics,
+                "keywords": seed_keywords,
+            }
+            if not args.topic and not args.blocks:
+                derived_topic = " ".join((seed_keywords[:3] or seed_topics[:2])).strip()
+
+            ref_ids = [
+                normalize_openalex_id(r)
+                for r in (oa_seed.get("referenced_works") or [])
+                if normalize_openalex_id(r)
+            ][:100]
+            for start_idx in range(0, len(ref_ids), 50):
+                chunk = ref_ids[start_idx : start_idx + 50]
+                try:
+                    params = {
+                        "filter": f"openalex:{'|'.join(chunk)}",
+                        "per-page": str(len(chunk)),
+                        "sort": "cited_by_count:desc",
+                    }
+                    if args.mailto:
+                        params["mailto"] = args.mailto
+                    b_url = f"https://api.openalex.org/works?{urllib.parse.urlencode(params)}"
+                    b_data = json.loads(http_get_bytes(b_url, timeout=args.timeout, mailto=args.mailto).decode("utf-8"))
+                    for rank, item in enumerate(b_data.get("results") or [], start=1):
+                        rec = _parse_openalex_work(item, rank=rank, angle="seed-foundational-ref")
+                        if rec:
+                            _enrich_baseline_record(rec)
+                            if rec["baseline_role"] == "dataset_or_benchmark":
+                                data_pool.append(rec)
+                            else:
+                                root_pool.append(rec)
+                except Exception as exc:
+                    errors[f"from_paper_refs_{start_idx}"] = str(exc)
+        else:
+            try:
+                s2_refs = _snowball_via_s2(args.from_paper, "backward", 30, args.timeout)
+                if s2_refs:
+                    seed_info = {"input": args.from_paper, "resolved_via": "s2"}
+                    for rec in s2_refs:
+                        _enrich_baseline_record(rec)
+                        if rec["baseline_role"] == "dataset_or_benchmark":
+                            data_pool.append(rec)
+                        else:
+                            root_pool.append(rec)
+                else:
+                    errors["from_paper"] = "Could not resolve --from-paper in OpenAlex or Semantic Scholar."
+            except Exception as exc:
+                errors["from_paper"] = str(exc)
+
+    # 2. Core topic / concept-block search for foundational roots + datasets/benchmarks
+    blocks = parse_concept_blocks(args.blocks)
+    raw_topic = args.topic or derived_topic
+    clean_topic, _ = strip_meta_noise(raw_topic) if raw_topic else ("", [])
+
+    if blocks or clean_topic:
+        oa_core_q = compile_query_for_source(clean_topic, blocks, "openalex")
+        plain_core_q = compile_query_for_source(clean_topic, blocks, "crossref")
+        core_tokens = tokenize_title(plain_core_q)
+
+        # 2a. High-citation foundational roots & tutorials
+        if "openalex" in sources:
+            try:
+                if seed_info:
+                    time.sleep(0.25)
+                for rec in search_openalex(
+                    oa_core_q, limit=args.limit, sort="citations", mailto=args.mailto, timeout=args.timeout
+                ):
+                    if _matches_core_tokens(rec, core_tokens):
+                        rec["angles"] = ["foundational-citations"]
+                        _enrich_baseline_record(rec)
+                        (data_pool if rec["baseline_role"] == "dataset_or_benchmark" else root_pool).append(rec)
+            except Exception as exc:
+                errors["openalex_roots"] = str(exc)
+
+        if "crossref" in sources:
+            try:
+                # Use Crossref relevance ranking (not global citation sort, which triggers single-word OR traps)
+                for rec in search_crossref(
+                    plain_core_q,
+                    limit=max(6, args.limit),
+                    sort="balanced",
+                    mailto=args.mailto,
+                    timeout=args.timeout,
+                ):
+                    if _matches_core_tokens(rec, core_tokens):
+                        rec["angles"] = ["foundational-crossref"]
+                        _enrich_baseline_record(rec)
+                        (data_pool if rec["baseline_role"] == "dataset_or_benchmark" else root_pool).append(rec)
+            except Exception as exc:
+                errors["crossref_roots"] = str(exc)
+
+        # 2b. Explicit Datasets (OpenAlex type:dataset) & Benchmark / Standard Test Case papers
+        if "openalex" in sources:
+            try:
+                time.sleep(0.25)
+                for rec in search_openalex(
+                    oa_core_q,
+                    limit=max(5, args.limit // 2),
+                    sort="citations",
+                    work_type="dataset",
+                    mailto=args.mailto,
+                    timeout=args.timeout,
+                ):
+                    if _matches_core_tokens(rec, core_tokens):
+                        rec["angles"] = ["public-dataset"]
+                        _enrich_baseline_record(rec)
+                        data_pool.append(rec)
+            except Exception as exc:
+                errors["openalex_datasets"] = str(exc)
+            try:
+                time.sleep(0.25)
+                bench_blocks = (blocks if blocks else [[clean_topic]]) + [["dataset", "benchmark", "testbed", "standard test"]]
+                bench_q = compile_query_for_source(None, bench_blocks, "openalex")
+                for rec in search_openalex(
+                    bench_q,
+                    limit=args.limit,
+                    sort="citations",
+                    mailto=args.mailto,
+                    timeout=args.timeout,
+                ):
+                    if _matches_core_tokens(rec, core_tokens):
+                        rec["angles"] = ["benchmark-paper"]
+                        _enrich_baseline_record(rec)
+                        data_pool.append(rec)
+            except Exception as exc:
+                errors["openalex_benchmarks"] = str(exc)
+
+        if "arxiv" in sources:
+            try:
+                ax_blocks = (blocks if blocks else [[clean_topic]]) + [["benchmark", "dataset", "testbed"]]
+                for rec in search_arxiv(
+                    compile_query_for_source(None, ax_blocks, "arxiv"),
+                    limit=max(5, args.limit // 2),
+                    timeout=args.timeout,
+                ):
+                    if _matches_core_tokens(rec, core_tokens):
+                        rec["angles"] = ["arxiv-benchmark"]
+                        _enrich_baseline_record(rec)
+                        data_pool.append(rec)
+            except Exception as exc:
+                errors["arxiv_benchmarks"] = str(exc)
+
+    dedup_roots_all = [_enrich_baseline_record(r) for r in deduplicate_records(root_pool)]
+    dedup_roots_all.sort(
+        key=lambda r: (
+            1 if "seed-foundational-ref" in (r.get("angles") or []) else 0,
+            int(r.get("citation_count") or 0),
+            -int(r.get("best_rank") or 99),
+        ),
+        reverse=True,
+    )
+    dedup_roots = dedup_roots_all[: args.limit]
+    dedup_data = [_enrich_baseline_record(r) for r in rank_records(deduplicate_records(data_pool), sort="citations")][
+        : args.limit
+    ]
+
+    # Combined `papers` array enables direct handoff to `save_to_obsidian.py save-candidates`
+    combined_for_candidates = deduplicate_records(dedup_roots[:6] + dedup_data[:6])
+
+    paradigm_hint = infer_data_paradigm_hint(
+        clean_topic or " ".join(" ".join(b) for b in blocks),
+        dedup_data,
+        dedup_roots,
+    )
+
+    payload = {
+        "status": "ok" if (dedup_roots or dedup_data) else "error",
+        "from_paper": seed_info,
+        "core_topic_used": clean_topic or blocks,
+        "data_paradigm_diagnosis": paradigm_hint,
+        "foundational_roots_count": len(dedup_roots),
+        "datasets_and_benchmarks_count": len(dedup_data),
+        "foundational_roots": dedup_roots,
+        "datasets_and_benchmarks": dedup_data,
+        "papers": combined_for_candidates,
+        "source_errors": errors,
+        "notice": (
+            "Metadata & abstracts only (L2/L3). Inspect `data_paradigm_diagnosis` first: for Type-B physics/control/robotics "
+            "topics, extract canonical simplified plant/geometry parameters from `foundational_roots` rather than chasing "
+            "non-existent .csv files."
+        ),
+    }
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Zero-dependency scholarly discovery, term-probing, snowballing, verification & dedup CLI."
@@ -1522,6 +1899,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--from-year", type=int, help="Optional start year.")
     p_exp.add_argument("--to-year", type=int, help="Optional end year.")
     p_exp.set_defaults(func=cmd_export_queries)
+
+    p_base = sub.add_parser(
+        "baseline-hunt",
+        help="De-escalate a complex paper or new topic: hunt foundational root papers & canonical datasets/benchmarks.",
+    )
+    p_base.add_argument(
+        "--from-paper",
+        help="Optional DOI, arXiv ID, or OpenAlex W-ID of the complex paper rejected as 'too complex'.",
+    )
+    p_base.add_argument("--topic", help="Core stripped-down topic phrase (e.g. 'legged robot foothold planning').")
+    p_base.add_argument("--blocks", nargs="+", help="Optional orthogonal concept blocks (synonyms separated by |).")
+    p_base.add_argument("--sources", default="openalex,arxiv,crossref", help="Comma-separated: openalex,arxiv,crossref")
+    p_base.add_argument("--limit", type=int, default=10, help="Max results per bucket (roots vs datasets/benchmarks).")
+    p_base.add_argument("--mailto", help="Optional contact email for OpenAlex/Crossref polite pool.")
+    p_base.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    p_base.add_argument("--out", help="Optional path to write JSON output.")
+    p_base.set_defaults(func=cmd_baseline_hunt)
 
     return parser
 

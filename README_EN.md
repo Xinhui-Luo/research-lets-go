@@ -74,9 +74,13 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - Outputs `_Brief.md`, `_Notes.md`, or `_AdvisorQA.md` on demand; when `input_scope: "abstract-only"`, separates author claims from a full-text verification checklist and **strictly defers peer-review verdicts**.
 4. **Hardened Markdown &amp; Identity Safety (`scripts/save_to_obsidian.py`)**:
    - Fail-fast pre-write YAML validator + DOI/arXiv identity disambiguation so same-stem papers never overwrite each other or leak `<!-- USER-NOTES-START -->` human notes.
-5. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
+5. **Zero-to-One Baseline De-escalation &amp; L0 Simulation Specs (`references/baseline-deconstruction.md`, `baseline-hunt`)**:
+   - When an advisor rejects a frontier paper as *"too complex—start from foundational data and minimal bottom-layer simulation"*, peels off stacked modules, traces high-citation foundational root papers &amp; public datasets/benchmarks via `search_papers.py baseline-hunt`, classifies the problem into `Type-A (Public Canonical Toy Dataset)`, `Type-B (Canonical Plant &amp; Standard Test Scenario)`, or `Type-C (Synthetic Ground-Truth Generator)`, and saves a verifiable **L0 Minimal Simulation Spec** into `02_My_Ideas/Sparks/`.
+6. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
    - Bridges undergraduate-to-graduate domain switches by pairing **5-second black-box I/O intuition** with **source-domain structural analogies** anchored to your prior background in `Research_Memory.md` (with explicit analogy breakdown boundaries &amp; cross-field *False Friends* alerts), saving reusable hover-preview concept cards in `01_AI_Papers/Concepts/`.
-6. **Single Source of Truth Across Local &amp; ChatGPT**:
+7. **Adaptive Native Parallel Subagent Orchestration (`references/subagent-orchestration.md`, `agents/openai.yaml`, `adapters/claude-code/agents/`)**:
+   - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **OpenAI Codex (`spawn_agent`), Claude Code (`Task` / `rlg-*` subagents), and Antigravity (`invoke_subagent`)**—including isolated blind peer review (`👨‍🍳 掌勺大厨`) unpolluted by author praise—while keeping single-point Q&amp;A and quick Briefs fast on a single thread and enforcing a strict **Single-Writer Coordinator** lock on Obsidian vault writes.
+8. **Single Source of Truth Across Local &amp; ChatGPT**:
    - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
 
 ---

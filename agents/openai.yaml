@@ -1,0 +1,8 @@
+interface:
+  display_name: "科研-现在就出发 (Research, Let's Go!)"
+  short_description: "AI 深度读论文 × Obsidian 知识库多智能体共治工作流"
+  brand_color: "#7C3AED"
+  default_prompt: "Use $research-lets-go to audit a paper with parallel subagents, hunt foundational baselines, or update my Obsidian vault."
+
+policy:
+  allow_implicit_invocation: true

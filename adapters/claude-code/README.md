@@ -1,6 +1,6 @@
 # Claude Code（CC）接入说明
 
-Claude Code 原生扫描 `~/.claude/skills/`（全局）与 `.claude/skills/`（项目级）下的 `SKILL.md`，直接通过软链共享同一份真源。
+Claude Code 原生扫描 `~/.claude/skills/`（全局）与 `.claude/skills/`（项目级）下的 `SKILL.md`，并通过 `~/.claude/agents/` 注册 4 位只读专家子智能体（`rlg-attribution-auditor`、`rlg-blind-peer-reviewer`、`rlg-literature-critic`、`rlg-baseline-hunter`），在文献调研、逆向降维与深度精读时真正并发运行。
 
 ## 一键安装
 

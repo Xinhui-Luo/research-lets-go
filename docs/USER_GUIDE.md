@@ -72,7 +72,7 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 随后按 4 步配置：
 1. 在 ChatGPT 新建 **Custom GPT**（建议命名：`科研-现在就出发 · Research, Let's Go!`）或新建 **Project**；
 2. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/CUSTOM_GPT_INSTRUCTIONS.md`，全文粘贴到 **Instructions**（脚本已自动控制字数在 8000 字符以内，与本地 `SKILL.md` 严格同源）；
-3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 10 个 `.md` 文件**全选上传到 **Knowledge / Files**（远低于 ChatGPT 20 文件上限）；
+3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 12 个 `.md` 文件**全选上传到 **Knowledge / Files**（远低于 ChatGPT 20 文件上限）；
 4. 勾选 **Web Search**（用于 Stage 1 实时检索验真）与 **Code Interpreter**（可选，支持直接打包下载 `.md` 文件拖进 Obsidian）。
 
 ---
@@ -86,6 +86,12 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 - **单篇引用验真（核实别人给的论文是不是幻觉）**：
   > 帮我用 research-lets-go 核验这篇引用是不是真实存在：`Wu et al., SpaceMind, arXiv:2604.14399`。
   *效果*：只放行 T1 学术 API 实查确认存在的论文，灰区直接剔除；候选队列只写进 `Domains/<领域>.md`，绝不污染 `Notes/`。
+
+### 场景 0B：从零开新课题 · 复杂论文被嫌“太复杂”时的逆向降维与基础数据寻源（🦊 老狐狸 ＋ 🦸 superhero ＋ 👨‍🍳 掌勺大厨）
+
+- **导师打回所选论文说“太复杂了，先找最基础的数据把最底层的仿真跑通”**：
+  > 老师让我从头开这个题目，我找了这篇 `/path/to/paper.pdf`（或 DOI），老师说太复杂了，让我找最基础的数据做最底层的仿真。请帮我做逆向降维拆解，找出基石原型论文和最基础的数据集/标准算例，并整理成《L0 底层最小仿真规格书》存进 Obsidian。
+  *效果*：**🦊 老狐狸** 砍除非核心耦合层；**🦸 superhero** 调 `baseline-hunt` 逆向溯源高被引基石模型，并准确界定课题属于 `Type-A 公开最小标准库`、`Type-B 标准机理参数与典型工况算例`（避免在控制/机器人课题里盲找不存在的 `.csv` 数据包）还是 `Type-C 已知解析真值合成信号`；**👨‍🍳 掌勺大厨** 输出最小控制方程、标准参数表与三条跑通验收判据，归入 `02_My_Ideas/Sparks/`（看板 `L0 Baseline Specs` 视图）。
 
 ### 场景 1：按需选择阅读模式（速览 / 精读 / 组会 / 完整三件套）
 

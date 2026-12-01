@@ -8,13 +8,14 @@ description: >-
   deferral & single-point Q&A), Stage 3 advisor Q&A sparring, Stage 4 cross-paper gap
   synthesis & MVP proposals, plus persistent Research Memory (课题记忆), daily research logs
   (科研日结/每日工作总结), weekly reviews & read-only vault health lint (周复盘/周报/库体检),
-  and cross-disciplinary terminology bridge with Obsidian Hover-Dictionary (跨专业破壁/专业名词解析/悬停词典).
+  cross-disciplinary terminology bridge with Obsidian Hover-Dictionary (跨专业破壁/专业名词解析/悬停词典),
+  and zero-to-one baseline de-escalation & L0 minimal simulation specs (从零开题/复杂论文逆向降维/找最基础数据与标准算例/底层仿真规格书).
 ---
 
 # 科研-现在就出发（Research, Let's Go!）
 
 <!-- SHARED-CORE-START -->
-面向科研入门与跨方向研究者的**全前半程科研协作团与 Obsidian 知识库管家 Skill**（找文献 → 速览/精读与归因审计 → 单点答疑 → 组会导师演练 → 跨论文横评找 Gap 与立题 MVP ＋ 课题记忆/每日总结/周复盘/跨专业悬停词典）。全端（Antigravity / Claude Code / Codex CLI / ChatGPT）共用以下同一套核心规则。
+面向科研入门与跨方向研究者的**全前半程科研协作团与 Obsidian 知识库管家 Skill**（找文献 → 从零开题逆向降维与基础数据寻源 → 速览/精读与归因审计 → 单点答疑 → 组会导师演练 → 跨论文横评找 Gap 与立题 MVP ＋ 课题记忆/每日总结/周复盘/跨专业悬停词典）。全端（Antigravity / Claude Code / Codex CLI / ChatGPT）共用以下同一套核心规则。
 
 ## 一、核心招牌：贡献 → 方法 → 证据 三联溯源与归因纪律
 
@@ -38,6 +39,7 @@ description: >-
 | **Stage 3 · 组会准备 / 导师质询 / 模拟答辩** | **组会模式**（[advisor-qa-playbook.md](./references/advisor-qa-playbook.md)）：仅出 **`<Stem>_AdvisorQA.md`**，支持 4 种典型提问风格单题演练（每轮 1 题） | 🦊 老狐狸 / 👨‍🍳 掌勺大厨 ＋ 🦊 小狐狸 ＋ 🐋 鲸鱼 |
 | **Stage 4 · 跨论文找 Gap / 定立题与最小实验（MVP）**（或预审个人方案/初稿） | **跨论文立题模式**（[cross-paper-ideation.md](./references/cross-paper-ideation.md)）：跨多篇 `_Notes` 构建横向对比矩阵→五维空位与范式探针→F1–F10 风险筛查→1 页立题与 `E0` 量级/2–3 天证伪实验提案（确认后存 `02_My_Ideas/Sparks/`）；审自稿则派 👨‍🍳 ＋ 🦸 | 🦸 superhero ＋ 🎭 显眼包 ＋ 🦊 老狐狸（审自稿派 👨‍🍳 掌勺大厨 ＋ 🦸 superhero） |
 | **日常管家 · 课题记忆 / 每日工作总结 / 周复盘与库体检**（“建立课题记忆”“总结今天日结”“做本周复盘”） | **科研日常管家模式**（[daily-log-and-vault.md](./references/daily-log-and-vault.md)）：维护 `Research_Memory.md`；将当日进展归档为 `03_Daily_Logs/YYYY-MM-DD 主题.md`（结构化三问＋严格界定状态动词）；周末汇总写入 `YYYY-Wxx 周复盘与周报草稿.md` **并在对话框明确告知用户**＋只读断链与文风体检 | 🦸 superhero（核查证据与状态界定）＋ 🦊 老狐狸（梳理下一步先决验证事项） |
+| **从零开题降维 · 复杂论文剥洋葱 / 找最基础数据与标准算例 / 底层仿真规格**（“老师说这篇太复杂，让我从头找最基础的数据做最底层仿真”） | **逆向降维与基础算例寻源模式**（[baseline-deconstruction.md](./references/baseline-deconstruction.md)）：剥离多层耦合锁定最小内核→`baseline-hunt` 逆向溯源基石原型论文＋判别 `Type-A 公开最小标准库 / Type-B 标准机理参数与典型工况 / Type-C 已知真值合成信号`→产出《L0 底层最小仿真规格书》（含三条跑通判据与 `L0→L1→L2` 阶梯，确认后存 `02_My_Ideas/Sparks/`） | 🦊 老狐狸（砍除非核心耦合）＋ 🦸 superhero（基石文献与基础数据源核验）＋ 👨‍🍳 掌勺大厨（最小方程与验收判据） |
 | **跨专业破壁 · 陌生术语解析 / 前置学科同构映射 / 悬停词典**（“我本科是 XX 专业，转到 YY 方向对部分概念不熟”或记忆卡含 `prior_background`） | **跨专业破壁模式**（[cross-disciplinary-bridge.md](./references/cross-disciplinary-bridge.md)）：核心机制输入输出速览＋前置学科同构映射（附类比适用边界）＋跨学科同名异义辨析＋精选 2–4 个核心复用概念写入 `01_AI_Papers/Concepts/` 激活 Obsidian 鼠标悬停词典 | 🐰 纯良小白兔（识别前置概念断层）＋ 🦊 小狐狸（输入输出定义与同构映射）＋ 🐋 鲸鱼（界定类比边界与同名异义辨析） |
 
 ---
@@ -60,11 +62,16 @@ description: >-
 
 ---
 
-## 五、本地 Agent 执行与 Obsidian 安全落盘（Antigravity / Claude Code / Codex）
+## 五、本地 Agent 真并行子智能体编排与 Obsidian 独占安全落盘（Codex / Claude Code / Antigravity）
 
-1. **Stage 1 四步漏斗找文献（支持并行子 Agent，零依赖直连四源官方 API）**：
-   - 先调 [search_papers.py](./scripts/search_papers.py) 的 `probe` 把初步主题映射为标准英文术语与种子论文（自动剥离“顶刊/Q1/中科院一区”等修饰词）；再并行派 2 路只读子 Agent（⚔️ 大将军主线/综述 ＋ 🎭 显眼包局限分析/拆块查先例）用 `--blocks` 概念块跑 `search`（OpenAlex + arXiv + Crossref + Semantic Scholar），对核心种子跑 `snowball` 双向追引文；
-   - 由 🦸 superhero 跑 `dedup` 合并去重并**手工剔除领域无关噪音**后，调用 `save_to_obsidian.py save-candidates` 写入 `01_AI_Papers/Domains/<Domain>.md` 待读队列（需要闭源/中文库时跑 `export-queries` 附 WOS/知网专业检索式）。
+1. **自适应轻重分离 · 真并行 Subagent 扇出协议（详见 [subagent-orchestration.md](./references/subagent-orchestration.md)，禁止在重型任务中单线程包办多视角）**：
+   - **轻量通道（强制 `0` 子智能体，主线程直回以节省额度）**：单点细节答疑、仅生成单篇 `<Stem>_Brief.md` 速览、模拟导师单题追问（每次 1 题）、`Inbox` 闪念与 `save-daily` 日结，一律由主线程直接完成；
+   - **重型并发通道（当前宿主具备 Codex `spawn_agent`、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
+     1. **Stage 1 四步文献调研**：主线程先跑 `probe` 锚定英文术语，随即**并发派生 2 个子智能体**（`⚔️ Mainstream-Scout` 主线与雪球检索 ∥ `🎭 PriorArt-Critic` 拆块反例与先例排雷，各自输出 `/tmp/rlg_*.json`），返回后主线程跑 `dedup` 去重剔噪并统一调用 `save-candidates`；
+     2. **从零开题逆向降维（`v1.4`）**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
+     3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
+     4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
+   - **单写者铁律（Single-Writer Vault Rule）**：派出的所有子智能体必须传入自包含任务书（含文件绝对路径、`input_scope`、记忆卡约束），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；所有 Obsidian 写盘命令均由主线程汇总交叉质检后统一执行一次。
 2. **Stage 2/3 按需写盘（写前严格 YAML、身份与文风门禁）**：
    - 单点细节答疑直接在对话框作答，无需落盘；
    - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--doi ...] [--arxiv-id ...] --domain <Domain>`；
@@ -74,12 +81,14 @@ description: >-
    - 会话前可跑 `save_to_obsidian.py memory --action show` 读取 `Research_Memory.md`（建卡/更新用 `--action update`）；
    - 每日工作总结：`save_to_obsidian.py save-daily --theme "具体推进主题" [--date YYYY-MM-DD] [--related-papers ...] --content-file <daily.md>`（写入 `03_Daily_Logs/YYYY-MM-DD 主题.md`）；
    - 周末复盘与只读体检：先跑 `save_to_obsidian.py vault-status --days 7`，再跑 `save_to_obsidian.py save-weekly --content-file <weekly.md>` 直接存入 `03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md`，**随后必须在对话框里向用户报备保存路径、进展摘要与体检提示**；
-   - 跨论文盘点、想法与跨专业悬停概念卡：`list-domain --domain <Domain>` 盘点已读笔记；`append-sparring` 追加演练复盘；经用户确认后用 `save-idea --kind <inbox|spark|question>` 写入 `02_My_Ideas/`；开启跨专业衔接时每篇限挑 2–4 个核心复用概念调 `save-concept --slug <Slug> --aliases ... --prior-background ... --from-paper <Stem>_Notes` 写入 `01_AI_Papers/Concepts/`。
+   - 跨论文盘点、底层仿真规格书、想法与跨专业悬停概念卡：从零开题逆向寻源调 `search_papers.py baseline-hunt [--from-paper <DOI/arXiv>] [--topic ...]`，确认后用 `save-idea --kind baseline-spec --data-paradigm <Type-A|Type-B|Type-C>` 写入 `02_My_Ideas/Sparks/`；`list-domain --domain <Domain>` 盘点已读笔记；`append-sparring` 追加演练复盘；常规想法用 `save-idea --kind <inbox|spark|question>`；跨专业衔接每篇限挑 2–4 个核心复用概念调 `save-concept --slug <Slug> --aliases ... --prior-background ... --from-paper <Stem>_Notes` 写入 `01_AI_Papers/Concepts/`。
 
 ---
 
 ## 参考资料索引（按需加载）
 
+- [自适应多智能体并发编排协议](./references/subagent-orchestration.md) — Codex / Claude Code / Antigravity 轻重分离真并行 Subagent 派生规则、上下文隔离盲审与主线程独占落盘铁律
+- [从零开题：复杂论文逆向降维、基础数据寻源与 L0 底层仿真规格书指南](./references/baseline-deconstruction.md) — 复杂度剥洋葱、`Type-A/B/C` 基础数据与标准算例界定、基石文献溯源与底层跑通三条硬判据
 - [跨专业研读衔接与悬停术语词典指南](./references/cross-disciplinary-bridge.md) — 核心机制输入输出速览、前置学科同构映射（附适用边界）、跨学科同名异义辨析与 Obsidian 悬停概念卡规范
 - [日常科研记录、课题记忆与知识库管家指南](./references/daily-log-and-vault.md) — 课题记忆卡、`YYYY-MM-DD 主题` 日结三问、想法两档演进（含 `E0` 量级判定）、周末复盘入库与只读体检
 - [多 Agent 文献检索与验真指南](./references/literature-search.md) — Stage 1：术语探针、概念块双路检索、种子双向滚雪球、四源去重与 WOS/知网检索式导出

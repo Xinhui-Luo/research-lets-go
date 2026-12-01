@@ -55,7 +55,12 @@ jobs:
                   if re.search(r"/Users/[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+", txt):
                       leaks.append(rel)
           assert not leaks, f"Found hardcoded personal paths in: {leaks}"
-          print("SKILL.md & privacy checks passed.")
+          oa_yaml = pathlib.Path("agents/openai.yaml").read_text(encoding="utf-8")
+          assert "$research-lets-go" in oa_yaml and "display_name:" in oa_yaml
+          cc_agents = sorted(p.name for p in pathlib.Path("adapters/claude-code/agents").glob("rlg-*.md"))
+          assert len(cc_agents) == 4, f"Expected 4 Claude Code subagents, got {cc_agents}"
+          assert pathlib.Path("references/subagent-orchestration.md").exists()
+          print("SKILL.md, multi-agent configs & privacy checks passed.")
           PY
 
       - name: Verify Local & ChatGPT SSOT parity
@@ -812,6 +817,77 @@ jobs:
                   "--stem", "2026-Wu-Agent", "--domain", "Agents",
               ])
               assert r_oa_ax["stem"] == "2026-Wu-Agent" and r_oa_ax["disambiguated_from"] is None, r_oa_ax
+
+              # 15. v1.4 Zero-to-One Baseline De-escalation (`baseline-hunt` helpers + `save-idea --kind baseline-spec`)
+              assert (vault / "99_Templates/Baseline_Spec_Template.md").exists()
+              ideas_base_txt = (vault / "00_Dashboard/Ideas_Dashboard.base").read_text(encoding="utf-8")
+              assert "L0 Baseline Specs" in ideas_base_txt and 'idea_type == "baseline-spec"' in ideas_base_txt
+
+              import scripts.search_papers as sp_mod
+              hints = sp_mod.extract_resource_hints(
+                  "Code and benchmark data are available at https://github.com/org/toy-sim and https://zenodo.org/record/12345."
+              )
+              assert hints == ["https://github.com/org/toy-sim", "https://zenodo.org/record/12345"], hints
+              assert sp_mod.classify_baseline_role({"title": "CWRU Bearing Benchmark Dataset", "work_type": "article"}) == "dataset_or_benchmark"
+              assert sp_mod.classify_baseline_role({"title": "A Tutorial on Model Predictive Control", "work_type": "article"}) == "tutorial_or_survey"
+              assert sp_mod.classify_baseline_role({"title": "Clohessy-Wiltshire Relative Equations", "work_type": "article"}) == "foundational_root"
+
+              p_type_b = sp_mod.infer_data_paradigm_hint(
+                  "legged spacecraft robot foothold planning dynamics",
+                  dataset_hits=[],
+                  root_hits=[{"title": "Spacecraft Motion Planning", "topics": ["Aerospace Control"]}],
+              )
+              assert p_type_b["recommended_paradigm"].startswith("Type-B"), p_type_b
+              p_type_a = sp_mod.infer_data_paradigm_hint(
+                  "bearing fault diagnosis classification",
+                  dataset_hits=[{"title": "CWRU Dataset", "work_type": "dataset", "citation_count": 500}],
+                  root_hits=[],
+              )
+              assert p_type_a["recommended_paradigm"].startswith("Type-A"), p_type_a
+              p_type_c = sp_mod.infer_data_paradigm_hint(
+                  "nonlinear kalman state estimation system identification",
+                  dataset_hits=[],
+                  root_hits=[],
+              )
+              assert p_type_c["recommended_paradigm"].startswith("Type-C"), p_type_c
+
+              # Bad baseline-spec (missing Type-A/B/C, table, and pass criteria) must be rejected pre-write
+              bad_bspec = tmp_path / "bad_bspec.md"
+              bad_bspec.write_text("先写个简单的 Python demo 看看效果就行。\n", encoding="utf-8")
+              err_bspec = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-idea", "--kind", "baseline-spec", "--title", "Bad Spec",
+                  "--content-file", str(bad_bspec),
+              ], expect_ok=False)
+              assert "Pre-write style/structure validation failed" in err_bspec, err_bspec
+
+              # Valid Type-B L0 baseline simulation spec succeeds and lands in 02_My_Ideas/Sparks/
+              good_bspec = tmp_path / "good_bspec.md"
+              good_bspec.write_text(
+                  "## 1. 复杂度逆向剥离表\n"
+                  "| 原论文模块 | 层级 | L0 处理方式 | 退化替代假设 |\n"
+                  "| :--- | :--- | :--- | :--- |\n"
+                  "| 离散可行落足区图搜索 | 核心内核 | 保留 | 二维平面网格 |\n"
+                  "| 六足十八自由度全动力学 | 附加耦合 | 暂挂 | 退化为二维刚体圆盘 |\n\n"
+                  "## 2. 数据范式与标准算例参数（Type-B）\n"
+                  "本课题属于 `Type-B`（标准机理参数＋典型几何工况），不存在静态外部 `.csv` 数据集。设定二维平面单跨禁入缝隙宽度 0.25 m，躯干单步最大跨距半径 0.40 m，起点 (0,0) 至终点 (1.2,0) m。\n\n"
+                  "## 3. 底层仿真跑通验收判据\n"
+                  "1. 平凡退化验收：零缝隙宽度下 A* 搜索输出直线最短路径；\n"
+                  "2. 几何约束验收：跨缝步长严格小于可达半径且无落点落入禁入缝隙区间；\n"
+                  "3. 基石趋势验收：离散分辨率加密一倍时路径代价单调收敛。\n",
+                  encoding="utf-8",
+              )
+              ok_bspec = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-idea", "--kind", "baseline-spec", "--slug", "L0-Planar-Foothold",
+                  "--title", "L0底层仿真规格-平面离散落足区路径搜索",
+                  "--domain", "Agents", "--inspired-by", "2026-Wu-Agent_Brief",
+                  "--content-file", str(good_bspec),
+              ])
+              assert ok_bspec["status"] == "ok" and ok_bspec["kind"] == "baseline-spec"
+              bspec_txt = pathlib.Path(ok_bspec["idea_path"]).read_text(encoding="utf-8")
+              assert 'idea_type: "baseline-spec"' in bspec_txt and 'data_paradigm: "Type-B"' in bspec_txt
+              assert "<!-- USER-NOTES-START -->" in bspec_txt
 
               print("ALL REGRESSION TESTS PASSED.")
           PY

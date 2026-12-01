@@ -114,12 +114,13 @@ flowchart LR
 - **招牌能力：「贡献 → 方法 → 证据」三联溯源与归因审计**：不写公关腔水词摘要，将作者声称的每条贡献直接拉线到方法模块与消融实验表，帮初学者看清结论有多少真凭实据、涨点究竟来自核心机制还是大底座外围红利（未剥离一律直标**「归因未验证」**）。
 - **四阶段按需串联，绝不强塞长文**：
   - **Stage 1 · 四步漏斗找文献与点子查重（`scripts/search_papers.py`）**：免 API Key 直连 **OpenAlex + arXiv + Crossref + Semantic Scholar** 四源——`probe` 把模糊中文说法锚定到英文学术真名 → `--blocks` 正交概念块双路检索（分新方向摸底与组合点子拆块排雷） → `snowball` 双向引文滚雪球 → 四源去重验真（灰区一律踢出，还可导出**中国知网专业检索 / WOS** 布尔检索式），写入领域页待读队列。
+  - **从零开题逆向降维 · 找最基础数据/标准算例与《L0 底层最小仿真规格书》（`baseline-hunt`）**：当所选前沿论文被导师评价“太复杂、先找最基础的数据做最底层仿真”时，自动砍除非核心耦合层，逆向溯源高被引基石原型文献，并准确界定课题属于 `Type-A 公开最小标准数据集`、`Type-B 标准机理参数与典型工况算例`（避免在控制/机器人等机理课题里盲找不存在的 `.csv` 数据包）还是 `Type-C 已知真值合成信号`，输出含三条跑通验收判据的《L0 底层最小仿真规格书》归入 `02_My_Ideas/Sparks/`。
   - **Stage 2 · 单篇按需速览 / 精读 & 仅摘要护栏**：默认只出轻量 `_Brief.md`；按需展开 `_Notes.md` 深度精读与 `CRITICAL/MAJOR/MINOR` 审稿；**仅提供摘要时（`input_scope: "abstract-only"`）强制只拆作者主张与待核查清单，暂缓一切审稿评级**。
   - **Stage 3 · 组会准备与模拟导师一对一过招**：生成折叠自测问答 `_AdvisorQA.md`，支持 4 种真实导师心态单题追问（每次 1 题）与复盘归档。
   - **Stage 4 · 跨论文找 Gap、立题 MVP 与每日科研管家**：跨多篇已读 `.md` 织横向对比矩阵 → `E0` 最小量级估算与 2–3 天证伪探针 → F1–F10 止损审查；收工前一句指令把当天工作对话压成 `YYYY-MM-DD 主题.md`，周末一键汇总周报草稿。
-- **按需调度的 8 位协作角色 ＋ 单一真源跨端同步**：
-  - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**），单轮仅按需调度最对口的 2–3 位，章节标题清爽不堆装饰 Emoji；
-  - 支持轻量单点细节答疑（直答带原文锚点，不强制写盘）；本地与 ChatGPT 共享单一真源（`build_chatgpt_pack.py --check` CI 强制零漂移校验，仅 10 份核心知识文件）。
+- **轻重分离的真多智能体并发编排 ＋ 单一真源跨端同步**：
+  - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**），章节标题清爽不堆装饰 Emoji；
+  - **真并行 Subagent 扇出（UI 可见）＋ 轻量直回省额度**：在 **OpenAI Codex（`spawn_agent` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*` 专家子代理）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；单点答疑与 `_Brief` 速览则保持单线程秒回，ChatGPT 普通网页端自动平滑降级（`build_chatgpt_pack.py --check` CI 强制零漂移校验，仅 12 份核心知识文件）。
 
 ---
 
@@ -145,7 +146,7 @@ python3 scripts/init_obsidian_vault.py
 # 本地 Agent：一键软链到 Antigravity + Claude Code + Codex CLI
 bash scripts/install.sh --target all --scope global
 
-# ChatGPT 网页端（Custom GPT / Projects）：一键生成指令与 10 份知识库上传包
+# ChatGPT 网页端（Custom GPT / Projects）：一键生成指令与 12 份知识库上传包
 python3 scripts/build_chatgpt_pack.py
 ```
 
@@ -155,6 +156,8 @@ python3 scripts/build_chatgpt_pack.py
 
 - **建课题记忆卡（建好后读论文自动打 A/B/C 优先级）**：
   `帮我建立课题记忆：我的研究方向是【填写你的方向】，硬件/实验约束是【填写约束】`
+- **从零开题被嫌“论文太复杂”时逆向降维找基础数据/标准算例**：
+  `老师说这篇 /path/to/paper.pdf 太复杂，让我找最基础的数据做最底层的仿真，请帮我做逆向降维并生成 L0 底层仿真规格书`
 - **模糊方向找真文献（自动验真写入 Obsidian 领域待读队列）**：
   `用 research-lets-go 帮我调研【模糊方向或点子】，主线综述和反面先例都要，核验通过后写进 Obsidian 领域待读队列`
 - **精读本地 PDF 并归档 `.md` 笔记**：
@@ -169,10 +172,14 @@ python3 scripts/build_chatgpt_pack.py
 ```text
 research-lets-go/
 ├── SKILL.md                           # 通用核心 Skill（agentskills.io 标准，本地与 ChatGPT 单一真源）
+├── agents/
+│   └── openai.yaml                    # OpenAI Codex 官方技能界面配置与快捷触发指令
 ├── docs/
 │   ├── USER_GUIDE.md                  # 完整使用指南与全场景口令速查
 │   └── OBSIDIAN_SETUP.md              # Obsidian 建库、老库映射与落盘命令教程
 ├── references/
+│   ├── subagent-orchestration.md      # 跨平台真并行 Subagent 扇出协议、隔离盲审与单写者落盘规范
+│   ├── baseline-deconstruction.md     # 从零开题降维：复杂论文剥洋葱、Type-A/B/C 基础数据寻源与 L0 底层仿真规格书
 │   ├── cross-disciplinary-bridge.md   # 跨专业衔接：核心机制输入输出、前置学科同构映射、同名异义辨析与悬停概念卡
 │   ├── daily-log-and-vault.md         # Obsidian 日常管家：课题记忆卡、主题日结、想法演进与周复盘体检
 │   ├── literature-search.md           # Stage 1：术语探针、概念块检索、双向滚雪球、四源去重与检索式导出

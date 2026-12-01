@@ -4,6 +4,21 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.0] - 2026-12-02
+
+### Added
+- **Zero-to-One Baseline De-escalation, Foundational Data Hunting & L0 Simulation Specs (`references/baseline-deconstruction.md`)**:
+  - Added dedicated workflow (`🦊 老狐狸` + `🦸 superhero` + `👨‍🍳 掌勺大厨`) for new topics where a frontier SOTA paper is rejected by an advisor as *"too complex—start with the most foundational data and bottom-layer simulation"*;
+  - Explicit **Foundational Data Paradigm Taxonomy (`Type-A / Type-B / Type-C`)** preventing students in physics/control/robotics (`Type-B`) from chasing non-existent `.csv` datasets while guiding ML/signal researchers to canonical public toy datasets (`Type-A`) or analytical synthetic ground-truth generators (`Type-C`);
+  - Added `baseline-hunt` subcommand in `scripts/search_papers.py` (tracing up to 100 backward references sorted by citations, querying OpenAlex `type:dataset` & benchmark/testbed works, extracting verified public dataset/code URL hints, and diagnosing `Type-A/B/C` data paradigms);
+  - Extended `save_to_obsidian.py save-idea --kind baseline-spec` (`--data-paradigm`), `validate --role baseline-spec`, pre-write `baseline-spec` slot-contract validation, `Baseline_Spec_Template.md` in `99_Templates/`, and `L0 Baseline Specs` 4th view in `00_Dashboard/Ideas_Dashboard.base`.
+- **Adaptive Native Parallel Subagent Orchestration (`references/subagent-orchestration.md`, `agents/openai.yaml`, `adapters/claude-code/agents/`)**:
+  - Upgraded heavy workflows (Stage 1 literature scouting, zero-to-one baseline deconstruction, Stage 2B/2C deep reading with context-isolated blind peer review, and Stage 4 cross-paper gap synthesis) to spawn **2–3 real concurrent read-only subagents** across OpenAI Codex (`spawn_agent`), Claude Code (`Task` + `rlg-*` subagents auto-linked via `install.sh`), and Antigravity (`invoke_subagent`);
+  - Preserved fast `0-subagent` single-thread execution for lightweight requests (single-point Q&A, `_Brief.md`, 1-question sparring, daily logs) to save tokens, enforced a **Single-Writer Coordinator** rule for Obsidian writes, and added official OpenAI Codex `agents/openai.yaml` metadata.
+
+### Fixed
+- **Full-Bibliography Backward Citation Sorting (`scripts/search_papers.py`)**: `snowball --direction backward` now batch-queries up to 100 `referenced_works` in chunks of 50 sorted by `cited_by_count:desc` before applying `--per-seed`, ensuring classic foundational roots near the end of a paper's reference list are never truncated prematurely.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

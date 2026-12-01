@@ -66,11 +66,33 @@ install_antigravity() {
   fi
 }
 
+link_claude_subagents() {
+  local agents_dest="$1"
+  local label="$2"
+  mkdir -p "$agents_dest"
+  for src in "${SKILL_DIR}/adapters/claude-code/agents"/rlg-*.md; do
+    [[ -f "$src" ]] || continue
+    local fname
+    fname="$(basename "$src")"
+    local dest="${agents_dest}/${fname}"
+    if [[ -L "$dest" && "$(readlink "$dest")" == "$src" ]]; then
+      echo "[OK] ${label} subagent: already linked -> ${dest}"
+    elif [[ -L "$dest" || -e "$dest" ]]; then
+      echo "[SKIP] ${label} subagent: ${dest} already exists."
+    else
+      ln -s "$src" "$dest"
+      echo "[LINKED] ${label} subagent: ${dest} -> ${src}"
+    fi
+  done
+}
+
 install_claude_code() {
   if [[ "$SCOPE" == "global" ]]; then
     link_skill "${HOME}/.claude/skills" "Claude Code (global ~/.claude/skills)"
+    link_claude_subagents "${HOME}/.claude/agents" "Claude Code (global ~/.claude/agents)"
   else
     link_skill "${PROJECT_DIR}/.claude/skills" "Claude Code (project .claude/skills)"
+    link_claude_subagents "${PROJECT_DIR}/.claude/agents" "Claude Code (project .claude/agents)"
   fi
 }
 

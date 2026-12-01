@@ -150,8 +150,21 @@ views:
     filters:
       and:
         - file.inFolder("{sparks_dir}")
+        - idea_type != "baseline-spec"
     order:
       - file.name
+      - status
+      - domain
+      - inspired_by
+      - created
+  - type: table
+    name: L0 Baseline Specs
+    filters:
+      and:
+        - idea_type == "baseline-spec"
+    order:
+      - file.name
+      - data_paradigm
       - status
       - domain
       - inspired_by
@@ -379,6 +392,7 @@ tags:
 
 ## 二、推荐日常与周末用法
 
+- **刚从零开新课题、被导师说所选论文“太复杂，先找最基础的数据做最底层仿真”**：跟 AI 说 `老师说这篇太复杂让我从头做最底层仿真，帮我做逆向降维、找最基础的数据/标准算例并生成 L0 底层仿真规格书`；确认后存入 `Sparks/`（看板自动归入 `L0 Baseline Specs` 视图）；
 - **刚冒出点子想排雷**：跟 AI 说 `我有个想法：…… 帮我按 Mode 1B 拆开查一下有没有先例，再让显眼包和老狐狸做个 F1–F10 立题体检`；
 - **读完 2–5 篇同领域论文想找突破口**：跟 AI 说 `基于【领域名】已读笔记做跨论文横评，帮我找 1–2 个能做 E0 量级判定的立题方向`；确认靠谱后再说 `把这个提案存进 Sparks`；
 - **每周末优胜劣汰**：想法不记会丢，记了不翻会烂。每周末跑一次周复盘（`vault-status` 会自动提醒搁置超过 14 天的种子），值得做的往下推一步 `E0`，被证伪的果断标 `dropped` 止损。
@@ -387,8 +401,9 @@ tags:
 
 ## 三、配套看板与手动模板在哪？
 
-- **想法全局看板**：[[Ideas_Dashboard.base]]（可按 `idea_type`、`status`、关联领域与灵感来源论文筛选）
+- **想法全局看板**：[[Ideas_Dashboard.base]]（含全部想法、立题卡、`L0 Baseline Specs` 底层仿真规格书、待问问题四视图）
 - **立题深挖模板**：[[Idea_Spark_Template]]
+- **L0 底层最小仿真规格书模板**：[[Baseline_Spec_Template]]
 - **待问问题模板**：[[Research_Question_Template]]
 - *(手动套模板方法见 [[README_模板使用指南]])*
 """
@@ -456,7 +471,7 @@ tags:
 
 # 手动模板使用指南（零第三方插件即插即用）
 
-本目录存放 **5 份纯原生 Obsidian 模板**（仅使用 Obsidian 官方自带的 `{{{{date}}}}` 日期变量，无需安装 Templater 等任何第三方社区插件）。
+本目录存放 **6 份纯原生 Obsidian 模板**（仅使用 Obsidian 官方自带的 `{{{{date}}}}` 日期变量，无需安装 Templater 等任何第三方社区插件）。
 
 > [!info] 和 AI 自动落盘是什么关系？
 > 当你在 Antigravity / Claude Code / Codex 里让 `research-lets-go` 帮你保存论文、记日结或存立题卡时，脚本会自动生成并严格校验 YAML 属性，**完全不依赖本目录**。
@@ -464,12 +479,13 @@ tags:
 
 ---
 
-## 一、5 份模板分别什么时候用？
+## 一、6 份模板分别什么时候用？
 
 | 模板文件 | 推荐存放目标目录 | 用途说明 |
 | :--- | :--- | :--- |
 | [[Daily_Work_Log_Template]] | `{folders['daily_logs']}/` | 手写 `YYYY-MM-DD 主题.md` 每日科研总结（含三问结构与手写保护区） |
 | [[Idea_Spark_Template]] | `{folders['idea_sparks']}/` | 手写候选论文立题卡（含想法演变、先例排雷表、风险分析与 `E0` 量级估算） |
+| [[Baseline_Spec_Template]] | `{folders['idea_sparks']}/` | 从零开题逆向降维：把复杂论文剥离为《L0 底层最小仿真规格书》（基础数据/标准算例 + 三条验收判据） |
 | [[Research_Question_Template]] | `{folders['idea_questions']}/` | 记录卡壳困惑与自己的初步猜测，组会/见导师前直接打开提问 |
 | [[Concept_Card_Template]] | `{folders['ai_concepts']}/` | 手动创建跨专业悬停概念卡（输入输出界定 + 前置学科同构映射 + 类比适用边界） |
 | [[Domain_MOC_Template]] | `{folders['ai_domains']}/` | 手动开辟一个全新研究方向的领域知识地图（含核心演进表与待读候选队列） |
@@ -598,6 +614,63 @@ tags:
 
 ## 4. E0 最小量级估算 / 2–3 天证伪探针
 - 不写大工程前，先用真实数量级或最小 Toy 实验算清哪一个关键数字？什么结果直接止损换题？
+"""
+
+
+BASELINE_SPEC_TEMPLATE = """---
+title: "L0底层仿真规格-<填写剥离后的最小核心问题>"
+idea_type: "baseline-spec"
+data_paradigm: "Type-B"
+status: "l0-spec"
+domain: "[[填写所属领域]]"
+inspired_by:
+  - "[[被剥离的复杂参考论文_Brief]]"
+created: {{date}}
+tags:
+  - my-idea
+  - baseline-spec
+---
+
+# L0 底层最小仿真规格书：<最小核心问题>
+
+> [!abstract] 逆向降维定位（一句话）
+> 剥离原论文的多层附加耦合后，本规格书锁定最底层的最小机理/算子内核，明确 `Type-A / Type-B / Type-C` 基础数据获取或标准算例参数，并规定底层跑通的三条硬性验收判据。
+
+## 1. 复杂度逆向剥离表（🦊 老狐狸）
+| 原论文/原设想模块 | 所属复杂度层级 | L0 底层仿真处理方式（保留 / 退化 / 暂挂） | 退化后的最简替代假设 |
+| :--- | :--- | :--- | :--- |
+|  | 核心底层内核 | **保留** |  |
+|  | 附加耦合层 | **暂挂（待 L1/L2 引入）** |  |
+
+## 2. 基石原型文献与最基础数据 / 标准算例清单（🦸 superhero）
+- **基石原型文献（1–2 篇）**：
+- **数据范式定性**：`Type-A 公开最小标准数据集` / `Type-B 标准机理参数＋典型测试工况` / `Type-C 已知解析真值的合成最小算例`
+- **基础数据获取或标准算例参数表**：
+  | 参数/数据项 | 物理或数学含义 | 单位/维度 | 推荐基准取值 | 来源依据（文献原文锚点 / 标准量级参考） |
+  | :--- | :--- | :--- | :--- | :--- |
+  |  |  |  |  |  |
+
+## 3. L0 最小数学/物理内核（👨‍🍳 掌勺大厨）
+- 状态变量、输入输出与核心控制/更新方程（仅列 L0 闭环必需的 1–3 条核心方程）：
+
+## 4. 底层仿真跑通的三条硬性验收判据（Pass/Fail Gates）
+1. **平凡退化检验（Trivial Case）**：
+2. **物理/数学不变量检验（Invariant / Constraint Check）**：
+3. **基石趋势对齐检验（Baseline Trend Match）**：
+
+## 5. L0 → L1 → L2 渐进回升路线图
+| 阶段 | 仅解除哪 1 条简化假设 | 新增输入数据或工况 | 阶段验收产物（组会汇报节点） |
+| :--- | :--- | :--- | :--- |
+| `L0` | 最小玩具内核验证 | 最简标准算例 / 最小公开子集 | 底层闭环基准曲线 |
+| `L1` |  |  |  |
+| `L2` |  |  |  |
+
+---
+
+<!-- USER-NOTES-START -->
+## 导师反馈与仿真记录备注（手写保护区）
+
+- 
 """
 
 
@@ -753,6 +826,7 @@ def main() -> None:
         (vault_path / folders["templates"] / "README_模板使用指南.md", make_templates_readme(folders), args.force),
         (vault_path / folders["templates"] / "Daily_Work_Log_Template.md", DAILY_LOG_TEMPLATE, args.force),
         (vault_path / folders["templates"] / "Idea_Spark_Template.md", IDEA_SPARK_TEMPLATE, args.force),
+        (vault_path / folders["templates"] / "Baseline_Spec_Template.md", BASELINE_SPEC_TEMPLATE, args.force),
         (vault_path / folders["templates"] / "Research_Question_Template.md", QUESTION_TEMPLATE, args.force),
         (vault_path / folders["templates"] / "Concept_Card_Template.md", CONCEPT_CARD_TEMPLATE, args.force),
         (vault_path / folders["templates"] / "Domain_MOC_Template.md", DOMAIN_MOC_TEMPLATE, args.force),
