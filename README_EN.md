@@ -19,15 +19,20 @@
 
 ---
 
-## Why AI Paper Reading &times; Obsidian Markdown?
+## Why I Built This Skill
 
-Summarizing PDFs in a chat window leaves insights trapped in ephemeral chat logs, while manually formatting Obsidian literature notes takes hours—and naive AI writers often overwrite your handwritten thoughts or mix AI summaries with your own original ideas.
+This project grew out of watching fellow students around me repeatedly hit the same walls in early-stage research—struggling to turn a vague topic into verified papers, losing track of PDF chat summaries two weeks later, and finding Obsidian vaults too tedious to maintain without overwriting handwritten thoughts—combined with research Skills I had collected and refined in my own daily workflow.
 
-**Research, Let's Go! (`research-lets-go`)** bridges both worlds via the open `SKILL.md` standard:
+**Research, Let's Go! (`research-lets-go`)** bridges AI paper reading and local Markdown management via the open `SKILL.md` standard:
 - **AI handles the heavy analytical lifting**: 4-step verified paper discovery, *Contribution &rarr; Method &rarr; Evidence* attribution auditing, mock top-venue peer review, advisor Q&amp;A sparring, and end-of-day session archival;
-- **Zero-dependency Python scripts guard your local Obsidian `.md` vault**: enforcing pre-write YAML validation, DOI/arXiv identity disambiguation, `<!-- USER-NOTES-START -->` human-note protection, native Obsidian `.base` dashboards, and automatic `[[Wikilink]]` graphs—working seamlessly across **Antigravity, Claude Code, OpenAI Codex CLI, and ChatGPT (Custom GPT / Projects)**.
+- **Zero-dependency Python scripts guard your local Obsidian `.md` vault**: enforcing pre-write YAML validation, DOI/arXiv identity disambiguation, `<!-- USER-NOTES-START -->` human-note protection, native Obsidian `.base` dashboards, and automatic `[[Wikilink]]` graphs across **Antigravity, Claude Code, OpenAI Codex CLI, and ChatGPT**.
 
-> **Documentation (Chinese)**: [Full User Guide](./docs/USER_GUIDE.md) | [Obsidian Vault Setup &amp; Migration Guide](./docs/OBSIDIAN_SETUP.md)
+Why the name **Research, Let's Go! (科研-现在就出发)**? I happen to be a big fan of the variety show *Natural High* (《现在就出发》) and realized the cast's distinct personality dynamics map naturally onto an academic research crew—from a sharp-eyed PI who cuts sunk costs, to a calm fact-checker, a contrarian idea challenger, and a beginner's advocate. I distilled those traits into 8 pure nickname code-names and paired them with practical workflows shaped by my peers' and my own research experience.
+
+> [!note] Fan Tribute &amp; Non-Commercial Disclaimer
+> I am simply a fan of the show. This project only uses playful nickname code-names to represent academic roles (with zero real celebrity names anywhere in the codebase), is shared freely under the MIT License, and **is strictly non-commercial with zero intent to profit**.
+
+**Documentation (Chinese)**: [Full User Guide](./docs/USER_GUIDE.md) | [Obsidian Vault Setup &amp; Migration Guide](./docs/OBSIDIAN_SETUP.md)
 
 ---
 
