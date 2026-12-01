@@ -1,8 +1,8 @@
 # Research, Let's Go! (科研-现在就出发)
 
 <p align="center">
-  <strong>AI Deep Paper Reading &times; Obsidian Local Markdown Research Vault Agent Skill</strong><br/>
-  <sub>Let AI scout verified literature, audit <em>Contribution &rarr; Method &rarr; Evidence</em> attribution, and drill advisor Q&amp;A—while organizing every paper, idea, and daily research log as clean, interlinked <code>.md</code> files inside your local Obsidian vault.</sub>
+  <strong>A Co-Management Methodology &amp; Open Agent Skill for AI Deep Paper Reading &times; Obsidian Local Knowledge Vaults</strong><br/>
+  <sub>More than a PDF summarizer or a static note template—turn every verified literature search, attribution-audited reading, cross-disciplinary concept breakdown, and advisor Q&amp;A session into a clean, interlinked local Obsidian <code>.md</code> knowledge system.</sub>
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="AI Paper Reading + Obsidian Markdown" src="https://img.shields.io/badge/Workflow-AI_Paper_Reading_%C3%97_Obsidian_Markdown-7c3aed" />
+  <img alt="Co-Management: Paper Reading x Obsidian Vault" src="https://img.shields.io/badge/Methodology-Paper_Reading_%C3%97_Obsidian_Co--Management-7c3aed" />
   <img alt="Agent Skills Spec" src="https://img.shields.io/badge/Agent_Skills-SKILL.md_Spec-2ea44f" />
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Antigravity_%7C_Claude_Code_%7C_Codex_%7C_ChatGPT-0969da" />
   <img alt="Obsidian" src="https://img.shields.io/badge/Obsidian-Zero_Plugins_Native_Bases-6f42c1" />
@@ -19,24 +19,41 @@
 
 ---
 
-## Why I Built This Skill
+## Why I Built This Skill (Project Motivation)
 
-This project grew out of watching fellow students around me repeatedly hit the same walls in early-stage research—struggling to turn a vague topic into verified papers, losing track of PDF chat summaries two weeks later, and finding Obsidian vaults too tedious to maintain without overwriting handwritten thoughts—combined with research Skills I had collected and refined in my own daily workflow.
+In early-stage graduate research and daily literature review, *"reading papers with AI"* and *"maintaining an Obsidian vault"* are usually treated as two disconnected tasks—leaving many students (myself included) stuck on three recurring problems:
 
-**Research, Let's Go! (`research-lets-go`)** bridges AI paper reading and local Markdown management via the open `SKILL.md` standard:
-- **AI handles the heavy analytical lifting**: 4-step verified paper discovery, *Contribution &rarr; Method &rarr; Evidence* attribution auditing, mock top-venue peer review, advisor Q&amp;A sparring, and end-of-day session archival;
-- **Zero-dependency Python scripts guard your local Obsidian `.md` vault**: enforcing pre-write YAML validation, DOI/arXiv identity disambiguation, `<!-- USER-NOTES-START -->` human-note protection, native Obsidian `.base` dashboards, and automatic `[[Wikilink]]` graphs across **Antigravity, Claude Code, OpenAI Codex CLI, and ChatGPT**.
+1. **Reading papers inside chat windows alone—*"clear in the moment, scattered two weeks later"*:**
+   - Vague research topics lead to noisy or hallucinated citations;
+   - Generic AI summaries repeat author claims without auditing whether ablation experiments actually substantiate them;
+   - Students switching fields between undergraduate and graduate school get blocked by unfamiliar domain jargon and local mathematical notation;
+   - Different AI models produce wildly inconsistent tone and depth, leaving insights trapped across dozens of isolated chat threads when preparing thesis proposals or group meetings.
+2. **Maintaining an Obsidian vault manually—*"great at setup, unsustainable under research pressure"*:**
+   - Plain-text `.md` files and bidirectional links are ideal for long-term scholarly accumulation, yet configuring plugins, formatting notes, and maintaining YAML properties by hand quickly breaks down during busy lab weeks;
+   - Pasting raw AI outputs into Obsidian causes broken links, overwrites handwritten reflections when re-reading a paper, and blurs external literature summaries with your own original research ideas.
+3. **The missing link: a unified *Reading &times; Vault Co-Management* workflow:**
+   - Most existing setups are either standalone paper-summary prompts with no vault governance, or empty Obsidian folder templates disconnected from analytical reading.
 
-Why the name **Research, Let's Go! (科研-现在就出发)**? I happen to be a big fan of the variety show *Natural High* (《现在就出发》) and realized the cast's distinct personality dynamics map naturally onto an academic research crew—from a sharp-eyed PI who cuts sunk costs, to a calm fact-checker, a contrarian idea challenger, and a beginner's advocate. I distilled those traits into 8 pure nickname code-names and paired them with practical workflows shaped by my peers' and my own research experience.
+To bridge that gap, I consolidated research workflows refined from my own daily practice and peers' feedback into a unified **Paper Reading &times; Obsidian Vault Co-Management Methodology**:
 
-> [!note] Fan Tribute &amp; Non-Commercial Disclaimer
-> I am simply a fan of the show. This project only uses playful nickname code-names to represent academic roles (with zero real celebrity names anywhere in the codebase), is shared freely under the MIT License, and **is strictly non-commercial with zero intent to profit**.
+- **Rigorous analytical standards on the *Reading* side**: 4-source verified paper discovery, cross-disciplinary terminology bridging, *Contribution &rarr; Method &rarr; Evidence* attribution auditing, mock peer review, advisor Q&amp;A sparring, and cross-paper gap synthesis;
+- **Deterministic engineering guardrails on the *Vault* side**: stdlib-only Python scripts act as vault gatekeepers—enforcing pre-write YAML validation, cross-model scholarly prose &amp; slot-contract linting, DOI/arXiv identity disambiguation, `<!-- USER-NOTES-START -->` human-note protection, hover-preview concept dictionaries, and daily/weekly research logs inside a zero-plugin `.md` vault;
+- **One `SKILL.md` Single Source of Truth across platforms**: whether you use **Antigravity, Claude Code, OpenAI Codex CLI, or ChatGPT**, every session feeds and compounds the exact same local Obsidian knowledge graph—turning ephemeral AI chats into durable scholarly assets.
+
+The project name and its 8 internal role code-names take light inspiration from the complementary team dynamics of the variety show *Natural High* (《现在就出发》), abstracted into distinct academic review lenses (big-picture framing, detail verification, contrarian flaw-finding, and beginner onboarding).
+
+> [!note] Open-Source &amp; Non-Commercial Disclaimer
+> Role code-names are purely functional abstractions for academic workflows (with zero real celebrity names anywhere in the repository). Released freely under the MIT License for scholarly exchange with zero commercial intent.
 
 **Documentation (Chinese)**: [Full User Guide](./docs/USER_GUIDE.md) | [Obsidian Vault Setup &amp; Migration Guide](./docs/OBSIDIAN_SETUP.md)
 
 ---
 
-## How AI &amp; Obsidian Work Together ("1 Hub + 3 Core Libraries")
+## Co-Management Architecture: How Paper Reading &amp; Obsidian Reinforce Each Other
+
+Rather than dumping chat transcripts into folders, the workflow forms a closed feedback loop between **your local Obsidian vault** and **AI paper analysis**:
+- **Vault &rarr; AI (Context Grounding)**: `00_Dashboard/Research_Memory.md` (thesis focus, compute/hardware constraints, prior academic background) and `Domains/<Domain>.md` anchor AI's A/B/C reading priority, cross-disciplinary analogies, and cross-paper baselines;
+- **AI &rarr; Vault (Validated Accumulation)**: Every paper brief/note, reusable concept card, advisor Q&amp;A, and daily research log passes through `save_to_obsidian.py` validation before landing in its dedicated `.md` folder with clean `[[Wikilinks]]`.
 
 Every initialized vault (new or mapped into an existing vault) comes with zero-plugin native `.base` dashboards and built-in `README` guides inside every folder:
 
