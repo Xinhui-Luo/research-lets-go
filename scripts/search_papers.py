@@ -36,7 +36,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "ResearchLetsGo/1.4 (https://github.com/Xinhui-Luo/research-lets-go)"
+USER_AGENT = "ResearchLetsGo/1.5 (https://github.com/Xinhui-Luo/research-lets-go)"
 DEFAULT_TIMEOUT = 15
 
 RESOURCE_URL_PATTERN = re.compile(

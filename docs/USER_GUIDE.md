@@ -162,6 +162,9 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
   > 记一条闪念到 Inbox：看看能不能把推力器点火计划提前通过星间链路发给对端做前馈。
 - **每周末 10 分钟汇总周报 + 库体检（直接存入 `03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 并在对话框汇报）**：
   > 帮我做本周科研复盘和知识库体检，周总结直接存进库里并在对话框告诉我一声。
+- **跨库排定精读计划 & 写论文一键导出 `references.bib`**：
+  > 帮我查一下库里所有评为 `A` 级但还没写精读笔记（`missing-role notes`）的论文，排一下这周的精读顺序。
+  > 帮我把 `On-Orbit-Servicing` 领域已精读的论文去重导出成一份 `references.bib`。
 
 ### 场景 6：按需指定协作角色视角
 

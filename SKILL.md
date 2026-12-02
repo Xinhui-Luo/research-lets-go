@@ -27,6 +27,8 @@ description: >-
 
 ## 二、科研协作团按需路由（严禁强塞全套或无故写盘）
 
+> **新手 3 步冷启动引导**：若用户首次上手询问用法，或本地 `Research_Memory.md` 未激活且未指定具体紧急任务，**切勿直接甩出全部模式表**，依次引导：① 30 秒建课题记忆卡 → ② 速览首篇 `_Brief.md`（`skimmed`） → ③ 按结果三选一（精读归因 / 逆向降维出 L0 仿真规格 / 四步找文献），详见 [daily-log-and-vault.md](./references/daily-log-and-vault.md)。
+
 按用户当前诉求**按需只交付对应产物**，避免过度输出：
 
 | 阶段 / 用户需求信号 | 模式与交付物 | 自动调度角色（仅 2–3 位） |
@@ -36,7 +38,7 @@ description: >-
 | **Stage 2A · 速览 / 简介 / 引用**（或只丢论文未指定模式） | **速览模式（轻量默认）**：仅出 **`<Stem>_Brief.md`**（基本信息＋核心内容概览＋学术定位＋条件式 A/B/C＋规范引用），文末一行提示可按需展开精读/组会/三件套 | ⚔️ 大将军 ＋ 🦊 老狐狸 |
 | **Stage 2B · 精读 / 方法拆解 / 审稿评价** | **精读模式**：仅出 **`<Stem>_Notes.md`**（以「贡献→方法→证据」溯源与归因审计为核心＋`CRITICAL/MAJOR/MINOR` 分级审稿＋五维延伸立题） | 🦸 superhero ＋ 👨‍🍳 掌勺大厨 ＋ 🎭 显眼包 ＋ 🦊 老狐狸 |
 | **Stage 2C · 完整精读 / 全套 / 三件套**（仅明确要求时） | **完整三件套**：一次产出互链 **`_Brief.md` ＋ `_Notes.md` ＋ `_AdvisorQA.md`** | 角色协同分工 |
-| **Stage 3 · 组会准备 / 导师质询 / 模拟答辩** | **组会模式**（[advisor-qa-playbook.md](./references/advisor-qa-playbook.md)）：仅出 **`<Stem>_AdvisorQA.md`**，支持 4 种典型提问风格单题演练（每轮 1 题） | 🦊 老狐狸 / 👨‍🍳 掌勺大厨 ＋ 🦊 小狐狸 ＋ 🐋 鲸鱼 |
+| **Stage 3 · 组会准备 / 导师质询 / 模拟答辩** | **组会模式**（[advisor-qa-playbook.md](./references/advisor-qa-playbook.md)）：仅出 **`<Stem>_AdvisorQA.md`**（顶部含 5 分钟 4–5 页 PPT 汇报讲稿骨架＋折叠自测问答），支持 4 种提问风格单题演练（每轮 1 题） | 🦊 老狐狸 / 👨‍🍳 掌勺大厨 ＋ 🦊 小狐狸 ＋ 🐋 鲸鱼 |
 | **Stage 4 · 跨论文找 Gap / 定立题与最小实验（MVP）**（或预审个人方案/初稿） | **跨论文立题模式**（[cross-paper-ideation.md](./references/cross-paper-ideation.md)）：跨多篇 `_Notes` 构建横向对比矩阵→五维空位与范式探针→F1–F10 风险筛查→1 页立题与 `E0` 量级/2–3 天证伪实验提案（确认后存 `02_My_Ideas/Sparks/`）；审自稿则派 👨‍🍳 ＋ 🦸 | 🦸 superhero ＋ 🎭 显眼包 ＋ 🦊 老狐狸（审自稿派 👨‍🍳 掌勺大厨 ＋ 🦸 superhero） |
 | **日常管家 · 课题记忆 / 每日工作总结 / 周复盘与库体检**（“建立课题记忆”“总结今天日结”“做本周复盘”） | **科研日常管家模式**（[daily-log-and-vault.md](./references/daily-log-and-vault.md)）：维护 `Research_Memory.md`；将当日进展归档为 `03_Daily_Logs/YYYY-MM-DD 主题.md`（结构化三问＋严格界定状态动词）；周末汇总写入 `YYYY-Wxx 周复盘与周报草稿.md` **并在对话框明确告知用户**＋只读断链与文风体检 | 🦸 superhero（核查证据与状态界定）＋ 🦊 老狐狸（梳理下一步先决验证事项） |
 | **从零开题降维 · 复杂论文剥洋葱 / 找最基础数据与标准算例 / 底层仿真规格**（“老师说这篇太复杂，让我从头找最基础的数据做最底层仿真”） | **逆向降维与基础算例寻源模式**（[baseline-deconstruction.md](./references/baseline-deconstruction.md)）：剥离多层耦合锁定最小内核→`baseline-hunt` 逆向溯源基石原型论文＋判别 `Type-A 公开最小标准库 / Type-B 标准机理参数与典型工况 / Type-C 已知真值合成信号`→产出《L0 底层最小仿真规格书》（含三条跑通判据与 `L0→L1→L2` 阶梯，确认后存 `02_My_Ideas/Sparks/`） | 🦊 老狐狸（砍除非核心耦合）＋ 🦸 superhero（基石文献与基础数据源核验）＋ 👨‍🍳 掌勺大厨（最小方程与验收判据） |
@@ -53,7 +55,7 @@ description: >-
 
 ## 四、不可违背的 5 条全局铁律
 
-1. **论文唯一身份与写前严格校验**：YAML 必须填写 `doi`、`arxiv_id`（有则必填，无则 `""`，支持识别 `10.48550/arXiv.*`）与 `input_scope`（`full-text` / `abstract-only` / `partial`），按 DOI/arXiv ID 区分同名论文，防止覆盖正文或串用手写笔记；YAML 须严格合规（含冒号字符串加双引号、`year`/`rating` 为纯数字、`date_read` 为合法 `YYYY-MM-DD`），绝不编造卷期页码。
+1. **论文唯一身份、生命周期状态与写前严格校验**：YAML 必填 `doi`、`arxiv_id`（有则必填，无则 `""`，支持识别 `10.48550/arXiv.*`）与 `input_scope`（`full-text` / `abstract-only` / `partial`），可选填 `pdf_file` / `zotero_uri` 关联本地原文；规范状态流转（`_Brief` 默认 `skimmed`、全文 `_Notes` 自动升为 `deep-read`，引用/放弃标 `cited` / `dropped`）；按 DOI/arXiv 区分同名论文，严守 YAML 语法与类型，绝不编造卷期页码。
 2. **平实严谨的学术书面语 ＋ 跨模型槽位与标杆对齐**：严格遵守 [humanizer-style.md](./references/humanizer-style.md)（含三类底座偏差对照与黄金标杆样板）及 [supervisor-mindset.md](./references/supervisor-mindset.md)——**全文保持冷静、清晰、克制的学术研读文风，既禁用公关套话（赋能/抓手/颠覆性/综上所述），也严禁口水俚语（吃什么吐什么/全挂/傻卷/老本行）或碎片化半句话提纲**；章节标题不加装饰性 Emoji；全文 `_Brief` 概览须为完整书面段落并含 BibTeX，全文 `_Notes` 须含至少 2 张核验/审稿表格、`CRITICAL/MAJOR/MINOR` 分级与 `[Sec/Tab]` 位置锚点（本地由落盘脚本硬性拦截，网页端落笔前同口径自检）。
 3. **8 位协作角色按需调度，全程零真实人名**：遵循 [agents-roster.md](./references/agents-roster.md)，仅以带图标代号标识分析视角（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**）；单轮协作仅调度最对口的 2–3 位，以实质学术内容为主体。
 4. **条件式 A/B/C 精读评级（联动课题记忆卡）**：**仅当用户在提问中明确说明了自己的研究领域，或本地 `00_Dashboard/Research_Memory.md` 已激活（`status: "active"`）时**，在 `_Brief.md` 末尾简短说明适不适合精读并给纯 `A` / `B` / `C` 评级（同步写 YAML `reading_priority` 与 `user_research_field`）；**两者皆无则不做评级判断**，`reading_priority` 留空 `""`。
@@ -68,17 +70,20 @@ description: >-
    - **轻量通道（强制 `0` 子智能体，主线程直回以节省额度）**：单点细节答疑、仅生成单篇 `<Stem>_Brief.md` 速览、模拟导师单题追问（每次 1 题）、`Inbox` 闪念与 `save-daily` 日结，一律由主线程直接完成；
    - **重型并发通道（当前宿主具备 Codex `spawn_agent`、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
      1. **Stage 1 四步文献调研**：主线程先跑 `probe` 锚定英文术语，随即**并发派生 2 个子智能体**（`⚔️ Mainstream-Scout` 主线与雪球检索 ∥ `🎭 PriorArt-Critic` 拆块反例与先例排雷，各自输出 `/tmp/rlg_*.json`），返回后主线程跑 `dedup` 去重剔噪并统一调用 `save-candidates`；
-     2. **从零开题逆向降维（`v1.4`）**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
+     2. **从零开题逆向降维**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
    - **单写者铁律（Single-Writer Vault Rule）**：派出的所有子智能体必须传入自包含任务书（含文件绝对路径、`input_scope`、记忆卡约束），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；所有 Obsidian 写盘命令均由主线程汇总交叉质检后统一执行一次。
-2. **Stage 2/3 按需写盘（写前严格 YAML、身份与文风门禁）**：
+2. **Stage 2/3 按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
+   - 新库一步初始化并保存本地配置：`init_obsidian_vault.py --vault <路径> --save-config`；
    - 单点细节答疑直接在对话框作答，无需落盘；
-   - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--doi ...] [--arxiv-id ...] --domain <Domain>`；
-   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--doi ...] [--arxiv-id ...] --domain <Domain>`；
+   - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（存 `_Brief` 默认 `skimmed`、存全文 `_Notes` 自动升为 `deep-read` 并同步同目录文件，同时自动从 `Domains/<Domain>.md` 待读候选队列消除对应待读项）；
+   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
    - 若返回 `disambiguated_from`，说明存在同名不同论文碰撞，脚本已自动隔离目录并重写互链，需如实告知实际路径；若 YAML、身份或文风门禁返回非零退出码，按报错 JSON 修正后重跑，绝不绕过脚本手写。
-3. **Stage 3 复盘、Stage 4 跨论文立题 & 日常科研管家落盘**：
+3. **Stage 3 复盘、Stage 4 跨论文立题、跨库检索、BibTeX 导出 & 日常科研管家落盘**：
    - 会话前可跑 `save_to_obsidian.py memory --action show` 读取 `Research_Memory.md`（建卡/更新用 `--action update`）；
+   - 跨库排精读计划与筛选：`save_to_obsidian.py query-papers [--priority A] [--missing-role notes] [--status skimmed] [--domain ...] [--keyword ...]`；
+   - 论文写作一键导出引用库：`save_to_obsidian.py export-bib [--domain <Domain>] [--status deep-read,cited] --out references.bib`（自动按身份去重并消歧重名 citekey）；
    - 每日工作总结：`save_to_obsidian.py save-daily --theme "具体推进主题" [--date YYYY-MM-DD] [--related-papers ...] --content-file <daily.md>`（写入 `03_Daily_Logs/YYYY-MM-DD 主题.md`）；
    - 周末复盘与只读体检：先跑 `save_to_obsidian.py vault-status --days 7`，再跑 `save_to_obsidian.py save-weekly --content-file <weekly.md>` 直接存入 `03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md`，**随后必须在对话框里向用户报备保存路径、进展摘要与体检提示**；
    - 跨论文盘点、底层仿真规格书、想法与跨专业悬停概念卡：从零开题逆向寻源调 `search_papers.py baseline-hunt [--from-paper <DOI/arXiv>] [--topic ...]`，确认后用 `save-idea --kind baseline-spec --data-paradigm <Type-A|Type-B|Type-C>` 写入 `02_My_Ideas/Sparks/`；`list-domain --domain <Domain>` 盘点已读笔记；`append-sparring` 追加演练复盘；常规想法用 `save-idea --kind <inbox|spark|question>`；跨专业衔接每篇限挑 2–4 个核心复用概念调 `save-concept --slug <Slug> --aliases ... --prior-background ... --from-paper <Stem>_Notes` 写入 `01_AI_Papers/Concepts/`。

@@ -70,32 +70,11 @@
 ### 方案 A：从零新建一个清爽科研库（推荐新手或先测试）
 
 1. **在 Obsidian 中创建新库**：打开 Obsidian → 点击左下角仓库切换 → **Create new vault**，选好目录（例如 `/path/to/ResearchVault`）。
-2. **绑定 Vault 路径到 Skill**：复制示例配置为本地配置（该文件已在 `.gitignore` 中，不会提交到 Git 泄露你的本机路径）：
+2. **一步完成建库、原生看板生成与本地路径绑定**（`obsidian.config.local.json` 已在 `.gitignore` 中，绝不提交泄露本机隐私路径）：
    ```bash
-   cp <SKILL_DIR>/obsidian.config.example.json <SKILL_DIR>/obsidian.config.local.json
+   python3 <SKILL_DIR>/scripts/init_obsidian_vault.py --vault "/path/to/ResearchVault" --save-config
    ```
-   编辑 `<SKILL_DIR>/obsidian.config.local.json`，把 `vault_path` 改成你刚建的绝对路径：
-   ```json
-   {
-     "vault_path": "/path/to/ResearchVault",
-     "folders": {
-       "dashboard": "00_Dashboard",
-       "ai_notes": "01_AI_Papers/Notes",
-       "ai_domains": "01_AI_Papers/Domains",
-       "ai_concepts": "01_AI_Papers/Concepts",
-       "idea_inbox": "02_My_Ideas/Inbox",
-       "idea_sparks": "02_My_Ideas/Sparks",
-       "idea_questions": "02_My_Ideas/Questions",
-       "daily_logs": "03_Daily_Logs",
-       "templates": "99_Templates"
-     }
-   }
-   ```
-3. **一键初始化目录与原生看板**：
-   ```bash
-   python3 <SKILL_DIR>/scripts/init_obsidian_vault.py
-   ```
-4. 回到 Obsidian，打开 `00_Dashboard/Welcome_Home.md` 和 `00_Dashboard/Paper_Dashboard.base`，即可看到三视图论文看板与想法看板。
+3. 回到 Obsidian，打开 `00_Dashboard/Welcome_Home.md`（按顶部「3 步冷启动」5 分钟上手）与 `00_Dashboard/Paper_Dashboard.base`，即可看到四视图论文与概念看板。
 
 ---
 

@@ -889,5 +889,122 @@ jobs:
               assert 'idea_type: "baseline-spec"' in bspec_txt and 'data_paradigm: "Type-B"' in bspec_txt
               assert "<!-- USER-NOTES-START -->" in bspec_txt
 
+              # 16. v1.5 Lifecycle (`skimmed`->`deep-read`->`cited`), MOC Candidate Clearance, `pdf_file`/`zotero_uri`, `query-papers`, `export-bib` & `--save-config`
+              cfg_tmp = tmp_path / "test.obsidian.config.local.json"
+              vault2 = tmp_path / "QuickInitVault"
+              init_cfg_res = run_cmd([
+                  "python3", "scripts/init_obsidian_vault.py",
+                  "--vault", str(vault2), "--save-config", "--config-file", str(cfg_tmp),
+              ])
+              assert init_cfg_res["saved_config"] == str(cfg_tmp.resolve()) and cfg_tmp.exists()
+              assert json.loads(cfg_tmp.read_text(encoding="utf-8"))["vault_path"] == str(vault2.resolve())
+              assert "3 步冷启动" in (vault2 / "00_Dashboard/Welcome_Home.md").read_text(encoding="utf-8")
+              assert "zotero_uri" in (vault2 / "00_Dashboard/Paper_Dashboard.base").read_text(encoding="utf-8")
+
+              # Seed 2 pending candidates in Robotics MOC
+              rob_cands = tmp_path / "rob_cands.json"
+              rob_cands.write_text(json.dumps({
+                  "papers": [
+                      {"title": "Candidate One Robotics", "year": 2026, "doi": "10.1109/tro.2026.55555", "url": "https://doi.org/10.1109/tro.2026.55555", "abstract": "First candidate."},
+                      {"title": "Candidate Two Robotics", "year": 2026, "arxiv_id": "2607.88888", "url": "https://arxiv.org/abs/2607.88888", "abstract": "Second candidate."},
+                  ]
+              }), encoding="utf-8")
+              run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "save-candidates", "--domain", "Robotics", "--input-json", str(rob_cands),
+              ])
+
+              # Invalid zotero_uri must fail fast
+              c1_brief = tmp_path / "c1_brief.md"
+              c1_brief.write_text(
+                  "---\ntitle: \"Candidate One Robotics\"\nshort_title: \"CandOne\"\npaper_id: \"2026-CandOne\"\n"
+                  "doc_role: \"brief\"\ndoi: \"10.1109/tro.2026.55555\"\narxiv_id: \"\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\ndomain: \"[[Robotics]]\"\ncitekey: \"cand2026\"\nuser_research_field: \"Robotics\"\n"
+                  "reading_priority: \"A\"\ndate_read: 2026-12-02\n---\n"
+                  "# CandOne\n\n```bibtex\n@article{cand2026,\n  title={Candidate One Robotics},\n  author={Chen, Lin},\n  year={2026}\n}\n```\n",
+                  encoding="utf-8",
+              )
+              err_zot = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "brief", "--file", str(c1_brief), "--stem", "2026-CandOne",
+                  "--zotero-uri", "ftp://invalid",
+              ], expect_ok=False)
+              assert "zotero://" in err_zot, err_zot
+
+              # Saving Brief defaults to `skimmed`, writes pdf_file & zotero_uri, and clears Candidate #1 from MOC queue!
+              s_c1_b = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "brief", "--file", str(c1_brief), "--stem", "2026-CandOne",
+                  "--domain", "Robotics", "--pdf-file", "/papers/cand1.pdf",
+                  "--zotero-uri", "zotero://select/library/items/ABCD1234",
+              ])
+              assert s_c1_b["effective_status"] == "skimmed", s_c1_b
+              assert s_c1_b["moc"]["cleared_candidates"] == 1, s_c1_b["moc"]
+              rob_moc_txt = (vault / "01_AI_Papers/Domains/Robotics.md").read_text(encoding="utf-8")
+              assert "10.1109/tro.2026.55555" not in rob_moc_txt, rob_moc_txt
+              assert "| #1 | 2026 | [Candidate Two Robotics]" in rob_moc_txt, rob_moc_txt
+
+              # query-papers `--priority A --missing-role notes` surfaces 2026-CandOne
+              qp1 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "query-papers", "--domain", "Robotics", "--priority", "A", "--missing-role", "notes",
+              ])
+              assert qp1["matched_count"] == 1 and qp1["papers"][0]["stem"] == "2026-CandOne", qp1
+              assert qp1["papers"][0]["pdf_file"] == "/papers/cand1.pdf"
+              assert qp1["papers"][0]["zotero_uri"] == "zotero://select/library/items/ABCD1234"
+
+              # Saving full-text Notes auto-upgrades status to `deep-read` on Notes, sibling Brief, and MOC!
+              c1_notes = tmp_path / "c1_notes.md"
+              c1_notes.write_text(
+                  "---\ntitle: \"Candidate One Robotics — Notes\"\nshort_title: \"CandOne\"\npaper_id: \"2026-CandOne\"\n"
+                  "doc_role: \"notes\"\ndoi: \"10.1109/tro.2026.55555\"\narxiv_id: \"\"\ninput_scope: \"full-text\"\n"
+                  "reviewer_decision: \"Accept\"\nyear: 2026\ndomain: \"[[Robotics]]\"\ndate_read: 2026-12-02\n---\n# Notes\n",
+                  encoding="utf-8",
+              )
+              s_c1_n = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "notes", "--file", str(c1_notes), "--stem", "2026-CandOne", "--domain", "Robotics",
+              ])
+              assert s_c1_n["effective_status"] == "deep-read", s_c1_n
+              assert 'status: "deep-read"' in (vault / "01_AI_Papers/Notes/2026-CandOne/2026-CandOne_Brief.md").read_text(encoding="utf-8")
+              assert "| deep-read |" in (vault / "01_AI_Papers/Domains/Robotics.md").read_text(encoding="utf-8")
+
+              # Re-saving Brief does NOT downgrade `deep-read` back to `skimmed`; explicit `--status cited` promotes to `cited`
+              s_c1_b2 = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "brief", "--file", str(c1_brief), "--stem", "2026-CandOne", "--domain", "Robotics",
+              ])
+              assert s_c1_b2["effective_status"] == "deep-read", s_c1_b2
+              s_c1_cited = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "brief", "--file", str(c1_brief), "--stem", "2026-CandOne",
+                  "--domain", "Robotics", "--status", "cited",
+              ])
+              assert s_c1_cited["effective_status"] == "cited"
+
+              # Add second paper with colliding citekey `cand2026` and test `export-bib` citekey disambiguation
+              c2_brief = tmp_path / "c2_brief.md"
+              c2_brief.write_text(
+                  "---\ntitle: \"Candidate Two Robotics\"\nshort_title: \"CandTwo\"\npaper_id: \"2026-CandTwo\"\n"
+                  "doc_role: \"brief\"\ndoi: \"\"\narxiv_id: \"2607.88888\"\ninput_scope: \"full-text\"\n"
+                  "year: 2026\ndomain: \"[[Robotics]]\"\ncitekey: \"cand2026\"\ndate_read: 2026-12-02\n---\n"
+                  "# CandTwo\n\n```bibtex\n@misc{cand2026,\n  title={Candidate Two Robotics},\n  author={Zhao, Ming},\n  year={2026}\n}\n```\n",
+                  encoding="utf-8",
+              )
+              s_c2_b = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                  "save-doc", "--role", "brief", "--file", str(c2_brief), "--stem", "2026-CandTwo", "--domain", "Robotics",
+              ])
+              assert s_c2_b["moc"]["cleared_candidates"] == 1
+
+              bib_out = tmp_path / "references.bib"
+              eb_res = run_cmd([
+                  "python3", "scripts/save_to_obsidian.py", "--vault", str(vault),
+                  "export-bib", "--domain", "Robotics", "--out", str(bib_out),
+              ])
+              assert eb_res["exported_count"] == 2 and len(eb_res["renamed_citekeys"]) == 1, eb_res
+              bib_text = bib_out.read_text(encoding="utf-8")
+              assert "@article{cand2026," in bib_text and "@misc{cand2026b," in bib_text, bib_text
+
               print("ALL REGRESSION TESTS PASSED.")
           PY

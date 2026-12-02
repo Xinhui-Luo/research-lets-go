@@ -132,12 +132,8 @@ flowchart LR
 git clone https://github.com/Xinhui-Luo/research-lets-go.git
 cd research-lets-go
 
-# 复制本地路径配置（已在 .gitignore 忽略，绝不泄露本机隐私路径）
-cp obsidian.config.example.json obsidian.config.local.json
-# 打开 obsidian.config.local.json，把 vault_path 填成你的 Obsidian 库绝对路径
-
-# 一键生成「一中枢 · 三核心库」、各目录 README 指南与原生 Bases 看板（绝不覆盖已有文件）
-python3 scripts/init_obsidian_vault.py
+# 一条命令生成「一中枢 · 三核心库」、原生 Bases 看板并自动保存本地路径配置（已在 .gitignore 忽略，绝不泄露隐私）
+python3 scripts/init_obsidian_vault.py --vault "/你的/Obsidian库绝对路径" --save-config
 ```
 
 ### 2. 挂载到你常用的 AI 客户端

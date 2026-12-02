@@ -4,6 +4,21 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.0] - 2026-12-02
+
+### Added
+- **Candidate Auto-Clearance & Canonical Reading Lifecycle (`scripts/save_to_obsidian.py`)**:
+  - `update_domain_moc` now automatically removes matching pending rows (matched by DOI, arXiv ID, or normalized title) from `Domains/<Domain>.md`'s candidate queue upon saving a read paper (`cleared_candidates`), renumbering remaining `#1..#n` entries cleanly;
+  - Standardized paper lifecycle `status` (`skimmed` default on `_Brief` -> auto-upgraded to `deep-read` upon saving full/partial `_Notes` and synced across sibling files & Domain MOC, with sticky `cited` / `dropped` states and `--status` CLI override).
+- **Source-PDF / Zotero Linkage & Vault-Wide `export-bib` (`scripts/save_to_obsidian.py`)**:
+  - Added optional `pdf_file` & `zotero_uri` YAML fields (`--pdf-file`, `--zotero-uri` on `save-doc` / `save-bundle`, surfaced in `Paper_Dashboard.base`);
+  - Added `export-bib` subcommand (`--domain`, `--priority`, `--status`, `--stems`, `--out references.bib`) to extract, deduplicate by paper identity, and auto-disambiguate colliding BibTeX citekeys across the vault.
+- **Cross-Vault Paper Filtering (`query-papers`)**: Added `save_to_obsidian.py query-papers` supporting `--priority`, `--missing-role` (e.g. `--priority A --missing-role notes` to schedule deep-reading queues), `--has-role`, `--status`, `--domain`, `--input-scope`, and `--keyword`.
+- **One-Command Vault Binding (`--save-config`) & 3-Step Cold-Start Onboarding (`scripts/init_obsidian_vault.py`, `SKILL.md`, `references/daily-log-and-vault.md`)**:
+  - Added `--save-config` to `init_obsidian_vault.py` to initialize the vault and write git-ignored `obsidian.config.local.json` in a single command;
+  - Added progressive 3-step cold-start onboarding (Memory Card -> First `_Brief` -> 3 focused next choices) when `Research_Memory.md` is inactive or on first contact.
+- **5-Minute Group-Meeting Slide Skeleton in `_AdvisorQA.md` (`references/advisor-qa-playbook.md`, `references/obsidian-format.md`)**: Added a compact 4-slide presentation outline (`Background & Pain Point -> Mechanism & Assumptions -> Key Results & Attribution -> Limitations & Takeaway`) at the top of `_AdvisorQA.md`.
+
 ## [1.4.0] - 2026-12-02
 
 ### Added

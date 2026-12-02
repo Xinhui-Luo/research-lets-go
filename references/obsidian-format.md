@@ -68,10 +68,12 @@ domain: "[[Model-Predictive-Control]]"
 citekey: "smith2025demo"
 user_research_field: ""         # 仅用户明确告知自身研究领域或激活课题记忆时填写；未说留空
 reading_priority: ""            # 仅填 "A" / "B" / "C"；未明确研究领域时必须留空 ""
-status: "reading"
+status: "skimmed"               # 规范生命周期：skimmed (速览默认) -> deep-read (精读自动升级) -> cited (已入自稿) | dropped (放弃)
 rating: 4
 date_read: 2026-11-30
 source: "https://arxiv.org/abs/2504.12345"
+pdf_file: ""                    # 可选：本地 PDF 绝对路径或 Obsidian 附件双链（如 "[[2025-Smith-Demo.pdf]]"）
+zotero_uri: ""                  # 可选：Zotero 跳转链接（如 "zotero://select/library/items/ABCD1234"）
 code_url: ""
 notes_link: "[[2025-Smith-Demo_Notes]]"
 qa_link: "[[2025-Smith-Demo_AdvisorQA]]"
@@ -99,11 +101,13 @@ concepts:
 citekey: "smith2025demo"
 user_research_field: ""
 reading_priority: ""
-status: "reading"
+status: "deep-read"             # 保存全文/部分精读 _Notes 时脚本自动升级为 deep-read（同步更新同目录 _Brief 与领域 MOC）
 reviewer_decision: "Borderline (Major Revision)"
 reviewer_confidence: "High"
 rating: 4
 date_read: 2026-11-30
+pdf_file: ""
+zotero_uri: ""
 brief_link: "[[2025-Smith-Demo_Brief]]"
 qa_link: "[[2025-Smith-Demo_AdvisorQA]]"
 tags:
@@ -125,8 +129,10 @@ arxiv_id: "2504.12345"
 input_scope: "full-text"
 year: 2025
 domain: "[[Model-Predictive-Control]]"
-status: "prep"
+status: "skimmed"               # 若同目录已有全文 _Notes 则自动同步为 deep-read
 date_read: 2026-11-30
+pdf_file: ""
+zotero_uri: ""
 brief_link: "[[2025-Smith-Demo_Brief]]"
 notes_link: "[[2025-Smith-Demo_Notes]]"
 tags:
@@ -237,6 +243,14 @@ tags:
 > [!info] 三文档导航
 > [[<Stem>_Brief|简介与引用]] | [[<Stem>_Notes|深度精读与审稿]] | **导师关键提问（当前）** | [[<Domain>|所属领域地图]]
 
+## 0. 5 分钟组会汇报讲稿骨架（4–5 页 PPT 节奏 · 🦊 小狐狸 × 🦊 老狐狸）
+| 页码与建议时长 | 页面核心任务 | 必讲关键内容与原文图表锚点 | 汇报禁忌提示（🐋 鲸鱼） |
+| :--- | :--- | :--- | :--- |
+| Slide 1（~45s）· 背景痛点 | ... | ... | ... |
+| Slide 2（~1.5min）· 核心机制 | ... | ... | ... |
+| Slide 3（~1.5min）· 结果与归因 | ... | ... | ... |
+| Slide 4（~1.2min）· 局限与取舍 | ... | ... | ... |
+
 ## 1. 导师高频关键提问（🦊 老狐狸出题，点击折叠自测）
 
 > [!question]- Q1（动机与定位）：<具体问题>
@@ -260,7 +274,8 @@ tags:
 ## 四、克制双链与人机保护红线
 
 1. **克制打双链**：`authors` 存纯文本列表不打双链；仅对 `domain`、3–5 个核心概念、2–3 篇前置/对比论文、同篇三文档互链及 `02_My_Ideas/` 想法卡打双链。
-2. **领域 MOC 双表联动（选项 A 闭环枢纽）**：`01_AI_Papers/Domains/<Domain>.md` 同时维护两张表：
-   - **已读核心论文演进表**（`<!-- PAPER-TABLE-END -->`）：每篇占 1 行；仅写 `_Brief` 时只挂 `[[<Stem>_Brief|简介]]`，后续补写 `_Notes` 或 `_AdvisorQA` 时自动原地升级并补全审稿结论；
-   - **待读候选文献队列**（`<!-- CANDIDATE-TABLE-END -->`）：由 Stage 1 找文献调用 `save-candidates` 写入经真实 API 核验的候选论文（按 DOI/arXiv 去重，绝不给未读论文乱建空壳笔记）；Stage 4 跨论文立题直接调用 `list-domain` 盘点该领域已读资产。
+2. **领域 MOC 双表联动与「读完即消项」闭环**：`01_AI_Papers/Domains/<Domain>.md` 同时维护两张表：
+   - **已读核心论文演进表**（`<!-- PAPER-TABLE-END -->`）：每篇占 1 行；仅存 `_Brief` 时默认状态为 `skimmed`，后续补存全文 `_Notes` 时自动原地升级为 `deep-read`（写作引用后可传 `--status cited` 标记已引用，放弃可传 `--status dropped`）；
+   - **待读候选文献队列**（`<!-- CANDIDATE-TABLE-END -->`）：由 Stage 1 调用 `save-candidates` 写入经真实 API 核验的候选论文；**每当通过 `save-doc` 或 `save-bundle` 落盘已读笔记时，脚本按 DOI / arXiv ID / 规范化标题自动将待读候选队列中的对应行移除并重排顺位（读完即消项）**；
+   - **跨库筛选与引文一键导出**：文献积累增多后，可用 `query-papers`（如 `--priority A --missing-role notes` 筛出高优待精读论文）排定计划，写论文时用 `export-bib --domain <Domain> --out references.bib` 自动去重合并 BibTeX（撞键自动加后缀消歧）。
 3. **身份隔离与人机保护红线**：`save-doc` / `save-bundle` 仅在 DOI / arXiv ID / 规范化标题确认为**同一篇论文**时才允许原地更新并保留 `<!-- USER-NOTES-START -->` 之后的手写内容；一旦检测到不同论文同名碰撞，自动分目录且绝不继承另一篇论文的手写区；`02_My_Ideas/` 永远只新建不覆盖。

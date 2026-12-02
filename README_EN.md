@@ -88,19 +88,15 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
 ## Quick Start
 
 ```bash
-# 1. Clone and bind your local Obsidian vault path
+# 1. Clone and initialize your local Obsidian vault + git-ignored local config in one step
 git clone https://github.com/Xinhui-Luo/research-lets-go.git
 cd research-lets-go
-cp obsidian.config.example.json obsidian.config.local.json
-# Edit vault_path in obsidian.config.local.json (git-ignored)
+python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-config
 
-# 2. Initialize Obsidian Markdown folders, README guides & native Bases dashboards
-python3 scripts/init_obsidian_vault.py
-
-# 3. Symlink into Antigravity, Claude Code, and Codex CLI
+# 2. Symlink into Antigravity, Claude Code, and Codex CLI
 bash scripts/install.sh --target all --scope global
 
-# 4. (Optional) Build the ChatGPT Custom GPT / Projects upload bundle
+# 3. (Optional) Build the ChatGPT Custom GPT / Projects upload bundle
 python3 scripts/build_chatgpt_pack.py
 ```
 

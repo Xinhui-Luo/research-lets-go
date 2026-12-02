@@ -34,11 +34,11 @@ DEFAULT_FOLDERS = {
 }
 
 
-def load_config(vault_override: str | None) -> tuple[Path, dict[str, str]]:
+def load_config(vault_override: str | None, config_override: str | None = None) -> tuple[Path, dict[str, str], Path]:
     folders = dict(DEFAULT_FOLDERS)
     vault_str = vault_override or os.environ.get("RESEARCH_LETS_GO_VAULT")
 
-    local_cfg = SKILL_ROOT / "obsidian.config.local.json"
+    local_cfg = Path(config_override).expanduser().resolve() if config_override else (SKILL_ROOT / "obsidian.config.local.json")
     if local_cfg.exists():
         data = json.loads(local_cfg.read_text(encoding="utf-8"))
         if not vault_str:
@@ -48,10 +48,10 @@ def load_config(vault_override: str | None) -> tuple[Path, dict[str, str]]:
 
     if not vault_str:
         raise SystemExit(
-            "Error: No Obsidian vault path specified. Pass --vault <path>, "
+            "Error: No Obsidian vault path specified. Pass --vault <path> [--save-config], "
             "set RESEARCH_LETS_GO_VAULT, or create obsidian.config.local.json."
         )
-    return Path(vault_str).expanduser().resolve(), folders
+    return Path(vault_str).expanduser().resolve(), folders, local_cfg
 
 
 def make_paper_dashboard_base(folders: dict[str, str]) -> str:
@@ -77,6 +77,8 @@ views:
       - citekey
       - status
       - rating
+      - pdf_file
+      - zotero_uri
       - notes_link
       - qa_link
       - date_read
@@ -236,6 +238,11 @@ tags:
 > [!tip] 开箱大吉：祝早日定题、实验全绿、篇篇中一区 / 顶会 Oral！
 > 这是一套**零第三方插件即可开箱运行**的「一中枢 · 三核心库」科研工作台，配套 Agent Skill **`research-lets-go`（科研-现在就出发）** 使用（兼容 Antigravity、Claude Code、Codex CLI 与 ChatGPT）。
 > 它把科研前半程最卡人的四件事彻底串成闭环：**找准文献 → 看清证据与归因 → 扛住导师组会追问 → 把每天的推进和闪念酿成自己的顶刊立题**。
+
+> [!example] 第一次用？按这「3 步冷启动」5 分钟跑顺（不用先背全部功能）
+> 1. **第 1 步（30 秒建课题记忆）**：对 AI 说 `帮我建立课题记忆：我的方向是【……】，前置背景是【……】，平台约束是【……】`（写进 [[Research_Memory]]，后续读论文自动打 A/B/C 优先级）；
+> 2. **第 2 步（1 分钟速览第 1 篇论文）**：把导师给的第一篇 PDF 发给 AI，生成轻量 `_Brief.md`（状态自动标 `skimmed`），看一眼学术定位与 A/B/C 建议；
+> 3. **第 3 步（按结论三选一深入）**：评为 `A` 级核心文献 → **展开精读归因（升为 `deep-read`）**；被导师嫌“太复杂” → **逆向降维生成《L0 底层最小仿真规格书》**；还没选准论文 → **跑四步漏斗找文献入待读队列**。
 
 ---
 
@@ -794,14 +801,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Initialize Research, Let's Go! Obsidian vault structure.")
     parser.add_argument("--vault", help="Absolute path to the Obsidian vault.")
     parser.add_argument(
+        "--save-config",
+        action="store_true",
+        help="Write/update obsidian.config.local.json with the resolved vault_path and folders in one step.",
+    )
+    parser.add_argument(
+        "--config-file",
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Overwrite starter dashboard, folder READMEs, and template files if they exist (never overwrites Research_Memory.md).",
     )
     args = parser.parse_args()
 
-    vault_path, folders = load_config(args.vault)
+    vault_path, folders, local_cfg = load_config(args.vault, args.config_file)
     vault_path.mkdir(parents=True, exist_ok=True)
+
+    saved_config_path: str | None = None
+    if args.save_config:
+        cfg_payload = {"vault_path": str(vault_path), "folders": folders}
+        local_cfg.parent.mkdir(parents=True, exist_ok=True)
+        local_cfg.write_text(json.dumps(cfg_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        saved_config_path = str(local_cfg)
 
     created_dirs = []
     for rel in folders.values():
@@ -844,6 +867,7 @@ def main() -> None:
 
     result = {
         "vault": str(vault_path),
+        "saved_config": saved_config_path,
         "created_dirs": created_dirs,
         "written_files": written,
         "skipped_files": skipped,
