@@ -4,6 +4,15 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.1] - 2026-12-02
+
+### Added
+- **First-Class DeepSeek Harness (`dsh`) & Domestic Reasoning Model Adapter (`adapters/deepseek-harness/`, `references/deepseek-domestic-tuning.md`)**:
+  - Added `--target deepseek-harness` (aliases `dsh`, `deepseek`, and included in `--target all`) in `scripts/install.sh` to symlink skills directly into `~/.dsh/skills/` and `<project>/.dsh/skills/`;
+  - Added official-schema Cordis profile patch example (`adapters/deepseek-harness/cordis.patch.example.yml`) mounting `@deepseek-ai/dsh-skill-filesystem`, `@deepseek-ai/dsh-subagent`, `@deepseek-ai/dsh-subagent-spawn-in-process`, `@deepseek-ai/dsh-tool-subagent` (`toolName: subagent`, `enableRunInBackground: true`), and `@deepseek-ai/dsh-tool-subagent-control`;
+  - Integrated `dsh` native `subagent` tool delegation (`description`, `prompt`, `run_in_background: true`) into `SKILL.md` and `references/subagent-orchestration.md`;
+  - Added `references/deepseek-domestic-tuning.md` and SSOT-verified `adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md` (via `build_chatgpt_pack.py`) calibrating DeepSeek-V3/V4/R1, Kimi, Qwen, and GLM against `<think>` CoT body shrinkage, Chinese grant-proposal clichés, and long JSON tool-call escaping truncation (via single-quoted Heredoc writes).
+
 ## [1.5.0] - 2026-12-02
 
 ### Added

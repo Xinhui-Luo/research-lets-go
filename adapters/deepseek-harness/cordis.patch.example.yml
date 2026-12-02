@@ -1,0 +1,23 @@
+# DeepSeek Harness (dsh) Profile Patch Example for `research-lets-go`
+#
+# 使用位置：复制或合并至 `~/.dsh/profiles/<你的profile名>/cordis.patch.yml`
+# 注意事项：请勿直接编辑 `cordis.yml`（dsh 每次启动会自动重置 `cordis.yml`），所有持久化插件挂载均须写在 `cordis.patch.yml`。
+# 验证命令：`dsh --profile <你的profile名> --dump-config`
+
+plugins:
+  # 1. 启用本地文件系统 Skill 自动发现（扫描 ~/.dsh/skills、~/.agents/skills 与项目级 .dsh/skills）
+  - name: '@deepseek-ai/dsh-skill'
+  - name: '@deepseek-ai/dsh-skill-filesystem'
+
+  # 2. 启用进程内隔离上下文子智能体（供文献双路检索、逆向降维与独立盲审并发调用）
+  - name: '@deepseek-ai/dsh-subagent'
+  - name: '@deepseek-ai/dsh-subagent-spawn-in-process'
+  - name: '@deepseek-ai/dsh-tool-subagent'
+    config:
+      provider: 'spawn'
+      toolName: 'subagent'
+      enableRunInBackground: true
+      maxDepth: 2
+
+  # 3. 启用后台子智能体消息回收与控制（send_message / 异步完成唤醒）
+  - name: '@deepseek-ai/dsh-tool-subagent-control'

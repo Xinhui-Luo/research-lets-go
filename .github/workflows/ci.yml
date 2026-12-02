@@ -60,6 +60,12 @@ jobs:
           cc_agents = sorted(p.name for p in pathlib.Path("adapters/claude-code/agents").glob("rlg-*.md"))
           assert len(cc_agents) == 4, f"Expected 4 Claude Code subagents, got {cc_agents}"
           assert pathlib.Path("references/subagent-orchestration.md").exists()
+          assert pathlib.Path("references/deepseek-domestic-tuning.md").exists()
+          dsh_patch = pathlib.Path("adapters/deepseek-harness/cordis.patch.example.yml").read_text(encoding="utf-8")
+          assert "@deepseek-ai/dsh-tool-subagent" in dsh_patch and "@deepseek-ai/dsh-skill-filesystem" in dsh_patch
+          assert pathlib.Path("adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md").exists()
+          fm_block = pathlib.Path("SKILL.md").read_text(encoding="utf-8").split("---", 2)[1]
+          assert "<" not in fm_block and "\\->" not in fm_block
           print("SKILL.md, multi-agent configs & privacy checks passed.")
           PY
 
@@ -1005,6 +1011,16 @@ jobs:
               assert eb_res["exported_count"] == 2 and len(eb_res["renamed_citekeys"]) == 1, eb_res
               bib_text = bib_out.read_text(encoding="utf-8")
               assert "@article{cand2026," in bib_text and "@misc{cand2026b," in bib_text, bib_text
+
+              # 17. v1.5.1 DeepSeek Harness (`dsh`) installer symlink check (project scope `.dsh/skills` & `.agents/skills`)
+              dsh_proj = tmp_path / "dsh_project"
+              dsh_proj.mkdir()
+              subprocess.run(
+                  ["bash", "scripts/install.sh", "--target", "deepseek-harness", "--scope", "project", "--project-dir", str(dsh_proj)],
+                  check=True,
+              )
+              assert (dsh_proj / ".dsh/skills/research-lets-go/SKILL.md").exists()
+              assert (dsh_proj / ".agents/skills/research-lets-go/SKILL.md").exists()
 
               print("ALL REGRESSION TESTS PASSED.")
           PY

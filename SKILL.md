@@ -4,7 +4,7 @@ description: >-
   Research, Let's Go! (科研-现在就出发): AI deep paper reading & Obsidian Markdown research
   vault skill covering Stage 1 4-step literature discovery & verification
   (OpenAlex/arXiv/Crossref/Semantic Scholar), Stage 2 on-demand paper Brief/Deep Notes
-  centered on Contribution -> Method -> Evidence attribution tracing (with abstract-only
+  centered on Contribution-to-Method-to-Evidence attribution tracing (with abstract-only
   deferral & single-point Q&A), Stage 3 advisor Q&A sparring, Stage 4 cross-paper gap
   synthesis & MVP proposals, plus persistent Research Memory (课题记忆), daily research logs
   (科研日结/每日工作总结), weekly reviews & read-only vault health lint (周复盘/周报/库体检),
@@ -15,7 +15,7 @@ description: >-
 # 科研-现在就出发（Research, Let's Go!）
 
 <!-- SHARED-CORE-START -->
-面向科研入门与跨方向研究者的**全前半程科研协作团与 Obsidian 知识库管家 Skill**（找文献 → 从零开题逆向降维与基础数据寻源 → 速览/精读与归因审计 → 单点答疑 → 组会导师演练 → 跨论文横评找 Gap 与立题 MVP ＋ 课题记忆/每日总结/周复盘/跨专业悬停词典）。全端（Antigravity / Claude Code / Codex CLI / ChatGPT）共用以下同一套核心规则。
+面向科研入门与跨方向研究者的**全前半程科研协作团与 Obsidian 知识库管家 Skill**（找文献 → 从零开题逆向降维与基础数据寻源 → 速览/精读与归因审计 → 单点答疑 → 组会导师演练 → 跨论文横评找 Gap 与立题 MVP ＋ 课题记忆/每日总结/周复盘/跨专业悬停词典）。全端（DeepSeek Harness `dsh` / Antigravity / Claude Code / Codex CLI / ChatGPT 与国产推理模型）共用以下同一套核心规则。
 
 ## 一、核心招牌：贡献 → 方法 → 证据 三联溯源与归因纪律
 
@@ -64,16 +64,16 @@ description: >-
 
 ---
 
-## 五、本地 Agent 真并行子智能体编排与 Obsidian 独占安全落盘（Codex / Claude Code / Antigravity）
+## 五、本地 Agent 真并行子智能体编排与 Obsidian 独占安全落盘（DeepSeek Harness `dsh` / Codex / Claude Code / Antigravity）
 
-1. **自适应轻重分离 · 真并行 Subagent 扇出协议（详见 [subagent-orchestration.md](./references/subagent-orchestration.md)，禁止在重型任务中单线程包办多视角）**：
+1. **自适应轻重分离 · 真并行 Subagent 扇出协议（详见 [subagent-orchestration.md](./references/subagent-orchestration.md)，国产推理模型必读 [deepseek-domestic-tuning.md](./references/deepseek-domestic-tuning.md)）**：
    - **轻量通道（强制 `0` 子智能体，主线程直回以节省额度）**：单点细节答疑、仅生成单篇 `<Stem>_Brief.md` 速览、模拟导师单题追问（每次 1 题）、`Inbox` 闪念与 `save-daily` 日结，一律由主线程直接完成；
-   - **重型并发通道（当前宿主具备 Codex `spawn_agent`、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
+   - **重型并发通道（当前宿主具备 DeepSeek Harness `subagent`、Codex `spawn_agent`、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
      1. **Stage 1 四步文献调研**：主线程先跑 `probe` 锚定英文术语，随即**并发派生 2 个子智能体**（`⚔️ Mainstream-Scout` 主线与雪球检索 ∥ `🎭 PriorArt-Critic` 拆块反例与先例排雷，各自输出 `/tmp/rlg_*.json`），返回后主线程跑 `dedup` 去重剔噪并统一调用 `save-candidates`；
      2. **从零开题逆向降维**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
-   - **单写者铁律（Single-Writer Vault Rule）**：派出的所有子智能体必须传入自包含任务书（含文件绝对路径、`input_scope`、记忆卡约束），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；所有 Obsidian 写盘命令均由主线程汇总交叉质检后统一执行一次。
+   - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
 2. **Stage 2/3 按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
    - 新库一步初始化并保存本地配置：`init_obsidian_vault.py --vault <路径> --save-config`；
    - 单点细节答疑直接在对话框作答，无需落盘；
@@ -92,7 +92,8 @@ description: >-
 
 ## 参考资料索引（按需加载）
 
-- [自适应多智能体并发编排协议](./references/subagent-orchestration.md) — Codex / Claude Code / Antigravity 轻重分离真并行 Subagent 派生规则、上下文隔离盲审与主线程独占落盘铁律
+- [DeepSeek Harness (`dsh`) 与国产推理大模型专项校准指南](./references/deepseek-domestic-tuning.md) — 防 `<think>` 思维链掏空正文、防基金申报书公文套话、Heredoc 安全写盘与 `dsh` 原生 `subagent` 调用规范
+- [自适应多智能体并发编排协议](./references/subagent-orchestration.md) — DeepSeek Harness / Codex / Claude Code / Antigravity 轻重分离真并行 Subagent 派生规则、上下文隔离盲审与主线程独占落盘铁律
 - [从零开题：复杂论文逆向降维、基础数据寻源与 L0 底层仿真规格书指南](./references/baseline-deconstruction.md) — 复杂度剥洋葱、`Type-A/B/C` 基础数据与标准算例界定、基石文献溯源与底层跑通三条硬判据
 - [跨专业研读衔接与悬停术语词典指南](./references/cross-disciplinary-bridge.md) — 核心机制输入输出速览、前置学科同构映射（附适用边界）、跨学科同名异义辨析与 Obsidian 悬停概念卡规范
 - [日常科研记录、课题记忆与知识库管家指南](./references/daily-log-and-vault.md) — 课题记忆卡、`YYYY-MM-DD 主题` 日结三问、想法两档演进（含 `E0` 量级判定）、周末复盘入库与只读体检

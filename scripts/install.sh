@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# One-click symlink installer for Research, Let's Go! (科研-现在就出发) across Antigravity, Claude Code, and Codex CLI.
+# One-click symlink installer for Research, Let's Go! (科研-现在就出发) across
+# Antigravity, Claude Code, Codex CLI, and DeepSeek Harness (dsh).
 # Usage:
 #   ./scripts/install.sh --target all --scope global
+#   ./scripts/install.sh --target deepseek-harness --scope global
 #   ./scripts/install.sh --target antigravity --scope project --project-dir /path/to/repo
 
 set -euo pipefail
@@ -28,7 +30,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--target all|antigravity|claude-code|codex] [--scope global|project] [--project-dir DIR]"
+      echo "Usage: $0 [--target all|antigravity|claude-code|codex|deepseek-harness] [--scope global|project] [--project-dir DIR]"
       exit 0
       ;;
     *)
@@ -105,6 +107,16 @@ install_codex() {
   fi
 }
 
+install_deepseek_harness() {
+  if [[ "$SCOPE" == "global" ]]; then
+    link_skill "${HOME}/.dsh/skills" "DeepSeek Harness (global ~/.dsh/skills)"
+    link_skill "${HOME}/.agents/skills" "DeepSeek Harness (global ~/.agents/skills)"
+  else
+    link_skill "${PROJECT_DIR}/.dsh/skills" "DeepSeek Harness (project .dsh/skills)"
+    link_skill "${PROJECT_DIR}/.agents/skills" "DeepSeek Harness (project .agents/skills)"
+  fi
+}
+
 case "$TARGET" in
   antigravity)
     install_antigravity
@@ -115,13 +127,17 @@ case "$TARGET" in
   codex)
     install_codex
     ;;
+  deepseek-harness|dsh|deepseek)
+    install_deepseek_harness
+    ;;
   all)
     install_antigravity
     install_claude_code
     install_codex
+    install_deepseek_harness
     ;;
   *)
-    echo "Unsupported target: ${TARGET} (expected: all|antigravity|claude-code|codex)" >&2
+    echo "Unsupported target: ${TARGET} (expected: all|antigravity|claude-code|codex|deepseek-harness)" >&2
     exit 1
     ;;
 esac

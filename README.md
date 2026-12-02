@@ -12,7 +12,7 @@
 <p align="center">
   <img alt="Co-Management: Paper Reading x Obsidian Vault" src="https://img.shields.io/badge/Methodology-Paper_Reading_%C3%97_Obsidian_Co--Management-7c3aed" />
   <img alt="Agent Skills Spec" src="https://img.shields.io/badge/Agent_Skills-SKILL.md_Spec-2ea44f" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Antigravity_%7C_Claude_Code_%7C_Codex_%7C_ChatGPT-0969da" />
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-DeepSeek_Harness_%7C_Antigravity_%7C_Claude_Code_%7C_Codex_%7C_ChatGPT-0969da" />
   <img alt="Obsidian" src="https://img.shields.io/badge/Obsidian-Zero_Plugins_Native_Bases-6f42c1" />
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue" />
 </p>
@@ -38,7 +38,7 @@
 
 - **在「读论文」一端建立学术标尺**：覆盖四源真文献检索、跨专业术语衔接、「贡献 → 方法 → 证据」归因审计、模拟审稿、导师组会追问与跨论文立题对比，让每次阅读都有据可查；
 - **在「管 Obsidian 库」一端筑牢工程护栏**：用零依赖 Python 脚本充当“知识库守门员”，在落盘前自动完成严格 YAML 校验、跨模型学术文风与结构门禁、DOI/arXiv 同名防撞、手写批注保护锁与双链织网，并把研究方向记忆、概念悬停词典与每日/每周科研推进统一纳入纯本地 `.md` 体系。
-- **一套 `SKILL.md` 单一真源跨平台通用**：无论你习惯使用 **Antigravity、Claude Code、OpenAI Codex CLI 还是 ChatGPT**，都能按同一套规范持续喂养同一个本地 Obsidian 知识库——**把流水的 AI 对话，真正沉淀为铁打的个人科研体系。**
+- **一套 `SKILL.md` 单一真源跨平台通用（含国产大模型原生精调适配）**：无论你使用 **DeepSeek Harness (`dsh`)、Kimi / Qwen 等国产大模型，还是 Antigravity、Claude Code、OpenAI Codex CLI 与 ChatGPT**，都能按同一套规范持续喂养同一个本地 Obsidian 知识库——**把流水的 AI 对话，真正沉淀为铁打的个人科研体系。**
 
 至于项目名称与内部 8 个协作角色代号，仅借用了综艺《现在就出发》中性格互补、敢于互怼求真的团队分工意象，将其抽象为把控全局、深挖细节、唱反调排雷与新手破壁等学术审视视角。
 
@@ -120,7 +120,7 @@ flowchart LR
   - **Stage 4 · 跨论文找 Gap、立题 MVP 与每日科研管家**：跨多篇已读 `.md` 织横向对比矩阵 → `E0` 最小量级估算与 2–3 天证伪探针 → F1–F10 止损审查；收工前一句指令把当天工作对话压成 `YYYY-MM-DD 主题.md`，周末一键汇总周报草稿。
 - **轻重分离的真多智能体并发编排 ＋ 单一真源跨端同步**：
   - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**），章节标题清爽不堆装饰 Emoji；
-  - **真并行 Subagent 扇出（UI 可见）＋ 轻量直回省额度**：在 **OpenAI Codex（`spawn_agent` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*` 专家子代理）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；单点答疑与 `_Brief` 速览则保持单线程秒回，ChatGPT 普通网页端自动平滑降级（`build_chatgpt_pack.py --check` CI 强制零漂移校验，仅 12 份核心知识文件）。
+  - **真并行 Subagent 扇出（UI 可见）＋ 国产推理底座专项校准**：在 **DeepSeek Harness (`dsh` 原生 `subagent` + `cordis.patch.yml`)、OpenAI Codex（`spawn_agent` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*` 专家子代理）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；同时内置针对 DeepSeek-R1/V3、Kimi、Qwen 的**防 `<think>` 思维链掏空正文、防基金申报书公文套话、Heredoc 零转义写盘**校准（`build_chatgpt_pack.py --check` CI 强制双端零漂移校验，仅 13 份核心知识文件）。
 
 ---
 
@@ -139,14 +139,15 @@ python3 scripts/init_obsidian_vault.py --vault "/你的/Obsidian库绝对路径"
 ### 2. 挂载到你常用的 AI 客户端
 
 ```bash
-# 本地 Agent：一键软链到 Antigravity + Claude Code + Codex CLI
+# 本地 Agent：一键软链到 DeepSeek Harness (dsh) + Antigravity + Claude Code + Codex CLI
 bash scripts/install.sh --target all --scope global
+# （仅安装到 DeepSeek Harness 可用：bash scripts/install.sh --target deepseek-harness --scope global）
 
-# ChatGPT 网页端（Custom GPT / Projects）：一键生成指令与 12 份知识库上传包
+# 网页端与国产 API 客户端（ChatGPT / Cherry Studio / DeepSeek 知识库）：一键生成双端指令与 13 份知识库上传包
 python3 scripts/build_chatgpt_pack.py
 ```
 
-分平台详细图文与老库接入说明见：[完整使用指南](./docs/USER_GUIDE.md) ｜ [Obsidian 配置教程](./docs/OBSIDIAN_SETUP.md) ｜ [Antigravity](./adapters/antigravity/README.md) ｜ [Claude Code](./adapters/claude-code/README.md) ｜ [GPT (Codex & ChatGPT)](./adapters/gpt/README.md)
+分平台详细图文与老库接入说明见：[完整使用指南](./docs/USER_GUIDE.md) ｜ [Obsidian 配置教程](./docs/OBSIDIAN_SETUP.md) ｜ **[DeepSeek Harness 与国产模型专属适配](./adapters/deepseek-harness/README.md)** ｜ [Antigravity](./adapters/antigravity/README.md) ｜ [Claude Code](./adapters/claude-code/README.md) ｜ [GPT (Codex & ChatGPT)](./adapters/gpt/README.md)
 
 ### 3. 直接复制这几句口令开跑
 
@@ -174,6 +175,7 @@ research-lets-go/
 │   ├── USER_GUIDE.md                  # 完整使用指南与全场景口令速查
 │   └── OBSIDIAN_SETUP.md              # Obsidian 建库、老库映射与落盘命令教程
 ├── references/
+│   ├── deepseek-domestic-tuning.md    # DeepSeek Harness (dsh) 与国产推理模型防 <think> 缩水、防申报书腔及 Heredoc 写盘规范
 │   ├── subagent-orchestration.md      # 跨平台真并行 Subagent 扇出协议、隔离盲审与单写者落盘规范
 │   ├── baseline-deconstruction.md     # 从零开题降维：复杂论文剥洋葱、Type-A/B/C 基础数据寻源与 L0 底层仿真规格书
 │   ├── cross-disciplinary-bridge.md   # 跨专业衔接：核心机制输入输出、前置学科同构映射、同名异义辨析与悬停概念卡

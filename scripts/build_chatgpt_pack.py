@@ -23,6 +23,7 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 SKILL_MD = SKILL_ROOT / "SKILL.md"
 DIST_DIR = SKILL_ROOT / "adapters" / "gpt" / "chatgpt-dist"
 KNOWLEDGE_DIR = DIST_DIR / "knowledge"
+DEEPSEEK_PROMPT_PATH = SKILL_ROOT / "adapters" / "deepseek-harness" / "DEEPSEEK_SYSTEM_PROMPT.md"
 
 SHARED_START = "<!-- SHARED-CORE-START -->"
 SHARED_END = "<!-- SHARED-CORE-END -->"
@@ -74,6 +75,35 @@ def build_instructions(knowledge_names: list[str]) -> str:
     return text.strip() + "\n"
 
 
+def build_deepseek_domestic_prompt(knowledge_names: list[str]) -> str:
+    """Build a dedicated, SSOT-synced system prompt for DeepSeek / Kimi / Qwen / Cherry Studio / Chatbox."""
+    shared_core = extract_shared_core(SKILL_MD.read_text(encoding="utf-8"))
+    kb_list = "、".join(f"`{name}`" for name in sorted(knowledge_names))
+
+    text = f"""# 科研-现在就出发（Research, Let's Go!）— DeepSeek 与国产推理大模型专属系统提示词
+
+> 本文件由 `scripts/build_chatgpt_pack.py` 从根仓库单一真源 `SKILL.md` 自动生成并校验，专门适配 **DeepSeek-V3 / V4 / R1-Reasoner、Kimi、Qwen、GLM** 等国产底座在 Cherry Studio、Chatbox、API 知识库及网页智能体中的使用（若使用本地命令行 **DeepSeek Harness (`dsh`)**，请直接运行 `bash scripts/install.sh --target deepseek-harness` 软链原生 `SKILL.md`）。
+
+{shared_core}
+
+---
+
+## 五、国产推理大模型专项行为校准（DeepSeek / Kimi / Qwen 必守）
+
+1. **严防 `<think>` 思维链掏空正式正文（Anti-CoT Shrinkage）**：
+   - 若当前开启深度思考（`<think>...</think>`），内部推演绝不能替代正式正文输出！
+   - 全文 `_Brief.md` 的「核心内容概览」必须写出 **4 段完整学术书面语自然段**，并附完整 ```` ```bibtex ```` 引用块；
+   - 全文 `_Notes.md` 正文非空白字数必须 **≥ 1000 字**，完整包含局部符号表、显式假设 `A1–An`、表格算术交叉复核、**贡献→方法→证据三联归因表**与 **`CRITICAL/MAJOR/MINOR` 分级审稿表**（严禁以“思考过程已分析”为由输出残缺提纲）。
+2. **严禁中文「基金申报书腔 / 科技通稿腔」**：
+   - 严禁出现“赋能、抓手、颠覆性、划时代、闭环生态、痛点难点、深度融合、总而言之、综上所述、毫无疑问”等公文套话；所有判断一律用可核查的机制描述、物理/数学条件与 `[Sec/Tab/Eq]` 原文锚点替代（详见 `deepseek-domestic-tuning.md` 与 `humanizer-style.md`）。
+3. **挂载知识库与按需独立代码块交付**：
+   - 作答前先检索已挂载的知识库文件（{kb_list}）；
+   - 单点公式/图表答疑直接带 `[Sec/Tab/Eq]` 锚点精炼作答，不套用长模板；
+   - Stage 2/3 按需输出独立 `markdown` 代码块（顶部带严格合规 YAML Frontmatter，`status` 遵循 `skimmed -> deep-read -> cited / dropped`），文末附 2 行本地 Obsidian 保存路径与 `Domains/<领域>.md` 更新提示。
+"""
+    return text.strip() + "\n"
+
+
 def collect_expected_knowledge() -> dict[str, Path]:
     ref_dir = SKILL_ROOT / "references"
     expected: dict[str, Path] = {}
@@ -94,11 +124,14 @@ def run_check() -> None:
         raise SystemExit(
             f"Error: Generated instructions are {len(expected_instructions)} chars (> {CHATGPT_CHAR_LIMIT})."
         )
+    expected_deepseek = build_deepseek_domestic_prompt(sorted(expected_knowledge))
 
     inst_path = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
     mismatches: list[str] = []
     if not inst_path.exists() or inst_path.read_text(encoding="utf-8") != expected_instructions:
         mismatches.append("CUSTOM_GPT_INSTRUCTIONS.md is missing or out of sync with SKILL.md")
+    if not DEEPSEEK_PROMPT_PATH.exists() or DEEPSEEK_PROMPT_PATH.read_text(encoding="utf-8") != expected_deepseek:
+        mismatches.append("adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md is missing or out of sync with SKILL.md")
 
     actual_names = {p.name for p in KNOWLEDGE_DIR.glob("*.md")} if KNOWLEDGE_DIR.exists() else set()
     if actual_names != set(expected_knowledge):
@@ -156,6 +189,10 @@ def run_build() -> None:
     inst_path = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
     inst_path.write_text(instructions, encoding="utf-8")
 
+    deepseek_prompt = build_deepseek_domestic_prompt(copied)
+    DEEPSEEK_PROMPT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DEEPSEEK_PROMPT_PATH.write_text(deepseek_prompt, encoding="utf-8")
+
     print(
         json.dumps(
             {
@@ -164,6 +201,8 @@ def run_build() -> None:
                 "instructions_path": str(inst_path),
                 "instructions_chars": char_count,
                 "limit": CHATGPT_CHAR_LIMIT,
+                "deepseek_prompt_path": str(DEEPSEEK_PROMPT_PATH),
+                "deepseek_prompt_chars": len(deepseek_prompt),
                 "knowledge_dir": str(KNOWLEDGE_DIR),
                 "knowledge_files": copied,
             },

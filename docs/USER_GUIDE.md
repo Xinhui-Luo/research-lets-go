@@ -30,22 +30,25 @@
 
 所有文件真源都在你克隆下来的仓库根目录（下文统一用 `<SKILL_DIR>` 表示，例如 `./research-lets-go`）。改一处核心规范，本地三端自动生效，ChatGPT 端运行打包脚本即可同步。
 
-### 1. Antigravity（反重力）/ Claude Code（CC）/ OpenAI Codex CLI（一键软链）
+### 1. DeepSeek Harness (`dsh`) / Antigravity / Claude Code / OpenAI Codex CLI（一键软链）
 
 本地终端直接运行：
 
 ```bash
-# 一次性全局安装到 Antigravity + Claude Code + Codex CLI（推荐）
+# 一次性全局安装到 DeepSeek Harness + Antigravity + Claude Code + Codex CLI（推荐）
 bash <SKILL_DIR>/scripts/install.sh --target all --scope global
 ```
 
 如果只想装到单个平台，把 `--target` 换成对应名字即可：
 
 ```bash
+# 只装到 DeepSeek Harness（软链到 ~/.dsh/skills 和 ~/.agents/skills，详见 adapters/deepseek-harness/README.md）
+bash <SKILL_DIR>/scripts/install.sh --target deepseek-harness --scope global
+
 # 只装到 Antigravity（软链到 ~/.agents/skills 和 ~/.gemini/config/skills）
 bash <SKILL_DIR>/scripts/install.sh --target antigravity --scope global
 
-# 只装到 Claude Code（软链到 ~/.claude/skills）
+# 只装到 Claude Code（软链到 ~/.claude/skills 与 ~/.claude/agents）
 bash <SKILL_DIR>/scripts/install.sh --target claude-code --scope global
 
 # 只装到 Codex CLI（软链到 ~/.codex/skills 和 ~/.agents/skills）
@@ -72,8 +75,9 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 随后按 4 步配置：
 1. 在 ChatGPT 新建 **Custom GPT**（建议命名：`科研-现在就出发 · Research, Let's Go!`）或新建 **Project**；
 2. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/CUSTOM_GPT_INSTRUCTIONS.md`，全文粘贴到 **Instructions**（脚本已自动控制字数在 8000 字符以内，与本地 `SKILL.md` 严格同源）；
-3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 12 个 `.md` 文件**全选上传到 **Knowledge / Files**（远低于 ChatGPT 20 文件上限）；
+3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 13 个 `.md` 文件**全选上传到 **Knowledge / Files**（远低于 ChatGPT 20 文件上限）；
 4. 勾选 **Web Search**（用于 Stage 1 实时检索验真）与 **Code Interpreter**（可选，支持直接打包下载 `.md` 文件拖进 Obsidian）。
+5. **Cherry Studio / Chatbox / DeepSeek 与国产 API 知识库用户**：请直接使用自动同步生成的 `<SKILL_DIR>/adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md` 作为系统提示词（已内置国产推理模型防 `<think>` 缩水与防公文套话校准），详见 [DeepSeek Harness 与国产模型专属接入说明](../adapters/deepseek-harness/README.md)。
 
 ---
 
