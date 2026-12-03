@@ -4,6 +4,14 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.2] - 2026-12-03
+
+### Added
+- **First-Class Kimi Code (`kimi` / `kimi-code`) & ZCode (`Z.ai` / GLM) Native Adapters (`adapters/kimi/`, `adapters/zcode/`, `scripts/install.sh`)**:
+  - Added `--target kimi` (aliases `kimi-code`, `kimi-cli`) in `scripts/install.sh` to symlink `SKILL.md` into `~/.kimi/skills/` and `~/.kimi-code/skills/` (or project `.kimi*`), plus 4 permission-locked (`disallowedTools: [Write, Edit]`) custom `rlg-*` subagents into `agents/`;
+  - Added `--target zcode` (aliases `glm`, `zai`) in `scripts/install.sh` to symlink `SKILL.md` into `~/.zcode/skills/` (or project `.zcode/skills/`) and register 4 `rlg-*` specialist subagents into `~/.zcode/agents/` (**Settings → Subagents**), and included both targets in `--target all`;
+  - Expanded `references/deepseek-domestic-tuning.md`, `references/subagent-orchestration.md`, and `DEEPSEEK_SYSTEM_PROMPT.md` with Kimi long-context blind-review calibration (preventing overly diplomatic reviews on 40-page PDFs) and GLM prose-paragraph anti-fragmentation rules (preventing bullet-only `_Brief` overviews).
+
 ## [1.5.1] - 2026-12-02
 
 ### Added

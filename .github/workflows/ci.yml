@@ -59,6 +59,10 @@ jobs:
           assert "$research-lets-go" in oa_yaml and "display_name:" in oa_yaml
           cc_agents = sorted(p.name for p in pathlib.Path("adapters/claude-code/agents").glob("rlg-*.md"))
           assert len(cc_agents) == 4, f"Expected 4 Claude Code subagents, got {cc_agents}"
+          kimi_agents = sorted(p.name for p in pathlib.Path("adapters/kimi/agents").glob("rlg-*.md"))
+          assert len(kimi_agents) == 4, f"Expected 4 Kimi subagents, got {kimi_agents}"
+          zcode_agents = sorted(p.name for p in pathlib.Path("adapters/zcode/agents").glob("rlg-*.md"))
+          assert len(zcode_agents) == 4, f"Expected 4 ZCode subagents, got {zcode_agents}"
           assert pathlib.Path("references/subagent-orchestration.md").exists()
           assert pathlib.Path("references/deepseek-domestic-tuning.md").exists()
           dsh_patch = pathlib.Path("adapters/deepseek-harness/cordis.patch.example.yml").read_text(encoding="utf-8")
@@ -1012,7 +1016,7 @@ jobs:
               bib_text = bib_out.read_text(encoding="utf-8")
               assert "@article{cand2026," in bib_text and "@misc{cand2026b," in bib_text, bib_text
 
-              # 17. v1.5.1 DeepSeek Harness (`dsh`) installer symlink check (project scope `.dsh/skills` & `.agents/skills`)
+              # 17. v1.5.1-v1.5.2 Domestic Harnesses (`deepseek-harness`, `kimi`, `zcode`) installer symlink checks
               dsh_proj = tmp_path / "dsh_project"
               dsh_proj.mkdir()
               subprocess.run(
@@ -1021,6 +1025,21 @@ jobs:
               )
               assert (dsh_proj / ".dsh/skills/research-lets-go/SKILL.md").exists()
               assert (dsh_proj / ".agents/skills/research-lets-go/SKILL.md").exists()
+
+              subprocess.run(
+                  ["bash", "scripts/install.sh", "--target", "kimi", "--scope", "project", "--project-dir", str(dsh_proj)],
+                  check=True,
+              )
+              assert (dsh_proj / ".kimi/skills/research-lets-go/SKILL.md").exists()
+              assert (dsh_proj / ".kimi-code/skills/research-lets-go/SKILL.md").exists()
+              assert (dsh_proj / ".kimi-code/agents/rlg-blind-peer-reviewer.md").exists()
+
+              subprocess.run(
+                  ["bash", "scripts/install.sh", "--target", "zcode", "--scope", "project", "--project-dir", str(dsh_proj)],
+                  check=True,
+              )
+              assert (dsh_proj / ".zcode/skills/research-lets-go/SKILL.md").exists()
+              assert (dsh_proj / ".zcode/agents/rlg-attribution-auditor.md").exists()
 
               print("ALL REGRESSION TESTS PASSED.")
           PY

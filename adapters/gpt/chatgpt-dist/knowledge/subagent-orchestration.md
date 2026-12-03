@@ -11,6 +11,8 @@
 | 运行平台 / 宿主环境 | 原生子智能体派生工具 | UI 并发状态展示方式 | 降级策略 |
 | :--- | :--- | :--- | :--- |
 | **DeepSeek Harness (`dsh`)**（CLI / Web 工作台，Cordis 架构） | 在同一轮并发调用 `@deepseek-ai/dsh-tool-subagent` 暴露的 `subagent` 工具（显式传入 `description: "<角色图标+职责>"`、`prompt` 自包含任务书与 `run_in_background: true`，详见 [deepseek-domestic-tuning.md](./deepseek-domestic-tuning.md)） | 会话轨迹实时展示多条 `Tool call · subagent · <description>` 并行执行状态 | 若当前 Profile 未挂载 `dsh-tool-subagent` 则单线程顺序执行 |
+| **Kimi Code (`kimi` / `kimi-code`)** | 在同一轮通过 `Agent` 工具并发委派已注册至 `~/.kimi-code/agents/` 的 `rlg-*` 只读专家子智能体（均已配置 `disallowedTools: [Write, Edit]`） | 终端与工作台实时展示多个隔离 Subagent 并行运行进度 | 若禁用子代理则单线程顺序执行 |
+| **ZCode（Z.ai / 智谱 GLM 工作台）** | 在同一轮并发委派已注册至 `~/.zcode/agents/`（Settings → Subagents）的 `rlg-*` 只读专家子智能体或 `Explore` 代理 | ZCode 界面实时显示多个子智能体并行分析卡片 | 同上 |
 | **OpenAI Codex**（ChatGPT 桌面端 Codex / CLI / IDE 插件） | 在同一轮并发调用 `spawn_agent`（配合 `wait` 收集结果） | 输入框上方与 `/subagents` 面板实时显示多个独立线程工作 | 若当前沙箱禁用子代理则单线程顺序执行 |
 | **Claude Code**（CLI / IDE） | 在同一条响应中并发调用多个 `Task` / `Agent` 工具（优先调用已注册的 `rlg-*` 只读专家代理或 `general-purpose`） | 终端实时显示多个并行 `Task (...)` 进度条与各自工具流 | 同上 |
 | **Antigravity** | 在同一轮并发调用多个 `invoke_subagent`（只读分析用 `TypeName="research"`，需运行检索脚本用 `TypeName="self"`，显式设置清晰的 `Role` 名称） | 界面实时展示多个命名子智能体并发运行卡片 | 同上 |

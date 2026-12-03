@@ -1,10 +1,10 @@
-# DeepSeek Harness (`dsh`) 与国产推理大模型专项校准指南（Domestic Model & Harness Tuning）
+# 国产三大主力智能体生态（DeepSeek Harness · Kimi Code · ZCode/GLM）专项校准指南
 
-本手册专门针对 **DeepSeek Harness（`dsh` / Cordis 架构）** 及国产主力大模型（**DeepSeek-V3 / V4 / R1-Reasoner、Kimi k2、Qwen3 / Qwen-Max、GLM** 等）在执行学术精读、文献检索与 Obsidian 落盘时的底层行为特征进行定向调优，解决国产模型直接套用海外通用提示词常见的四类水土不服问题。
+本手册专门针对 **DeepSeek Harness（`dsh` / Cordis 架构）**、**Kimi Code（`kimi` / `kimi-code`）**、**ZCode（Z.ai / 智谱 GLM 智能体工作台）** 及对应国产主力底座（**DeepSeek-V3 / V4 / R1、Kimi k2 / Thinking、GLM-5.x / 4.x、Qwen**）在执行学术精读、文献检索与 Obsidian 落盘时的底层行为特征进行定向调优，解决国产模型直接套用海外通用提示词常见的水土不服问题。
 
 ---
 
-## 一、针对国产推理模型的四项专项行为校准
+## 一、针对国产主力底座的五项专项行为校准
 
 ### 1. 防 `<think>` 思维链掏空正式正文（Anti-CoT Body Shrinkage — 极重要！）
 DeepSeek-R1 / V3-Thinking、QwQ、Kimi-Thinking 等推理模型习惯在 `<think>...</think>` 内部完成详尽的公式核验、算术交叉核对与审稿挑刺，随后在正式输出区把结论压缩成寥寥几句提纲（导致正文不足 1000 字或漏掉必选核验表，被 `save_to_obsidian.py` 防缩水门禁拦截）。
@@ -31,17 +31,20 @@ DeepSeek-R1 / V3-Thinking、QwQ、Kimi-Thinking 等推理模型习惯在 `<think
   1. 在 Bash 工具中使用**单引号定界符 Heredoc**（`cat <<'RLG_EOF' > /tmp/rlg_<stem>_notes.md`）原样写入临时文件，避免任何反斜杠 `$` 或 LaTeX 公式被 Shell 二次展开；
   2. 紧接着调用 `python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-doc ...` 完成严格 YAML、身份防撞与文风门禁落盘，最后清理 `/tmp/rlg_*` 临时文件。
 
-### 4. 模型采样与推理参数建议（供 `dsh` Profile 配置参考）
+### 4. Kimi 与智谱 GLM 底座专属输出偏差修正
+- **Kimi 系列（`kimi-k2` / `kimi-thinking`）防「长文面面俱到却审稿温和化」**：Kimi 读取数十页长 PDF 含附录能力突出，但容易顺着作者行文罗列过多工程细枝末节，导致第 6 节同行评审过于客气委婉。执行深度精读时必须调用隔离上下文的 `rlg-blind-peer-reviewer` 盲审子智能体，优先聚焦「缺失同构基线、未剥离外围增益、正文与表格数字矛盾」等 `CRITICAL / MAJOR` 实质缺陷；
+- **智谱 GLM 系列（`GLM-5.x` / `GLM-4.x` / `ZCode`）防「列表碎片化触发 `_Brief` 段落门禁」**：GLM 偏好将段落自动拆分为 `1. / 2. / -` 短句列表；而 `save_to_obsidian.py` 强制要求全文 `_Brief.md` 第 2 节包含至少 2 段完整自然段。因此撰写 `_Brief.md`「核心内容概览」时，**必须输出 4 段连贯完整的学术书面语自然段，严禁拆成纯项目符号列表**。
+
+### 5. 模型采样与推理参数建议（供本地 Profile 与 API 配置参考）
 - **Stage 1 找文献 / Stage 2 精读与算术审计 / `L0` 底层仿真参数提取**：推荐 `temperature: 0.2`（若使用推理模型开启标准思考模式，`maxTokens >= 12288`），优先保障公式符号、DOI 编号与表格数字零幻觉；
 - **Stage 4 跨论文找 Gap 与五维立题发散**：可适度调至 `temperature: 0.5–0.6`，配合独立盲审子智能体过滤伪创新。
 
 ---
 
-## 二、DeepSeek Harness (`dsh`) 原生子智能体调用规范
+## 二、国产三大智能体宿主（`dsh` · `Kimi Code` · `ZCode`）原生子智能体调用规范
 
-DeepSeek Harness 基于 **Cordis** 插件微内核构建，通过 `@deepseek-ai/dsh-tool-subagent` 向模型暴露原生的 **`subagent`** 委派工具（默认 `toolName: "subagent"`，底层对接 `subagent-spawn-in-process` 等隔离运行时）。
-
-当检测到当前工具列表包含 `subagent` 工具且处于四类重型任务（Stage 1 找文献、从零开题逆向降维、Stage 2B/2C 深度精读盲审、Stage 4 跨论文立题）时，主线程按以下参数契约**并发调用 `subagent`**：
+### 1. DeepSeek Harness (`dsh`) — `@deepseek-ai/dsh-tool-subagent`
+DeepSeek Harness 基于 **Cordis** 插件微内核构建，通过 `@deepseek-ai/dsh-tool-subagent` 向模型暴露原生的 **`subagent`** 委派工具（默认 `toolName: "subagent"`，底层对接 `subagent-spawn-in-process` 隔离运行时）。处于四类重型任务时，主线程按以下参数契约**并发调用 `subagent`**：
 
 ```json
 {
@@ -54,3 +57,9 @@ DeepSeek Harness 基于 **Cordis** 插件微内核构建，通过 `@deepseek-ai/
 - **`description` 必填规范**：直接以 `角色图标 + 英文/中文职责简称` 开头，使 `dsh` 会话轨迹清晰呈现 `Tool call · subagent · 🦸 Attribution-Auditor` 与 `Tool call · subagent · 👨‍🍳 Blind-Peer-Reviewer` 多路并行状态；
 - **无历史继承提醒**：`subagent-spawn-in-process` 创建全新空白子会话，不继承父会话上下文，`prompt` 必须写全 PDF/笔记绝对路径、`input_scope` 与课题记忆约束；
 - **单写者锁**：所有 `subagent` 实例仅做只读分析或写 `/tmp/rlg_*.json`，最终统一由父会话（Coordinator）调用一次 `save_to_obsidian.py` 写入 Obsidian。
+
+### 2. Kimi Code (`kimi-cli` / `kimi-code`) — `Agent` 工具与权限受限 `rlg-*` 子智能体
+运行 `bash scripts/install.sh --target kimi` 后，技能已挂载至 `~/.kimi/skills/` 与 `~/.kimi-code/skills/`，同时在 `agents/` 目录注册了 4 位通过 `disallowedTools: [Write, Edit]` 物理禁写知识库的专属子智能体（`rlg-attribution-auditor`、`rlg-blind-peer-reviewer`、`rlg-literature-critic`、`rlg-baseline-hunter`）。在重型阶段主会话通过 `Agent` 工具在同一轮并发委派上述子智能体即可。
+
+### 3. ZCode（Z.ai / 智谱 GLM ADE）— `.zcode/agents/rlg-*.md` 并发子智能体
+运行 `bash scripts/install.sh --target zcode` 后，技能挂载至 `~/.zcode/skills/`，4 位专属只读子智能体挂载至 `~/.zcode/agents/`（可在 **Settings → Subagents** 查看）。主会话在重型阶段直接并发委派对应 `rlg-*`（或内置只读 `Explore`）子智能体完成隔离核验与盲审，汇总后由主会话统一调用 `save_to_obsidian.py` 落盘。

@@ -2,7 +2,7 @@
 
 > 本指令核心规则直接从仓库真源 `SKILL.md` 自动抽取，与本地 Antigravity / Claude Code / Codex 端严格一致。
 
-面向科研入门与跨方向研究者的**全前半程科研协作团与 Obsidian 知识库管家 Skill**（找文献 → 从零开题逆向降维与基础数据寻源 → 速览/精读与归因审计 → 单点答疑 → 组会导师演练 → 跨论文横评找 Gap 与立题 MVP ＋ 课题记忆/每日总结/周复盘/跨专业悬停词典）。全端（DeepSeek Harness `dsh` / Antigravity / Claude Code / Codex CLI / ChatGPT 与国产推理模型）共用以下同一套核心规则。
+面向科研入门与跨方向研究者的**全前半程科研协作团与 Obsidian 知识库管家 Skill**（找文献 → 从零开题逆向降维与基础数据寻源 → 速览/精读与归因审计 → 单点答疑 → 组会导师演练 → 跨论文横评找 Gap 与立题 MVP ＋ 课题记忆/每日总结/周复盘/跨专业悬停词典）。全端（DeepSeek Harness `dsh` / Kimi Code / ZCode `GLM` / Antigravity / Claude Code / Codex CLI / ChatGPT）共用以下同一套核心规则。
 
 ## 一、核心招牌：贡献 → 方法 → 证据 三联溯源与归因纪律
 

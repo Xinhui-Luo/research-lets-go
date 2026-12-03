@@ -12,7 +12,7 @@
 <p align="center">
   <img alt="Co-Management: Paper Reading x Obsidian Vault" src="https://img.shields.io/badge/Methodology-Paper_Reading_%C3%97_Obsidian_Co--Management-7c3aed" />
   <img alt="Agent Skills Spec" src="https://img.shields.io/badge/Agent_Skills-SKILL.md_Spec-2ea44f" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-DeepSeek_Harness_%7C_Antigravity_%7C_Claude_Code_%7C_Codex_%7C_ChatGPT-0969da" />
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-DeepSeek_Harness_%7C_Kimi_Code_%7C_ZCode_%7C_Antigravity_%7C_Claude_Code_%7C_Codex_%7C_ChatGPT-0969da" />
   <img alt="Obsidian" src="https://img.shields.io/badge/Obsidian-Zero_Plugins_Native_Bases-6f42c1" />
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue" />
 </p>
@@ -78,8 +78,8 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - When an advisor rejects a frontier paper as *"too complex—start from foundational data and minimal bottom-layer simulation"*, peels off stacked modules, traces high-citation foundational root papers &amp; public datasets/benchmarks via `search_papers.py baseline-hunt`, classifies the problem into `Type-A (Public Canonical Toy Dataset)`, `Type-B (Canonical Plant &amp; Standard Test Scenario)`, or `Type-C (Synthetic Ground-Truth Generator)`, and saves a verifiable **L0 Minimal Simulation Spec** into `02_My_Ideas/Sparks/`.
 6. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
    - Bridges undergraduate-to-graduate domain switches by pairing **5-second black-box I/O intuition** with **source-domain structural analogies** anchored to your prior background in `Research_Memory.md` (with explicit analogy breakdown boundaries &amp; cross-field *False Friends* alerts), saving reusable hover-preview concept cards in `01_AI_Papers/Concepts/`.
-7. **Adaptive Native Parallel Subagent Orchestration &amp; DeepSeek Harness (`dsh`) Support (`references/subagent-orchestration.md`, `adapters/deepseek-harness/`)**:
-   - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent` + `cordis.patch.yml`), OpenAI Codex (`spawn_agent`), Claude Code (`Task` / `rlg-*` subagents), and Antigravity (`invoke_subagent`)**—plus dedicated domestic reasoning-model tuning (`references/deepseek-domestic-tuning.md` &amp; `DEEPSEEK_SYSTEM_PROMPT.md`) preventing `<think>` CoT body shrinkage and Chinese grant-proposal clichés.
+7. **Adaptive Native Parallel Subagent Orchestration Across Global &amp; Domestic Harnesses (`DeepSeek Harness`, `Kimi Code`, `ZCode`, `Codex`, `Claude Code`, `Antigravity`)**:
+   - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent`), Kimi Code (`~/.kimi-code/agents/rlg-*.md`), ZCode (`~/.zcode/agents/rlg-*.md`), OpenAI Codex (`spawn_agent`), Claude Code (`Task` / `rlg-*`), and Antigravity (`invoke_subagent`)**—plus dedicated tuning (`references/deepseek-domestic-tuning.md`) for DeepSeek, Kimi, and GLM models.
 8. **Single Source of Truth Across Local &amp; ChatGPT**:
    - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
 

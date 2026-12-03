@@ -30,12 +30,12 @@
 
 所有文件真源都在你克隆下来的仓库根目录（下文统一用 `<SKILL_DIR>` 表示，例如 `./research-lets-go`）。改一处核心规范，本地三端自动生效，ChatGPT 端运行打包脚本即可同步。
 
-### 1. DeepSeek Harness (`dsh`) / Antigravity / Claude Code / OpenAI Codex CLI（一键软链）
+### 1. DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex CLI（一键软链）
 
 本地终端直接运行：
 
 ```bash
-# 一次性全局安装到 DeepSeek Harness + Antigravity + Claude Code + Codex CLI（推荐）
+# 一次性全局安装到 DeepSeek Harness + Kimi Code + ZCode + Antigravity + Claude Code + Codex CLI（推荐）
 bash <SKILL_DIR>/scripts/install.sh --target all --scope global
 ```
 
@@ -44,6 +44,12 @@ bash <SKILL_DIR>/scripts/install.sh --target all --scope global
 ```bash
 # 只装到 DeepSeek Harness（软链到 ~/.dsh/skills 和 ~/.agents/skills，详见 adapters/deepseek-harness/README.md）
 bash <SKILL_DIR>/scripts/install.sh --target deepseek-harness --scope global
+
+# 只装到 Kimi Code（软链技能到 ~/.kimi/skills、~/.kimi-code/skills 并注册 4 位禁写 rlg-* 子智能体）
+bash <SKILL_DIR>/scripts/install.sh --target kimi --scope global
+
+# 只装到 ZCode / 智谱 GLM（软链技能到 ~/.zcode/skills 并注册 4 位 rlg-* 子智能体到 ~/.zcode/agents）
+bash <SKILL_DIR>/scripts/install.sh --target zcode --scope global
 
 # 只装到 Antigravity（软链到 ~/.agents/skills 和 ~/.gemini/config/skills）
 bash <SKILL_DIR>/scripts/install.sh --target antigravity --scope global

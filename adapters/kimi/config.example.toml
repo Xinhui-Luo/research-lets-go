@@ -1,0 +1,5 @@
+# Kimi Code (`~/.kimi-code/config.toml` 或 `~/.kimi/config.toml`) 子智能体可选参考配置
+# Kimi Code 默认允许子智能体运行最长 2 小时；执行多路文献检索与超长 PDF 独立盲审时保持默认或按需参考如下设置：
+
+[subagent]
+timeout_ms = 7200000
