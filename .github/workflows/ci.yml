@@ -1041,5 +1041,109 @@ jobs:
               assert (dsh_proj / ".zcode/skills/research-lets-go/SKILL.md").exists()
               assert (dsh_proj / ".zcode/agents/rlg-attribution-auditor.md").exists()
 
+              # 18. Search Precision Upgrades (`locate`, OpenAlex `title_and_abstract.search`, `block_coverage` gate, `--exclude`)
+              blocks_2 = sp_mod.parse_concept_blocks(["control barrier function|CBF", "spacecraft|on-orbit servicing"])
+              oa_flt = sp_mod.compile_openalex_search_filters(
+                  None, blocks_2, exclude_terms=["medical", "cerebral blood flow"], field_scope="title_and_abstract"
+              )
+              assert len(oa_flt) == 2, oa_flt
+              assert oa_flt[0] == 'title_and_abstract.search:("control barrier function" OR CBF)', oa_flt
+              assert 'NOT (medical OR "cerebral blood flow")' in oa_flt[1], oa_flt
+              ax_excl_q = sp_mod.compile_query_for_source(None, blocks_2, "arxiv", exclude_terms=["medical|clinical"])
+              assert "ANDNOT (all:medical OR all:clinical)" in ax_excl_q, ax_excl_q
+
+              # Hyphen compound safety: 'on-orbit' must NOT match plain 'orbit'
+              assert sp_mod._term_matches_text("on-orbit", "autonomous on-orbit servicing", sp_mod._stemmed_token_set("autonomous on-orbit servicing")) is True
+              assert sp_mod._term_matches_text("on-orbit", "low earth orbit determination", sp_mod._stemmed_token_set("low earth orbit determination")) is False
+
+              # Post-dedup block_coverage gate + --exclude + title-hit ranking
+              noisy_pool = [
+                  {
+                      "title": "Cerebral Blood Flow (CBF) Monitoring in Clinical Stroke Patients",
+                      "authors": ["Med One"],
+                      "year": 2025,
+                      "venue": "Stroke Journal",
+                      "doi": "10.1000/med.1",
+                      "abstract": "Clinical medical study of CBF on-orbit hospital.",
+                      "citation_count": 900,
+                      "verified_by": ["crossref"],
+                      "best_rank": 1,
+                  },
+                  {
+                      "title": "Control Barrier Functions: Theory and Applications for Ground Vehicles",
+                      "authors": ["Auto One"],
+                      "year": 2019,
+                      "venue": "ECC",
+                      "doi": "10.1000/ctrl.1",
+                      "abstract": "General control barrier function quadratic program for highway driving.",
+                      "citation_count": 3500,
+                      "verified_by": ["openalex", "crossref"],
+                      "best_rank": 1,
+                  },
+                  {
+                      "title": "Guaranteed Safe Spacecraft Docking With Control Barrier Functions",
+                      "authors": ["Aero Lead"],
+                      "year": 2024,
+                      "venue": "JGCD",
+                      "doi": "10.1000/aero.1",
+                      "abstract": "Safe autonomous spacecraft docking using control barrier functions.",
+                      "citation_count": 60,
+                      "verified_by": ["openalex"],
+                      "best_rank": 3,
+                  },
+              ]
+              gated_recs, gate_meta = sp_mod.filter_and_annotate_search_records(
+                  noisy_pool,
+                  blocks=blocks_2,
+                  clean_q="",
+                  exclude_terms=["medical", "clinical"],
+                  strict_blocks=False,
+              )
+              assert gate_meta["excluded_count"] == 1, gate_meta
+              assert gate_meta["filtered_low_relevance_count"] == 1, gate_meta
+              ranked_prec = sp_mod.rank_records(gated_recs, sort="balanced")
+              assert len(ranked_prec) == 1 and ranked_prec[0]["doi"] == "10.1000/aero.1", ranked_prec
+              assert ranked_prec[0]["block_coverage"] == 1.0 and ranked_prec[0]["title_hit_ratio"] == 1.0
+
+              # Acronym-to-title-initials & known-item `score_locate_candidate`
+              assert sp_mod.acronym_matches_title(
+                  "MADHP",
+                  "Morphology-aware decoupled hierarchical planning for multi-legged space robots navigation on discontinuous spacecraft surfaces",
+              ) is True
+              loc_target = {
+                  "title": "Morphology-aware decoupled hierarchical planning for multi-legged space robots navigation on discontinuous spacecraft surfaces",
+                  "authors": ["Shilin Zhang", "Binbin Zhang"],
+                  "first_author_surname": "zhang",
+                  "year": 2026,
+                  "venue": "Aerospace Science and Technology",
+                  "doi": "10.1016/j.ast.2026.112933",
+                  "abstract": "This paper proposes MADHP for multi-legged space robots.",
+                  "citation_count": 5,
+              }
+              loc_wrong = {
+                  "title": "Hierarchical planning for multi-UAV formation",
+                  "authors": ["Other Author"],
+                  "first_author_surname": "author",
+                  "year": 2023,
+                  "venue": "Other",
+                  "doi": "10.1000/wrong.1",
+                  "abstract": "UAV planning.",
+                  "citation_count": 50,
+              }
+              sc_t = sp_mod.score_locate_candidate(loc_target, "MADHP multi-legged spacecraft", author_hint="Zhang", year_hint=2026)
+              sc_w = sp_mod.score_locate_candidate(loc_wrong, "MADHP multi-legged spacecraft", author_hint="Zhang", year_hint=2026)
+              assert sc_t["match_confidence"] == "HIGH" and sc_t["locate_score"] > sc_w["locate_score"] + 0.5, (sc_t, sc_w)
+
+              exp_q = run_cmd([
+                  "python3", "scripts/search_papers.py", "export-queries",
+                  "--blocks", "control barrier function|CBF", "spacecraft|satellite",
+                  "--exclude", "medical|clinical",
+                  "--zh-blocks", "控制障碍函数|安全滤波", "航天器|卫星",
+                  "--zh-exclude", "医学|临床",
+              ])
+              assert 'NOT ("medical" OR "clinical")' in exp_q["paste_ready_queries"]["web_of_science"], exp_q
+              assert 'AND NOT TITLE-ABS-KEY("medical" OR "clinical")' in exp_q["paste_ready_queries"]["scopus"], exp_q
+              assert "- ('医学' + '临床')" in exp_q["paste_ready_queries"]["cnki_professional"], exp_q
+
               print("ALL REGRESSION TESTS PASSED.")
           PY

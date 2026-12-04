@@ -34,7 +34,7 @@ description: >-
 | 阶段 / 用户需求信号 | 模式与交付物 | 自动调度角色（仅 2–3 位） |
 | :--- | :--- | :--- |
 | **单点细节答疑 · 问某个公式 / 图表 / 局部数据或概念**（“Eq.(4) 怎么推的？”“Table 6 这行什么意思？”） | **轻量直答模式（零模板负担）**：直接结合原文证据定位锚点 `[Sec/Tab/Eq]` 在对话框简明严谨作答，**不套用整篇精读模板，也不强制写盘生成 `.md` 文件**（仅用户明确要求记入笔记或建概念卡时才落盘） | 🦸 superhero（核验公式/数据）＋ 🐰 纯良小白兔 / 🦊 小狐狸（衔接前置概念） |
-| **Stage 1 · 找文献 / 模糊方向摸底 / 点子查重排雷**（“帮我找 XX 方向的论文”“我想做 XX 有没有人做过”） | **四步漏斗找文献**（详见 [literature-search.md](./references/literature-search.md)）：`probe` 锚定英文学术术语→概念块双路正交检索→种子双向滚雪球（`snowball`）→四源验真去噪→写入 `Domains/<领域>.md` 待读候选队列＋3 步建议阅读顺序（按需附 WOS/知网专业检索式） | ⚔️ 大将军（综述/主线/强基线）＋ 🎭 显眼包（局限/拆块查先例/同构方法）＋ 🦸 superhero（四源去重与语义剔噪）＋ 🦊 老狐狸（定格局/筛伪创新） |
+| **Stage 1 · 找文献（先分流「找特定单篇」vs「调研方向/查重」）** | **已知残缺标题/缩写/作者找特定某篇**：直走 **`locate` 单篇精准定位**（锁标题字段＋首字母缩写对齐，1 步返回 Top 1–3，严禁跑宽搜倒废论文）；**调研方向 / 点子查重**（[literature-search.md](./references/literature-search.md)）：`probe` 锚定术语→`--blocks` 标题摘要严交集与 `--exclude` 排噪→`snowball` 滚雪球→`block_coverage` 硬筛入 `Domains/<领域>.md` 待读队列 | 单篇定位派 🦸 superhero；方向调研派 ⚔️ 大将军 ＋ 🎭 显眼包 ＋ 🦸 superhero ＋ 🦊 老狐狸 |
 | **Stage 2A · 速览 / 简介 / 引用**（或只丢论文未指定模式） | **速览模式（轻量默认）**：仅出 **`<Stem>_Brief.md`**（基本信息＋核心内容概览＋学术定位＋条件式 A/B/C＋规范引用），文末一行提示可按需展开精读/组会/三件套 | ⚔️ 大将军 ＋ 🦊 老狐狸 |
 | **Stage 2B · 精读 / 方法拆解 / 审稿评价** | **精读模式**：仅出 **`<Stem>_Notes.md`**（以「贡献→方法→证据」溯源与归因审计为核心＋`CRITICAL/MAJOR/MINOR` 分级审稿＋五维延伸立题） | 🦸 superhero ＋ 👨‍🍳 掌勺大厨 ＋ 🎭 显眼包 ＋ 🦊 老狐狸 |
 | **Stage 2C · 完整精读 / 全套 / 三件套**（仅明确要求时） | **完整三件套**：一次产出互链 **`_Brief.md` ＋ `_Notes.md` ＋ `_AdvisorQA.md`** | 角色协同分工 |
@@ -67,9 +67,9 @@ description: >-
 ## 五、本地 Agent 真并行子智能体编排与 Obsidian 独占安全落盘（DeepSeek Harness `dsh` / Kimi Code / ZCode / Codex / Claude Code / Antigravity）
 
 1. **自适应轻重分离 · 真并行 Subagent 扇出协议（详见 [subagent-orchestration.md](./references/subagent-orchestration.md)，国产模型必读 [deepseek-domestic-tuning.md](./references/deepseek-domestic-tuning.md)）**：
-   - **轻量通道（强制 `0` 子智能体，主线程直回以节省额度）**：单点细节答疑、仅生成单篇 `<Stem>_Brief.md` 速览、模拟导师单题追问（每次 1 题）、`Inbox` 闪念与 `save-daily` 日结，一律由主线程直接完成；
+   - **轻量通道（强制 `0` 子智能体，主线程直回以节省额度）**：单点细节答疑、`search_papers.py locate` 单篇精准定位、仅生成单篇 `<Stem>_Brief.md` 速览、模拟导师单题追问（每次 1 题）、`Inbox` 闪念与 `save-daily` 日结，一律由主线程直接完成；
    - **重型并发通道（当前宿主具备 DeepSeek Harness `subagent`、Kimi Code `Agent`/`rlg-*`、ZCode `.zcode/agents/rlg-*`、Codex `spawn_agent`、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
-     1. **Stage 1 四步文献调研**：主线程先跑 `probe` 锚定英文术语，随即**并发派生 2 个子智能体**（`⚔️ Mainstream-Scout` 主线与雪球检索 ∥ `🎭 PriorArt-Critic` 拆块反例与先例排雷，各自输出 `/tmp/rlg_*.json`），返回后主线程跑 `dedup` 去重剔噪并统一调用 `save-candidates`；
+     1. **Stage 1 四步文献调研**（若仅找特定某篇已知论文则主线程直跑 `search_papers.py locate --query ... [--author ...] [--year ...]` 1 步命中，不派子代理）：方向调研时主线程先跑 `probe` 锚定英文术语，随即**并发派生 2 个子智能体**（`⚔️ Mainstream-Scout` 主线与雪球检索 ∥ `🎭 PriorArt-Critic` 拆块反例与先例排雷，均配 `--blocks` 与 `--exclude` 跨界排噪并各自输出 `/tmp/rlg_*.json`），返回后主线程跑 `dedup` 去重剔噪并统一调用 `save-candidates`；
      2. **从零开题逆向降维**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；

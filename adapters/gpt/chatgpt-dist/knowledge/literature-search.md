@@ -4,31 +4,38 @@
 
 ---
 
-## 一、先分清用户的 2 种找文献意图（别混成一锅）
+## 一、先分清用户的 3 种找文献意图（严禁把“找特定某篇”送进大宽搜！）
 
-| 模式 | 典型提问信号 | 核心检索目标 | 推荐交付 |
+很多检索“先搜出一堆不相关废论文、最后才定位到目标”的根源，是**把精确寻篇与方向宽搜混为一谈**。动笔调工具前先做三选一分流：
+
+| 模式 | 典型提问信号 | 核心检索策略 | 推荐交付 |
 | :--- | :--- | :--- | :--- |
-| **Mode 1A · 新方向摸底（Topic Onboarding）** | “我想了解 XX 方向”“刚进组让我看 XX，先读哪几篇？” | 理清学术真名与流派划分，找 1–2 篇权威综述 + 主线经典 + 近 2 年新波次 + 局限批评 | 写入 `Domains/<Domain>.md` 待读候选队列 ＋ **🦊 老狐狸 新手 3 步先读路线** |
+| **Mode 10 · 单篇精准定位（Known-Item Fast Locate）** | “帮我找 LoRA / MADHP 原论文”“只记得标题里有 Morphology-aware multi-legged”“找 Zhang 2026 在 AST 发的那篇” | **直走 `locate` 快通道（1 步命中，禁止跑四步宽搜！）**：锁死各引擎标题字段（OpenAlex `title.search`、Crossref `query.title`、arXiv `ti:`）＋ 缩写对标题首字母匹配（如 `MADHP` 自动对齐 `Morphology-aware decoupled hierarchical planning`）＋ 作者/年份（允许 `±1` 年预印本时差）加权 | 直接返回 **Top 1–3 精准命中**（附 `HIGH/MEDIUM` 置信度、DOI/arXiv 与开放 PDF），确认是否立即进入 Stage 2 速览/精读 |
+| **Mode 1A · 新方向摸底（Topic Onboarding）** | “我想了解 XX 方向”“刚进组让我看 XX，先读哪几篇？” | **走四步精准漏斗**：`probe` 锚定英文术语 → `--blocks` 概念块 `title_and_abstract` 严交集检索（加 `--exclude` 剔跨学科同名噪音）→ `snowball` 滚雪球 → `block_coverage` 硬筛与去重 | 写入 `Domains/<Domain>.md` 待读候选队列 ＋ **🦊 老狐狸 新手 3 步先读路线** |
 | **Mode 1B · 模糊点子查重与先例排雷（Prior-Art & Threat Check）** | “我想做 XX 结合 YY，不知道有没有人做过”“帮我看看这个想法能不能立题” | **拆开组合点子逐块查先例**：找 ① 必须对比的强基线、② 拓扑/场景最接近的单篇威胁、③ **已经做过某子模块从而否定你天真创新点的先例**、④ 邻近学科同构类比 | 写入候选队列 ＋ **「现有研究已做到哪 & 哪条天真主张已被否定」先例排雷表** |
 
 ---
 
-## 二、解决“方向模糊搜不准”的四步检索漏斗
+## 二、解决“先搜出一堆不相关论文”的四道精准检索机制
 
-避免将中文宽泛描述直接逐字翻译为 8–10 个英文单词一次性输入检索框（OpenAlex 默认全词匹配易导致零结果；arXiv 未限定逻辑关系时默认 OR 匹配易引入跨学科噪声）。统一按以下 4 步收敛：
+避免将中文宽泛描述逐字直译成一长串词袋直接宽搜（OpenAlex 顶层 `?search=` 默认搜全文正文与参考文献，顺嘴提一句就会混入高引无关老论文；Crossref `query.bibliographic` 默认按词袋 OR 匹配易漏进单泛词噪音）。如果是找**特定某篇论文**，直接用下方 `locate` 一步到位；如果是**调研整个方向**，统一按以下 4 步精准收敛：
 
 ### Step 1：探针锚定学术真名（Probe Before Search）
 1. **剥离分区与修饰词**：先把“中科院一区 / JCR Q1 / 顶刊 / 高水平 / 最新”从检索词中剥离（它们是筛选条件，绝不能当关键词送进搜索引擎）。
-2. **跑首轮探针捞真名**：本地调 `scripts/search_papers.py probe --query "<初步英文短语>"`（ChatGPT 网页端跑 1 次宽泛 Web Search），从返回结果读取真实的 **OpenAlex 标准学科主题（`discovered_topics`）、高频专业关键词（`discovered_keywords`）与候选种子论文**。
+2. **跑首轮探针捞真名**：本地调 `scripts/search_papers.py probe --query "<初步英文短语>" [--exclude "无关学科词"]`（ChatGPT 网页端跑 1 次精准短语 Web Search），从返回结果读取真实的 **OpenAlex 标准学科主题（`discovered_topics`）、高频专业关键词（`discovered_keywords`）与候选种子论文**。
    - *例*：用户说“多星一边变轨一边保激光通信”，探针会迅速揭示该问题散落在 `inter-satellite optical link PAT`、`drag-free spacecraft attitude-orbit control`、`coarse-fine pointing FSM feedforward` 与 `FOV connectivity maintenance` 四个不同术语群里。
 
-### Step 2：概念块布尔拆解 ＋ 双路 Agent 正交检索（Concept-Block Fan-Out）
-将模糊问题拆成 **2–3 个正交概念块**（严禁超过 3 个 `AND` 块），块内列 2–4 个同义词/缩写用 `|`（`OR`）连接，块间用 `AND` 组合：
+### Step 2：概念块 `title_and_abstract` 严格交集 ＋ `--exclude` 负向排噪（Concept-Block Fan-Out）
+将模糊问题拆成 **2–3 个正交概念块**（严禁超过 3 个 `AND` 块，避免把 `[载体/场景]` 与 `[核心方法]` 拆碎成泛词），块内列 2–4 个同义词/缩写用 `|`（`OR`）连接，块间用 `AND` 组合：
+- **底层三大防跑偏硬机制（`search_papers.py search` 已默认开启）**：
+  1. **OpenAlex 锁死 `title_and_abstract.search` 按块交集**：不再默认搜全文正文（彻底堵死“正文第 12 页或参考文献顺嘴提了一句 satellite 就靠 3000 引用霸榜”的无关老论文；极端需查正文时才显式传 `--fulltext`）；
+  2. **跨源 `block_coverage` 确定性覆盖率门禁与标题命中加权**：自动复核每篇候选在 `title + abstract + keywords` 中实际命中的概念块比例（2 块默认要求 `2/2` 全中，`>=3` 块默认要求至少 `N-1` 块或传 `--strict-blocks` 要求 `100%` 全中），当场剔除 Crossref / S2 仅撞上单个泛词（如 `planning`、`control`、`agent`）的跨界噪音，并给**标题全中概念块（`title_hit_ratio = 1.0`）**的切题论文显著加分置顶；
+  3. **`--exclude` 负向排除词前置拦截**：遇到跨学科高频重名缩写或泛词（如搜 `CBF` 混入脑血流量 `cerebral blood flow`、搜视觉引导混入 `medical|clinical|tumor`、搜空间控制混入地面自动驾驶 `autonomous driving|highway`），第一轮直接加 `--exclude "medical|clinical|cerebral"` 从源头一刀切净！
 - **⚔️ 大将军（主线 / 综述 / 强基线，必出）**：
   - 先跑一轮 `--reviews-only` 锁定综述或教程；再跑近 3 年主流方法与高引代表作。
 - **🎭 显眼包（反面批评 / 拆块查重 / 跨界同构，深度调研与 Mode 1B 必出）**：
   - **Mode 1A**：用 `limitations | failure | safety | latency | benchmark` 搜主流方法的硬伤与争议；
-  - **Mode 1B（关键！）**：不要只搜“A+B+C”全拼在一起的词（搜不到不代表没人做！），必须**拆开搜 A+B、B+C 以及邻近载体上的同构问题**（例如研究卫星激光保链，主动去搜引力波星座 LISA/天琴呼吸角补偿、无人机毫米波轨迹预测波束），把审稿人一定会拿来怼你的先例提前揪出来。
+  - **Mode 1B（关键！）**：不要只搜“A+B+C”全拼在一起的词（搜不到不代表没人做！），必须**拆开搜 A+B、B+C 以及邻近载体上的同构问题**，把审稿人一定会拿来怼你的先例提前揪出来。
 
 ### Step 3：种子论文双向滚雪球（1-Hop Citation Snowballing）
 关键词检索永远会漏掉“换了一套行话但做同一个物理问题”的论文。从 Step 1–2 挑出 **1–3 篇最贴题的种子论文**（DOI 或 arXiv ID），运行 `scripts/search_papers.py snowball --seeds <seed1> <seed2>`：
@@ -47,14 +54,20 @@
 ## 三、本地执行命令速查（零依赖 Python 标准库）
 
 ```bash
+# Mode 10（单篇精准定位快通道）：已知残缺标题、方法缩写、作者或年份，1 步直出目标论文（严禁绕去跑大宽搜！）
+python3 scripts/search_papers.py locate \
+  --query "MADHP multi-legged spacecraft" --author Zhang --year 2026
+
 # Step 1：模糊主题探针 —— 摸清英文学术真名、OpenAlex 主题与种子论文
 python3 scripts/search_papers.py probe \
-  --query "satellite maneuver optical inter-satellite link pointing"
+  --query "satellite maneuver optical inter-satellite link pointing" \
+  --exclude "medical|clinical"
 
-# Step 2A（⚔️ 大将军，可并行）：概念块布尔检索主线与综述
+# Step 2A（⚔️ 大将军，可并行）：概念块 title_and_abstract 严交集检索 + --exclude 跨界排噪
 python3 scripts/search_papers.py search \
   --blocks "inter-satellite optical link|laser communication|pointing acquisition tracking" \
            "attitude control|orbit maneuver|formation flying" \
+  --exclude "medical|clinical|terrestrial fiber" \
   --sources openalex,arxiv,crossref,s2 --from-year 2020 --limit 10 \
   --angle mainstream --out /tmp/scout_main.json
 

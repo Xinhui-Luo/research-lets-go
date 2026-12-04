@@ -68,8 +68,8 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
 
 1. **Contribution &rarr; Method &rarr; Evidence Attribution Tracing**:
    - Maps every claimed contribution directly to method modules and ablation tables, flagging unablated large-backbone or peripheral gains as *Attribution Unverified*.
-2. **4-Step Literature Discovery Funnel (`scripts/search_papers.py`)**:
-   - Stdlib-only CLI across **OpenAlex, arXiv, Crossref, and Semantic Scholar**: runs `probe` (anchors fuzzy topics to canonical English terms), `search --blocks` (Boolean concept blocks + prior-art checking), `snowball` (1-hop backward/forward citation chasing), and `export-queries` (paste-ready WOS, Scopus, IEEE, and CNKI strings).
+2. **High-Precision Literature Discovery &amp; Known-Item Fast Locate (`scripts/search_papers.py`)**:
+   - Stdlib-only CLI across **OpenAlex, arXiv, Crossref, and Semantic Scholar**: `locate` resolves a specific paper in one shot via title-locked queries &amp; acronym-to-initials matching; `probe` anchors fuzzy topics to canonical English terms; `search --blocks` enforces OpenAlex `title_and_abstract.search` intersections, deterministic `block_coverage` gating, title-hit ranking bonuses, and `--exclude` negative filters to eliminate single-word cross-domain noise; plus `snowball` citation chasing and `export-queries` (WOS, Scopus, IEEE, CNKI).
 3. **Demand-Driven Reading &amp; Abstract-Only Guardrail**:
    - Outputs `_Brief.md`, `_Notes.md`, or `_AdvisorQA.md` on demand; when `input_scope: "abstract-only"`, separates author claims from a full-text verification checklist and **strictly defers peer-review verdicts**.
 4. **Hardened Markdown &amp; Identity Safety (`scripts/save_to_obsidian.py`)**:

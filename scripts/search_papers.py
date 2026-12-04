@@ -8,16 +8,19 @@ Queries free, official scholarly APIs using Python stdlib only (no API keys requ
   - Semantic Scholar (https://api.semanticscholar.org/graph/v1/paper)    — influential citations, TLDR & graph fallback
 
 Capabilities inspired by open-source research skills (paper-search-pro, scholar-megasearch):
-  1. `probe`          Map a fuzzy topic into canonical English academic terms, OpenAlex topics & seed papers.
-  2. `search`         Multi-source retrieval supporting Concept-Block Boolean (`--blocks`), `--reviews-only`,
-                      meta-word stripping (`顶刊`/`Q1`/`中科院一区`), and proper per-engine syntax compilation.
-  3. `snowball`       1-hop backward (`references`) & forward (`cited_by`) citation chasing from 1-5 seed papers,
+  1. `locate`         Fast known-item lookup for a specific paper by partial/fuzzy title, acronym, author, or year
+                      (title-field locked + acronym-to-initials matching, avoiding broad-topic noise).
+  2. `probe`          Map a fuzzy topic into canonical English academic terms, OpenAlex topics & seed papers.
+  3. `search`         Multi-source retrieval with OpenAlex `title_and_abstract.search` precision filtering,
+                      Concept-Block coverage gating (`--blocks`, `--strict-blocks`), negative `--exclude` filtering,
+                      `--reviews-only`, and meta-word stripping (`顶刊`/`Q1`/`中科院一区`).
+  4. `snowball`       1-hop backward (`references`) & forward (`cited_by`) citation chasing from 1-5 seed papers,
                       highlighting multi-seed co-citation overlap (`seed_overlap`).
-  4. `verify`         Verify existence & metadata of a single paper by DOI, arXiv ID, or title (+ first author).
-  5. `dedup`          3-tier deduplication (DOI -> arXiv base ID -> first-author surname + title Jaccard >= 0.90),
+  5. `verify`         Verify existence & metadata of a single paper by DOI, arXiv ID, or title (+ first author).
+  6. `dedup`          3-tier deduplication (DOI -> arXiv base ID -> first-author surname + title Jaccard >= 0.90),
                       publisher-over-preprint merge, multi-source corroboration filter (`--min-sources`), & ranking.
-  6. `export-queries` Generate paste-ready Boolean search strings for closed databases (WOS, Scopus, IEEE, 知网 CNKI).
-  7. `baseline-hunt`  De-escalate complex topics/papers: trace high-citation foundational root papers & canonical
+  7. `export-queries` Generate paste-ready Boolean search strings for closed databases (WOS, Scopus, IEEE, 知网 CNKI).
+  8. `baseline-hunt`  De-escalate complex topics/papers: trace high-citation foundational root papers & canonical
                       public datasets / standard benchmark test cases, with domain data-paradigm classification.
 """
 
@@ -36,7 +39,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "ResearchLetsGo/1.5.2 (https://github.com/Xinhui-Luo/research-lets-go)"
+USER_AGENT = "ResearchLetsGo/1.6.0 (https://github.com/Xinhui-Luo/research-lets-go)"
 DEFAULT_TIMEOUT = 15
 
 RESOURCE_URL_PATTERN = re.compile(
@@ -152,6 +155,19 @@ def parse_concept_blocks(raw_blocks: list[str] | None) -> list[list[str]]:
     return blocks
 
 
+def parse_exclude_terms(raw_excludes: list[str] | None) -> list[str]:
+    """Parse ['medical|clinical', 'finance'] into deduplicated lowercase terms ['medical', 'clinical', 'finance']."""
+    if not raw_excludes:
+        return []
+    out: list[str] = []
+    for raw in raw_excludes:
+        for part in re.split(r"\s*(?:\||,|\bOR\b)\s*", str(raw)):
+            cleaned = part.strip().strip('"').strip("'")
+            if cleaned and cleaned.lower() not in {x.lower() for x in out}:
+                out.append(cleaned)
+    return out
+
+
 def _quote_if_phrase(term: str, quote_char: str = '"') -> str:
     t = term.strip().strip('"').strip("'")
     if " " in t or "-" in t:
@@ -159,25 +175,83 @@ def _quote_if_phrase(term: str, quote_char: str = '"') -> str:
     return t
 
 
+def _sanitize_oa_filter_term(term: str) -> str:
+    """Sanitize ',' and ':' which are reserved delimiters inside OpenAlex `filter=` parameters."""
+    t = re.sub(r"[,:]+", " ", term.strip().strip('"').strip("'"))
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return ""
+    if " " in t or "-" in t:
+        return f'"{t}"'
+    return t
+
+
+def compile_openalex_search_filters(
+    query: str | None,
+    blocks: list[list[str]],
+    exclude_terms: list[str] | None = None,
+    field_scope: str = "title_and_abstract",
+) -> list[str]:
+    """Compile OpenAlex `title_and_abstract.search` or `title.search` filter clauses to prevent full-text noise."""
+    if field_scope == "fulltext":
+        return []
+    filter_key = "title.search" if field_scope == "title" else "title_and_abstract.search"
+    excl_clean = [_sanitize_oa_filter_term(x) for x in (exclude_terms or []) if _sanitize_oa_filter_term(x)]
+    not_suffix = f" NOT ({' OR '.join(excl_clean)})" if excl_clean else ""
+
+    clauses: list[str] = []
+    if blocks:
+        for idx, blk in enumerate(blocks):
+            sanitized = [_sanitize_oa_filter_term(t) for t in blk if _sanitize_oa_filter_term(t)]
+            if not sanitized:
+                continue
+            inner = " OR ".join(sanitized)
+            expr = f"({inner})" if len(sanitized) > 1 else inner
+            if not_suffix and idx == len(blocks) - 1:
+                expr = f"({expr}{not_suffix})"
+            clauses.append(f"{filter_key}:{expr}")
+        return clauses
+
+    clean_q, _ = strip_meta_noise(query or "")
+    # Remove colons/commas that break OpenAlex filter key:value,key:value parsing
+    q_sanitized = re.sub(r"[,:]+", " ", clean_q)
+    q_sanitized = re.sub(r"\s+", " ", q_sanitized).strip()
+    if not q_sanitized:
+        return []
+    expr = f"({q_sanitized}){not_suffix}" if not_suffix else q_sanitized
+    clauses.append(f"{filter_key}:{expr}")
+    return clauses
+
+
 def compile_query_for_source(
     query: str | None,
     blocks: list[list[str]],
     source: str,
+    exclude_terms: list[str] | None = None,
 ) -> str:
     """Compile either structured concept blocks or a raw query into native syntax per engine."""
+    excl = parse_exclude_terms(exclude_terms)
     if blocks:
         if source == "openalex":
             parts = []
             for blk in blocks:
                 inner = " OR ".join(_quote_if_phrase(t) for t in blk)
                 parts.append(f"({inner})" if len(blk) > 1 else inner)
-            return " AND ".join(parts)
+            base = " AND ".join(parts)
+            if excl:
+                not_part = " OR ".join(_quote_if_phrase(x) for x in excl)
+                base = f"({base}) NOT ({not_part})"
+            return base
         if source == "arxiv":
             parts = []
             for blk in blocks:
                 inner = " OR ".join(f"all:{_quote_if_phrase(t)}" for t in blk)
                 parts.append(f"({inner})" if len(blk) > 1 else inner)
-            return " AND ".join(parts)
+            base = " AND ".join(parts)
+            if excl:
+                not_part = " OR ".join(f"all:{_quote_if_phrase(x)}" for x in excl)
+                base = f"({base}) ANDNOT ({not_part})"
+            return base
         # Crossref & Semantic Scholar rank best with concise primary phrases from each block
         primary_terms = []
         for blk in blocks:
@@ -186,7 +260,14 @@ def compile_query_for_source(
 
     clean_q, _ = strip_meta_noise(query or "")
     if source == "arxiv":
-        return compile_arxiv_raw_query(clean_q)
+        base = compile_arxiv_raw_query(clean_q)
+        if excl:
+            not_part = " OR ".join(f"all:{_quote_if_phrase(x)}" for x in excl)
+            base = f"({base}) ANDNOT ({not_part})"
+        return base
+    if source == "openalex" and excl:
+        not_part = " OR ".join(_quote_if_phrase(x) for x in excl)
+        return f"({clean_q}) NOT ({not_part})" if clean_q else ""
     if source in ("crossref", "s2"):
         # Remove explicit boolean operators/parens for bag-of-phrase engines if user wrote AND/OR
         plain = re.sub(r"\b(?:AND|OR|NOT|ANDNOT)\b", " ", clean_q)
@@ -223,6 +304,187 @@ def compile_arxiv_raw_query(raw_query: str) -> str:
     # No explicit boolean -> join all terms/phrases with AND so medical/unrelated single-word matches don't leak in
     term_tokens = [t for t in out if t not in {"(", ")"}]
     return " AND ".join(term_tokens) if term_tokens else f"all:{q}"
+
+
+def _light_stem(token: str) -> str:
+    """Lightweight deterministic English suffix stripper for stem-tolerant concept matching."""
+    t = token.lower()
+    if len(t) <= 3 or re.search(r"[\u4e00-\u9fff]", t):
+        return t
+    if t.endswith("ies") and len(t) > 4:
+        return t[:-3] + "y"
+    if t.endswith("ing") and len(t) >= 6:
+        base = t[:-3]
+        if len(base) >= 4 and base[-1] == base[-2]:
+            base = base[:-1]
+        return base
+    if t.endswith("ed") and len(t) >= 5:
+        base = t[:-2]
+        if len(base) >= 4 and base[-1] == base[-2]:
+            base = base[:-1]
+        return base
+    if re.search(r"(?:ses|xes|zes|ches|shes)$", t) and len(t) >= 5:
+        return t[:-2]
+    if t.endswith("s") and not t.endswith(("ss", "us", "is")) and len(t) >= 4:
+        return t[:-1]
+    return t
+
+
+def _stemmed_token_set(text: str | None) -> set[str]:
+    if not text:
+        return set()
+    cleaned = re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", " ", text.lower()).strip()
+    out: set[str] = set()
+    for w in cleaned.split():
+        if w and w not in STOPWORDS:
+            out.add(w)
+            out.add(_light_stem(w))
+    return out
+
+
+def _term_matches_text(term: str, raw_text_lower: str, stemmed_tokens: set[str]) -> bool:
+    """Check if a concept term/phrase matches text via exact/hyphen-aware phrase regex or multi-word stem coverage."""
+    t = term.strip().strip('"').strip("'").lower()
+    if not t:
+        return False
+
+    # Step A: Exact / hyphen-space interchangeable boundary match (preserves compounds like 'on-orbit', 'in-context')
+    if re.search(r"[\u4e00-\u9fff]", t):
+        if t in raw_text_lower:
+            return True
+    else:
+        parts = [re.escape(p) for p in re.split(r"[- ]+", t) if p]
+        if parts:
+            # Allow optional plural 's'/'es' on the final word
+            last = parts[-1] + r"(?:es|s)?"
+            pat_body = r"[- ]?".join(parts[:-1] + [last]) if len(parts) > 1 else last
+            pat = rf"(?<![0-9a-z]){pat_body}(?![0-9a-z])"
+            if re.search(pat, raw_text_lower):
+                return True
+
+    # Step B: Reordered multi-word phrase match (only when term has >=2 whitespace-separated words)
+    ws_words = [w for w in t.split() if w]
+    if len(ws_words) < 2:
+        return False
+
+    required_units: list[str] = []
+    for w in ws_words:
+        if "-" in w:
+            required_units.append(w)
+        else:
+            clean_w = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", w)
+            if clean_w and clean_w not in STOPWORDS:
+                required_units.append(clean_w)
+    if not required_units:
+        return False
+
+    matched_units = 0
+    for unit in required_units:
+        if "-" in unit:
+            if _term_matches_text(unit, raw_text_lower, stemmed_tokens):
+                matched_units += 1
+        elif unit in stemmed_tokens or _light_stem(unit) in stemmed_tokens:
+            matched_units += 1
+
+    need = len(required_units) if len(required_units) <= 3 else max(2, math.ceil(0.75 * len(required_units)))
+    return matched_units >= need
+
+
+def _record_text_blobs(rec: dict[str, Any]) -> tuple[str, set[str], str, set[str]]:
+    title_lower = (rec.get("title") or "").lower()
+    full_lower = " ".join(
+        [
+            rec.get("title") or "",
+            rec.get("abstract") or "",
+            rec.get("tldr") or "",
+            rec.get("venue") or "",
+            " ".join(rec.get("topics") or []),
+            " ".join(rec.get("keywords") or []),
+        ]
+    ).lower()
+    return title_lower, _stemmed_token_set(title_lower), full_lower, _stemmed_token_set(full_lower)
+
+
+def matches_exclude_terms(rec: dict[str, Any], exclude_terms: list[str]) -> list[str]:
+    """Return list of negative `--exclude` terms found in the record (empty list means clean)."""
+    if not exclude_terms:
+        return []
+    _, _, full_lower, full_stems = _record_text_blobs(rec)
+    return [term for term in exclude_terms if _term_matches_text(term, full_lower, full_stems)]
+
+
+def _extract_query_units(query: str) -> list[str]:
+    """Extract quoted phrases and informative tokens from a plain query string."""
+    clean_q, _ = strip_meta_noise(query or "")
+    if not clean_q:
+        return []
+    units: list[str] = []
+    for m in re.finditer(r'"([^"]+)"', clean_q):
+        ph = m.group(1).strip()
+        if ph:
+            units.append(ph)
+    remainder = re.sub(r'"[^"]+"', " ", clean_q)
+    remainder = re.sub(r"\b(?:AND|OR|NOT|ANDNOT)\b", " ", remainder)
+    for tok in re.split(r"[^0-9a-zA-Z\u4e00-\u9fff-]+", remainder):
+        t = tok.strip("-")
+        if t and t.lower() not in STOPWORDS and len(t) > 1:
+            units.append(t)
+    return list(dict.fromkeys(units))
+
+
+def annotate_record_relevance(
+    rec: dict[str, Any],
+    blocks: list[list[str]],
+    query: str = "",
+) -> dict[str, Any]:
+    """Compute deterministic `block_coverage` and `title_hit_ratio` for relevance gating and ranking."""
+    out = dict(rec)
+    title_lower, title_stems, full_lower, full_stems = _record_text_blobs(rec)
+
+    if blocks:
+        n_blocks = len(blocks)
+        full_hits = 0
+        title_hits = 0
+        for blk in blocks:
+            if any(_term_matches_text(term, full_lower, full_stems) for term in blk):
+                full_hits += 1
+            if any(_term_matches_text(term, title_lower, title_stems) for term in blk):
+                title_hits += 1
+        b_cov = round(full_hits / n_blocks, 4)
+        t_cov = round(title_hits / n_blocks, 4)
+        out["matched_blocks"] = full_hits
+        out["total_blocks"] = n_blocks
+        out["block_coverage"] = b_cov
+        out["title_hit_ratio"] = t_cov
+        out["_relevance_match"] = round(0.65 * b_cov + 0.35 * t_cov, 4)
+        return out
+
+    units = _extract_query_units(query)
+    if units:
+        n_units = len(units)
+        full_hits = sum(1 for u in units if _term_matches_text(u, full_lower, full_stems))
+        title_hits = sum(1 for u in units if _term_matches_text(u, title_lower, title_stems))
+        q_cov = round(full_hits / n_units, 4)
+        t_cov = round(title_hits / n_units, 4)
+        out["matched_query_terms"] = full_hits
+        out["total_query_terms"] = n_units
+        out["block_coverage"] = q_cov
+        out["title_hit_ratio"] = t_cov
+        out["_relevance_match"] = round(0.60 * q_cov + 0.40 * t_cov, 4)
+    return out
+
+
+def acronym_matches_title(acronym: str, title: str | None) -> bool:
+    """Check if an acronym (e.g. 'MADHP') matches contiguous word initials in a paper title."""
+    acr = re.sub(r"[^a-zA-Z0-9]", "", acronym or "").lower()
+    if len(acr) < 3 or not title:
+        return False
+    words_all = [w for w in re.split(r"[^a-zA-Z0-9]+", title.lower()) if w]
+    if not words_all:
+        return False
+    initials_all = "".join(w[0] for w in words_all)
+    initials_nostop = "".join(w[0] for w in words_all if w not in STOPWORDS)
+    return acr in initials_all or acr in initials_nostop
 
 
 def tokenize_title(title: str | None) -> set[str]:
@@ -443,12 +705,15 @@ def search_openalex(
     work_type: str | None = None,
     mailto: str | None = None,
     timeout: int = DEFAULT_TIMEOUT,
+    extra_filters: list[str] | None = None,
+    use_search_param: bool = True,
 ) -> list[dict[str, Any]]:
     params: dict[str, str] = {
-        "search": query,
         "per-page": str(max(1, min(limit, 50))),
     }
-    filters: list[str] = []
+    if use_search_param and query:
+        params["search"] = query
+    filters: list[str] = list(extra_filters or [])
     if from_year:
         filters.append(f"from_publication_date:{from_year}-01-01")
     if to_year:
@@ -574,12 +839,16 @@ def search_crossref(
     reviews_only: bool = False,
     mailto: str | None = None,
     timeout: int = DEFAULT_TIMEOUT,
+    title_only: bool = False,
+    author_hint: str | None = None,
 ) -> list[dict[str, Any]]:
     q_eff = f"{query} review survey" if reviews_only else query
     params: dict[str, str] = {
-        "query.bibliographic": q_eff,
+        ("query.title" if title_only else "query.bibliographic"): q_eff,
         "rows": str(max(1, min(limit, 50))),
     }
+    if author_hint:
+        params["query.author"] = author_hint
     filters: list[str] = []
     if from_year:
         filters.append(f"from-pub-date:{from_year}-01-01")
@@ -873,7 +1142,7 @@ def rank_records(records: list[dict[str, Any]], sort: str = "balanced", current_
     scored: list[tuple[float, dict[str, Any]]] = []
     for r in records:
         rank_val = max(1, int(r.get("best_rank") or 20))
-        rel_score = 1.0 / (1.0 + 0.25 * (rank_val - 1))
+        engine_rel = 1.0 / (1.0 + 0.25 * (rank_val - 1))
         year = int(r.get("year") or 0)
         age = max(0, current_year - year) if year else 15
         recency_score = max(0.0, 1.0 - min(age, 15) / 15.0)
@@ -882,11 +1151,34 @@ def rank_records(records: list[dict[str, Any]], sort: str = "balanced", current_
         corroboration_bonus = min(0.12, 0.05 * max(0, n_sources - 1))
         overlap_bonus = min(0.25, 0.12 * max(0, int(r.get("seed_overlap") or 0) - 1))
         infl_bonus = 0.03 if int(r.get("influential_citation_count") or 0) >= 5 else 0.0
-        total = round(
-            0.48 * rel_score + 0.28 * recency_score + 0.24 * cite_score + corroboration_bonus + overlap_bonus + infl_bonus,
-            4,
-        )
+
         out = dict(r)
+        lexical_rel = out.pop("_relevance_match", None)
+        if lexical_rel is None:
+            total = round(
+                0.48 * engine_rel
+                + 0.28 * recency_score
+                + 0.24 * cite_score
+                + corroboration_bonus
+                + overlap_bonus
+                + infl_bonus,
+                4,
+            )
+        else:
+            combined_rel = 0.38 * engine_rel + 0.62 * float(lexical_rel)
+            full_cov_bonus = 0.08 if float(out.get("block_coverage") or 0.0) >= 0.999 else 0.0
+            title_cov_bonus = 0.06 if float(out.get("title_hit_ratio") or 0.0) >= 0.999 else 0.0
+            total = round(
+                0.50 * combined_rel
+                + 0.26 * recency_score
+                + 0.24 * cite_score
+                + corroboration_bonus
+                + overlap_bonus
+                + infl_bonus
+                + full_cov_bonus
+                + title_cov_bonus,
+                4,
+            )
         out["score"] = total
         scored.append((total, out))
     scored.sort(key=lambda pair: pair[0], reverse=True)
@@ -894,27 +1186,419 @@ def rank_records(records: list[dict[str, Any]], sort: str = "balanced", current_
 
 
 # ---------------------------------------------------------------------------
-# Subcommands: probe, search, snowball, verify, dedup, export-queries
+# Subcommands: locate, probe, search, snowball, verify, dedup, export-queries
 # ---------------------------------------------------------------------------
+
+def _compile_arxiv_title_query(clean_q: str, author_hint: str | None = None) -> str:
+    tokens = _extract_query_units(clean_q)
+    if not tokens:
+        tokens = [w for w in re.split(r"\s+", clean_q.strip()) if w]
+    parts = [f"ti:{_quote_if_phrase(tok)}" for tok in tokens[:8]]
+    expr = " AND ".join(parts) if parts else f"ti:{_quote_if_phrase(clean_q)}"
+    if author_hint:
+        expr = f"({expr}) AND au:{_quote_if_phrase(author_hint)}"
+    return expr
+
+
+def score_locate_candidate(
+    rec: dict[str, Any],
+    clean_q: str,
+    author_hint: str | None = None,
+    year_hint: int | None = None,
+    venue_hint: str | None = None,
+    max_log_cite: float = 1.0,
+) -> dict[str, Any]:
+    """Score a candidate specifically for known-item / single-paper lookup precision."""
+    out = dict(rec)
+    title_str = rec.get("title") or ""
+    title_lower, title_stems, full_lower, full_stems = _record_text_blobs(rec)
+
+    q_units = _extract_query_units(clean_q)
+    if not q_units:
+        q_units = [w for w in re.split(r"[^0-9a-zA-Z\u4e00-\u9fff]+", clean_q.lower()) if w]
+
+    title_hits = 0
+    full_hits = 0
+    has_acronym_init_match = False
+    for u in q_units:
+        in_title = _term_matches_text(u, title_lower, title_stems)
+        if not in_title and acronym_matches_title(u, title_str):
+            in_title = True
+            has_acronym_init_match = True
+        if in_title:
+            title_hits += 1
+            full_hits += 1
+        elif _term_matches_text(u, full_lower, full_stems):
+            full_hits += 1
+
+    n_u = max(1, len(q_units))
+    title_recall = title_hits / n_u
+    full_recall = full_hits / n_u
+    jacc = title_jaccard(clean_q, title_str)
+
+    norm_q = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", " ", clean_q.lower()).strip()
+    norm_t = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", " ", title_lower).strip()
+    exact_bonus = 0.0
+    if norm_q and norm_q == norm_t:
+        exact_bonus = 0.24
+    elif norm_q and len(norm_q) >= 10 and (norm_t.startswith(norm_q) or norm_q in norm_t):
+        exact_bonus = 0.14
+    elif has_acronym_init_match or any(
+        len(u) >= 3 and re.match(rf"^{re.escape(u.lower())}\s*[:\-]", title_lower) for u in q_units
+    ):
+        exact_bonus = 0.10
+
+    author_adj = 0.0
+    author_matched = None
+    if author_hint:
+        want_au = re.sub(r"[^a-zA-Z\u4e00-\u9fff-]+", "", author_hint).lower()
+        if want_au:
+            first_sur = (rec.get("first_author_surname") or "").lower()
+            all_authors = " ".join(rec.get("authors") or []).lower()
+            if want_au == first_sur or (first_sur and want_au in first_sur):
+                author_adj = 0.18
+                author_matched = "first_author"
+            elif want_au in all_authors:
+                author_adj = 0.12
+                author_matched = "co_author"
+            elif rec.get("authors"):
+                author_adj = -0.25
+                author_matched = "mismatch"
+
+    year_adj = 0.0
+    if year_hint:
+        ry = int(rec.get("year") or 0)
+        if ry == year_hint:
+            year_adj = 0.10
+        elif ry and abs(ry - year_hint) == 1:
+            year_adj = 0.05
+        elif ry and abs(ry - year_hint) >= 2:
+            year_adj = -0.18
+
+    venue_adj = 0.0
+    if venue_hint:
+        v_tokens = _stemmed_token_set(venue_hint)
+        rec_v_tokens = _stemmed_token_set(rec.get("venue"))
+        if v_tokens and (v_tokens & rec_v_tokens):
+            venue_adj = 0.08
+
+    cite_tiebreak = 0.08 * (math.log1p(max(0, int(rec.get("citation_count") or 0))) / max(1.0, max_log_cite))
+    score = round(
+        0.42 * title_recall
+        + 0.18 * jacc
+        + 0.12 * full_recall
+        + exact_bonus
+        + author_adj
+        + year_adj
+        + venue_adj
+        + cite_tiebreak,
+        4,
+    )
+
+    if (norm_q and norm_q == norm_t) or (title_recall >= 0.85 and score >= 0.60 and author_matched != "mismatch"):
+        confidence = "HIGH"
+    elif score >= 0.42 or (full_recall >= 0.75 and author_matched != "mismatch"):
+        confidence = "MEDIUM"
+    else:
+        confidence = "LOW"
+
+    out["locate_score"] = score
+    out["title_recall"] = round(title_recall, 4)
+    out["full_recall"] = round(full_recall, 4)
+    out["match_confidence"] = confidence
+    if author_matched:
+        out["author_check"] = author_matched
+    return out
+
+
+def cmd_locate(args: argparse.Namespace) -> None:
+    """Fast, high-precision known-item lookup for a specific paper (by partial title, acronym, author, year, or ID)."""
+    raw_q = (args.query or args.title or "").strip()
+    if not raw_q:
+        raise SystemExit("Error: Provide --query (or --title) to locate a specific paper.")
+
+    sources = [s.strip().lower() for s in args.sources.split(",") if s.strip()]
+    errors: dict[str, str] = {}
+    candidates: list[dict[str, Any]] = []
+
+    # 1. Instant exact-ID fast path if query contains a DOI or arXiv ID
+    direct_doi = normalize_doi(raw_q)
+    direct_ax, _ = normalize_arxiv(raw_q)
+    if direct_doi or direct_ax:
+        oa_work = _resolve_openalex_seed(direct_doi or direct_ax, mailto=args.mailto, timeout=args.timeout)
+        if oa_work:
+            parsed = _parse_openalex_work(oa_work, rank=1, angle="exact-id")
+            if parsed:
+                candidates.append(parsed)
+        if direct_doi and "crossref" in sources:
+            try:
+                url = f"https://api.crossref.org/works/{urllib.parse.quote(direct_doi, safe='')}"
+                data = json.loads(http_get_bytes(url, timeout=args.timeout, mailto=args.mailto).decode("utf-8"))
+                item = data.get("message") or {}
+                titles = item.get("title") or []
+                if titles:
+                    authors = [
+                        f"{(a.get('given') or '').strip()} {(a.get('family') or '').strip()}".strip()
+                        for a in (item.get("author") or [])
+                    ]
+                    candidates.append(
+                        _make_record(
+                            title=strip_html_tags(titles[0]),
+                            authors=[a for a in authors if a],
+                            year=_extract_crossref_year(item),
+                            venue=strip_html_tags((item.get("container-title") or [""])[0]),
+                            doi=direct_doi,
+                            arxiv_id=direct_ax,
+                            url=f"https://doi.org/{direct_doi}",
+                            open_access_url="",
+                            abstract=strip_html_tags(item.get("abstract")),
+                            citation_count=item.get("is-referenced-by-count"),
+                            source_name="crossref",
+                            source_rank=1,
+                            is_preprint=(item.get("type") == "posted-content" or direct_doi.startswith("10.48550/arxiv.")),
+                            angle="exact-id",
+                        )
+                    )
+            except Exception as exc:
+                errors["crossref_id"] = str(exc)
+        if direct_ax and "arxiv" in sources and not candidates:
+            try:
+                url = f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(direct_ax)}"
+                root = ET.fromstring(http_get_bytes(url, timeout=args.timeout))
+                ns = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
+                for entry in root.findall("atom:entry", ns):
+                    t_el = entry.find("atom:title", ns)
+                    t_txt = re.sub(r"\s+", " ", (t_el.text or "")).strip() if t_el is not None else ""
+                    if t_txt and t_txt.lower() != "error":
+                        authors = [
+                            (a.find("atom:name", ns).text or "").strip()
+                            for a in entry.findall("atom:author", ns)
+                            if a.find("atom:name", ns) is not None
+                        ]
+                        pub_el = entry.find("atom:published", ns)
+                        pub_str = (pub_el.text or "").strip() if pub_el is not None else ""
+                        yr = int(pub_str[:4]) if len(pub_str) >= 4 and pub_str[:4].isdigit() else 0
+                        s_el = entry.find("atom:summary", ns)
+                        abs_txt = re.sub(r"\s+", " ", (s_el.text or "")).strip() if s_el is not None else ""
+                        doi_el = entry.find("arxiv:doi", ns)
+                        candidates.append(
+                            _make_record(
+                                title=t_txt,
+                                authors=[a for a in authors if a],
+                                year=yr,
+                                venue="arXiv preprint",
+                                doi=normalize_doi(doi_el.text if doi_el is not None else ""),
+                                arxiv_id=direct_ax,
+                                url=f"https://arxiv.org/abs/{direct_ax}",
+                                open_access_url=f"https://arxiv.org/pdf/{direct_ax}.pdf",
+                                abstract=abs_txt,
+                                citation_count=None,
+                                source_name="arxiv",
+                                source_rank=1,
+                                is_preprint=True,
+                                angle="exact-id",
+                            )
+                        )
+            except Exception as exc:
+                errors["arxiv_id"] = str(exc)
+
+        merged_id = deduplicate_records(candidates)
+        for m in merged_id:
+            m["locate_score"] = 1.0
+            m["match_confidence"] = "HIGH"
+        payload = {
+            "status": "ok" if merged_id else "not_found",
+            "mode": "exact_id",
+            "query": raw_q,
+            "returned_count": len(merged_id[: args.limit]),
+            "errors": errors,
+            "matches": merged_id[: args.limit],
+        }
+        text = json.dumps(payload, ensure_ascii=False, indent=2)
+        if args.out:
+            Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+        print(text)
+        return
+
+    clean_q, _ = strip_meta_noise(raw_q)
+    y_from = (args.year - 1) if args.year else None
+    y_to = (args.year + 1) if args.year else None
+    q_units = _extract_query_units(clean_q)
+    oa_author_filter = [f"raw_author_name.search:{_sanitize_oa_filter_term(args.author)}"] if args.author else []
+
+    # 2. Tier-1: Strict Title-Field Locked Lookup
+    if "openalex" in sources:
+        try:
+            oa_blocks = [[u] for u in q_units[:7]] if q_units else []
+            title_filters = compile_openalex_search_filters(clean_q, oa_blocks, field_scope="title") + oa_author_filter
+            candidates.extend(
+                search_openalex(
+                    clean_q,
+                    limit=8,
+                    from_year=y_from,
+                    to_year=y_to,
+                    mailto=args.mailto,
+                    timeout=args.timeout,
+                    extra_filters=title_filters,
+                )
+            )
+        except Exception as exc:
+            errors["openalex_title"] = str(exc)
+
+    if "crossref" in sources:
+        try:
+            candidates.extend(
+                search_crossref(
+                    clean_q,
+                    limit=8,
+                    from_year=y_from,
+                    to_year=y_to,
+                    mailto=args.mailto,
+                    timeout=args.timeout,
+                    title_only=True,
+                    author_hint=args.author,
+                )
+            )
+        except Exception as exc:
+            errors["crossref_title"] = str(exc)
+
+    if "arxiv" in sources:
+        try:
+            ax_ti_q = _compile_arxiv_title_query(clean_q, author_hint=args.author)
+            candidates.extend(
+                search_arxiv(ax_ti_q, limit=8, from_year=y_from, to_year=y_to, timeout=args.timeout)
+            )
+        except Exception as exc:
+            errors["arxiv_title"] = str(exc)
+
+    # 3. Tier-2: Title+Abstract Rescue (catches acronyms introduced only in abstract, e.g. 'MADHP', or short queries)
+    has_likely_acronym = any(
+        len(u) >= 3 and sum(1 for c in u if c.isupper()) >= 2 for u in re.findall(r"[A-Za-z0-9-]+", raw_q)
+    )
+    dedup_tier1 = deduplicate_records(candidates)
+    max_cite_t1 = max((math.log1p(max(0, int(r.get("citation_count") or 0))) for r in dedup_tier1), default=1.0) or 1.0
+    has_high_t1 = any(
+        score_locate_candidate(r, clean_q, args.author, args.year, args.venue, max_cite_t1)["match_confidence"] == "HIGH"
+        for r in dedup_tier1
+    )
+
+    if not has_high_t1 or has_likely_acronym or len(q_units) <= 3:
+        if "openalex" in sources:
+            try:
+                oa_blocks = [[u] for u in q_units[:6]] if q_units else []
+                ta_filters = compile_openalex_search_filters(clean_q, oa_blocks, field_scope="title_and_abstract") + oa_author_filter
+                candidates.extend(
+                    search_openalex(
+                        clean_q,
+                        limit=8,
+                        from_year=y_from,
+                        to_year=y_to,
+                        mailto=args.mailto,
+                        timeout=args.timeout,
+                        extra_filters=ta_filters,
+                    )
+                )
+            except Exception as exc:
+                errors["openalex_ta"] = str(exc)
+
+        if "arxiv" in sources:
+            try:
+                ax_all_q = compile_arxiv_raw_query(clean_q)
+                if args.author:
+                    ax_all_q = f"({ax_all_q}) AND au:{_quote_if_phrase(args.author)}"
+                candidates.extend(
+                    search_arxiv(ax_all_q, limit=6, from_year=y_from, to_year=y_to, timeout=args.timeout)
+                )
+            except Exception as exc:
+                errors["arxiv_ta"] = str(exc)
+
+        if "s2" in sources or "semanticscholar" in sources:
+            try:
+                s2_q = f"{clean_q} {args.author or ''}".strip()
+                candidates.extend(
+                    search_semantic_scholar(s2_q, limit=6, from_year=y_from, to_year=y_to, timeout=args.timeout)
+                )
+            except Exception as exc:
+                errors["s2"] = str(exc)
+
+    merged = deduplicate_records(candidates)
+    max_log_cite = max((math.log1p(max(0, int(r.get("citation_count") or 0))) for r in merged), default=1.0) or 1.0
+    scored = [
+        score_locate_candidate(
+            r,
+            clean_q=clean_q,
+            author_hint=args.author,
+            year_hint=args.year,
+            venue_hint=args.venue,
+            max_log_cite=max_log_cite,
+        )
+        for r in merged
+    ]
+    scored.sort(
+        key=lambda r: (
+            float(r.get("locate_score") or 0.0),
+            int(r.get("citation_count") or 0),
+        ),
+        reverse=True,
+    )
+
+    # Prune low-overlap Crossref tail noise unless nothing else matched
+    strong = [r for r in scored if float(r.get("locate_score") or 0.0) >= 0.28 and float(r.get("full_recall") or 0.0) > 0]
+    final_matches = (strong if strong else scored)[: args.limit]
+
+    payload = {
+        "status": "ok" if final_matches else "not_found",
+        "mode": "known_item_locate",
+        "query": raw_q,
+        "author_hint": args.author or "",
+        "year_hint": args.year,
+        "venue_hint": args.venue or "",
+        "candidates_inspected": len(merged),
+        "returned_count": len(final_matches),
+        "top_confidence": final_matches[0]["match_confidence"] if final_matches else "NONE",
+        "errors": errors,
+        "matches": final_matches,
+    }
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    print(text)
+
 
 def cmd_probe(args: argparse.Namespace) -> None:
     """Fast probe for fuzzy topics: surfaces real academic terminology, OpenAlex topics, venues & seed papers."""
     clean_q, stripped = strip_meta_noise(args.query)
+    exclude_terms = parse_exclude_terms(getattr(args, "exclude", None))
     errors: dict[str, str] = {}
     hits: list[dict[str, Any]] = []
 
     try:
-        hits.extend(search_openalex(clean_q, limit=args.limit, mailto=args.mailto, timeout=args.timeout))
+        oa_filters = compile_openalex_search_filters(clean_q, [], exclude_terms=exclude_terms, field_scope="title_and_abstract")
+        oa_q = compile_query_for_source(clean_q, [], "openalex", exclude_terms=exclude_terms)
+        oa_hits = search_openalex(
+            oa_q,
+            limit=args.limit,
+            mailto=args.mailto,
+            timeout=args.timeout,
+            extra_filters=oa_filters,
+        )
+        if not oa_hits:
+            # Probe is exploratory: if strict title_and_abstract yields 0 for rough terms, fall back to OpenAlex search
+            oa_hits = search_openalex(oa_q, limit=args.limit, mailto=args.mailto, timeout=args.timeout)
+        hits.extend(oa_hits)
     except Exception as exc:
         errors["openalex"] = str(exc)
 
     try:
-        ax_q = compile_query_for_source(clean_q, [], "arxiv")
+        ax_q = compile_query_for_source(clean_q, [], "arxiv", exclude_terms=exclude_terms)
         hits.extend(search_arxiv(ax_q, limit=max(4, args.limit // 2), timeout=args.timeout))
     except Exception as exc:
         errors["arxiv"] = str(exc)
 
-    deduped = rank_records(deduplicate_records(hits), sort="balanced")
+    deduped_raw = deduplicate_records(hits)
+    if exclude_terms:
+        deduped_raw = [r for r in deduped_raw if not matches_exclude_terms(r, exclude_terms)]
+    deduped = rank_records(deduped_raw, sort="balanced")
     topic_counter: collections.Counter[str] = collections.Counter()
     kw_counter: collections.Counter[str] = collections.Counter()
     venue_counter: collections.Counter[str] = collections.Counter()
@@ -967,22 +1651,97 @@ def cmd_probe(args: argparse.Namespace) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+def filter_and_annotate_search_records(
+    records: list[dict[str, Any]],
+    blocks: list[list[str]],
+    clean_q: str,
+    exclude_terms: list[str] | None = None,
+    strict_blocks: bool = False,
+    disable_relevance_filter: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Apply deterministic `--exclude` filtering and Concept-Block / query-term coverage gating."""
+    excl = parse_exclude_terms(exclude_terms)
+    after_exclude: list[dict[str, Any]] = []
+    excluded_count = 0
+    for rec in records:
+        if excl and matches_exclude_terms(rec, excl):
+            excluded_count += 1
+            continue
+        after_exclude.append(annotate_record_relevance(rec, blocks, clean_q))
+
+    if disable_relevance_filter or (not blocks and not clean_q):
+        return after_exclude, {
+            "excluded_count": excluded_count,
+            "filtered_low_relevance_count": 0,
+            "precision_fallback": "",
+        }
+
+    kept: list[dict[str, Any]] = []
+    if blocks:
+        n_b = len(blocks)
+        if strict_blocks:
+            min_b = n_b
+        elif n_b <= 2:
+            min_b = n_b
+        else:
+            min_b = n_b - 1
+        for rec in after_exclude:
+            if int(rec.get("matched_blocks") or 0) >= min_b:
+                kept.append(rec)
+    else:
+        q_units = _extract_query_units(clean_q)
+        n_u = len(q_units)
+        if n_u == 0:
+            kept = list(after_exclude)
+        else:
+            min_u = n_u if (strict_blocks or n_u <= 2) else max(2, math.ceil(0.60 * n_u))
+            for rec in after_exclude:
+                if int(rec.get("matched_query_terms") or 0) >= min_u:
+                    kept.append(rec)
+
+    fallback_msg = ""
+    if not kept and after_exclude and not strict_blocks:
+        kept = [r for r in after_exclude if float(r.get("block_coverage") or 0.0) > 0]
+        if kept:
+            fallback_msg = (
+                "No candidate matched all required concept blocks simultaneously; "
+                "relaxed to partial-block matches (inspect `block_coverage` or broaden block synonyms)."
+            )
+
+    dropped_rel = len(after_exclude) - len(kept)
+    return kept, {
+        "excluded_count": excluded_count,
+        "filtered_low_relevance_count": dropped_rel,
+        "precision_fallback": fallback_msg,
+    }
+
+
 def cmd_search(args: argparse.Namespace) -> None:
     if not args.query and not args.blocks:
         raise SystemExit("Error: Provide --query and/or --blocks.")
     blocks = parse_concept_blocks(args.blocks)
+    exclude_terms = parse_exclude_terms(args.exclude)
     clean_q, stripped_markers = strip_meta_noise(args.query or "")
+    oa_field_scope = "fulltext" if args.fulltext else "title_and_abstract"
 
     sources = [s.strip().lower() for s in args.sources.split(",") if s.strip()]
     raw_records: list[dict[str, Any]] = []
-    compiled_queries: dict[str, str] = {}
+    compiled_queries: dict[str, Any] = {}
     source_errors: dict[str, str] = {}
 
     for src in sources:
-        compiled = compile_query_for_source(clean_q, blocks, src)
+        compiled = compile_query_for_source(clean_q, blocks, src, exclude_terms=exclude_terms)
         compiled_queries[src] = compiled
         try:
             if src == "openalex":
+                oa_filters = compile_openalex_search_filters(
+                    clean_q,
+                    blocks,
+                    exclude_terms=exclude_terms,
+                    field_scope=oa_field_scope,
+                )
+                if oa_filters:
+                    compiled_queries["openalex_filters"] = oa_filters
                 hits = search_openalex(
                     compiled,
                     limit=args.per_source,
@@ -992,6 +1751,7 @@ def cmd_search(args: argparse.Namespace) -> None:
                     reviews_only=args.reviews_only,
                     mailto=args.mailto,
                     timeout=args.timeout,
+                    extra_filters=oa_filters,
                 )
             elif src == "arxiv":
                 hits = search_arxiv(
@@ -1034,12 +1794,24 @@ def cmd_search(args: argparse.Namespace) -> None:
     deduped = deduplicate_records(raw_records)
     if args.min_sources and args.min_sources > 1:
         deduped = [r for r in deduped if len(r.get("verified_by") or []) >= args.min_sources]
-    ranked = rank_records(deduped, sort=args.sort)[: args.limit]
+
+    gated, gate_stats = filter_and_annotate_search_records(
+        deduped,
+        blocks=blocks,
+        clean_q=clean_q,
+        exclude_terms=exclude_terms,
+        strict_blocks=bool(args.strict_blocks),
+        disable_relevance_filter=bool(args.no_relevance_filter),
+    )
+    ranked = rank_records(gated, sort=args.sort)[: args.limit]
 
     payload = {
         "status": "ok" if ranked or not source_errors else "partial_error",
         "query": args.query or "",
         "concept_blocks": blocks,
+        "exclude_terms": exclude_terms,
+        "strict_blocks": bool(args.strict_blocks),
+        "openalex_field_scope": oa_field_scope,
         "stripped_meta_markers": stripped_markers,
         "compiled_queries": compiled_queries,
         "angle": args.angle or "",
@@ -1048,7 +1820,10 @@ def cmd_search(args: argparse.Namespace) -> None:
         "source_errors": source_errors,
         "raw_count": len(raw_records),
         "deduped_count": len(deduped),
+        "excluded_count": gate_stats["excluded_count"],
+        "filtered_low_relevance_count": gate_stats["filtered_low_relevance_count"],
         "returned_count": len(ranked),
+        "precision_fallback": gate_stats["precision_fallback"],
         "notice": "All candidates are L2 (abstract) or L3 (metadata-only); peer-review verdicts MUST be deferred until full text is inspected.",
         "papers": ranked,
     }
@@ -1221,6 +1996,9 @@ def cmd_snowball(args: argparse.Namespace) -> None:
     # Note: within a single seed, forwardcited_by_count + publication_date might return same paper twice;
     # pre-dedup per source or cap seed_overlap to len(args.seeds)
     deduped = deduplicate_records(filtered)
+    exclude_terms = parse_exclude_terms(getattr(args, "exclude", None))
+    if exclude_terms:
+        deduped = [r for r in deduped if not matches_exclude_terms(r, exclude_terms)]
     max_seeds = len(args.seeds)
     for r in deduped:
         if int(r.get("seed_overlap") or 0) > max_seeds:
@@ -1331,23 +2109,26 @@ def cmd_verify(args: argparse.Namespace) -> None:
             errors["arxiv"] = str(exc)
 
     if args.title and not matches:
-        q = f"{args.title} {args.first_author or ''}".strip()
+        clean_title, _ = strip_meta_noise(args.title)
+        oa_title_filters = compile_openalex_search_filters(clean_title, [], field_scope="title")
+        if args.first_author:
+            oa_title_filters.append(f"raw_author_name.search:{_sanitize_oa_filter_term(args.first_author)}")
         for fn_name, fn in [
-            ("openalex", lambda qq: search_openalex(qq, limit=5, timeout=args.timeout)),
-            ("crossref", lambda qq: search_crossref(qq, limit=5, timeout=args.timeout)),
-            ("arxiv", lambda qq: search_arxiv(compile_arxiv_raw_query(qq), limit=5, timeout=args.timeout)),
+            ("openalex", lambda qq: search_openalex(qq, limit=6, timeout=args.timeout, extra_filters=oa_title_filters)),
+            ("crossref", lambda qq: search_crossref(qq, limit=6, timeout=args.timeout, title_only=True, author_hint=args.first_author)),
+            ("arxiv", lambda qq: search_arxiv(_compile_arxiv_title_query(qq, author_hint=args.first_author), limit=6, timeout=args.timeout)),
         ]:
             try:
-                hits = fn(q)
+                hits = fn(clean_title)
                 for h in hits:
-                    sim = title_jaccard(args.title, h.get("title"))
+                    sim = title_jaccard(clean_title, h.get("title"))
                     author_ok = True
                     if args.first_author:
                         want = re.sub(r"[^a-zA-Z\u4e00-\u9fff-]+", "", args.first_author).lower()
                         author_ok = want in (h.get("first_author_surname") or "") or any(
                             want in a.lower() for a in (h.get("authors") or [])
                         )
-                    if sim >= 0.80 and author_ok:
+                    if sim >= 0.78 and author_ok:
                         matches.append(h)
             except Exception as exc:
                 errors[fn_name] = str(exc)
@@ -1355,6 +2136,10 @@ def cmd_verify(args: argparse.Namespace) -> None:
     merged = deduplicate_records(matches)
     verdict = "VERIFIED" if merged else "UNVERIFIABLE"
     warnings: list[str] = []
+    if not merged and args.title:
+        warnings.append(
+            "No exact title match (>=0.78 Jaccard). If you only remember a partial title or acronym, use `locate --query ...` instead of `verify`."
+        )
     if merged and args.first_author:
         want = re.sub(r"[^a-zA-Z\u4e00-\u9fff-]+", "", args.first_author).lower()
         actual_first = merged[0].get("first_author_surname") or ""
@@ -1390,6 +2175,9 @@ def cmd_dedup(args: argparse.Namespace) -> None:
             raise SystemExit(f"Error: Expected JSON list or object with 'papers' list in {file_str}")
 
     deduped = deduplicate_records(all_records)
+    exclude_terms = parse_exclude_terms(getattr(args, "exclude", None))
+    if exclude_terms:
+        deduped = [r for r in deduped if not matches_exclude_terms(r, exclude_terms)]
     if args.min_sources and args.min_sources > 1:
         deduped = [r for r in deduped if len(r.get("verified_by") or []) >= args.min_sources]
     ranked = rank_records(deduped, sort=args.sort)
@@ -1414,14 +2202,20 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
     """Generate paste-ready Boolean search strings for subscription databases (WOS, Scopus, IEEE, CNKI)."""
     en_blocks = parse_concept_blocks(args.blocks)
     zh_blocks = parse_concept_blocks(args.zh_blocks)
+    en_excl = parse_exclude_terms(getattr(args, "exclude", None))
+    zh_excl = parse_exclude_terms(getattr(args, "zh_exclude", None))
     if not en_blocks and not zh_blocks:
         raise SystemExit("Error: Provide --blocks (English) and/or --zh-blocks (Chinese).")
 
     strategies: dict[str, str] = {}
     if en_blocks:
+        en_excl_or = " OR ".join(f'"{x}"' for x in en_excl)
         # Web of Science (TS=)
         wos_groups = ["(" + " OR ".join(f'"{t}"' for t in blk) + ")" for blk in en_blocks]
-        wos_str = f"TS=({' AND '.join(wos_groups)})"
+        wos_core = " AND ".join(wos_groups)
+        if en_excl_or:
+            wos_core = f"({wos_core}) NOT ({en_excl_or})"
+        wos_str = f"TS=({wos_core})"
         if args.from_year:
             to_y = args.to_year or 2026
             wos_str += f" AND PY=({args.from_year}-{to_y})"
@@ -1429,6 +2223,8 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
 
         # Scopus (TITLE-ABS-KEY)
         scopus_str = f"TITLE-ABS-KEY({' AND '.join(wos_groups)})"
+        if en_excl_or:
+            scopus_str += f" AND NOT TITLE-ABS-KEY({en_excl_or})"
         if args.from_year:
             scopus_str += f" AND PUBYEAR > {args.from_year - 1}"
         if args.to_year:
@@ -1440,12 +2236,19 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
             "(" + " OR ".join(f'"All Metadata":"{t}"' for t in blk) + ")"
             for blk in en_blocks
         ]
-        strategies["ieee_xplore"] = " AND ".join(ieee_groups)
+        ieee_str = " AND ".join(ieee_groups)
+        if en_excl:
+            ieee_excl = " OR ".join(f'"All Metadata":"{x}"' for x in en_excl)
+            ieee_str = f"({ieee_str}) NOT ({ieee_excl})"
+        strategies["ieee_xplore"] = ieee_str
 
     if zh_blocks:
-        # CNKI 知网「专业检索」语法: SU %= ('词1' + '词2') * ('词3' + '词4')  (必须英文半角单引号与符号)
+        zh_excl_plus = " + ".join(f"'{x}'" for x in zh_excl)
+        # CNKI 知网「专业检索」语法: SU %= ('词1' + '词2') * ('词3' + '词4') - ('排除词1' + '排除词2')
         cnki_groups = ["(" + " + ".join(f"'{t}'" for t in blk) + ")" for blk in zh_blocks]
         cnki_str = f"SU %= {' * '.join(cnki_groups)}"
+        if zh_excl_plus:
+            cnki_str += f" - ({zh_excl_plus})"
         if args.from_year:
             to_y = args.to_year or 2026
             cnki_str += f" AND YE BETWEEN ('{args.from_year}', '{to_y}')"
@@ -1453,7 +2256,10 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
 
         # Wanfang 万方专业检索
         wf_groups = ["(" + " + ".join(f'题名或关键词:("{t}")' for t in blk) + ")" for blk in zh_blocks]
-        strategies["wanfang"] = " * ".join(wf_groups)
+        wf_str = " * ".join(wf_groups)
+        if zh_excl:
+            wf_str += " - (" + " + ".join(f'题名或关键词:("{x}")' for x in zh_excl) + ")"
+        strategies["wanfang"] = wf_str
 
     print(
         json.dumps(
@@ -1461,6 +2267,8 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
                 "status": "ok",
                 "en_blocks": en_blocks,
                 "zh_blocks": zh_blocks,
+                "en_exclude": en_excl,
+                "zh_exclude": zh_excl,
                 "paste_ready_queries": strategies,
                 "usage_note": (
                     "Paste `web_of_science` into WOS Advanced Search, `scopus` into Scopus Advanced, "
@@ -1684,11 +2492,15 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
 
     # 2. Core topic / concept-block search for foundational roots + datasets/benchmarks
     blocks = parse_concept_blocks(args.blocks)
+    exclude_terms = parse_exclude_terms(getattr(args, "exclude", None))
     raw_topic = args.topic or derived_topic
     clean_topic, _ = strip_meta_noise(raw_topic) if raw_topic else ("", [])
 
     if blocks or clean_topic:
-        oa_core_q = compile_query_for_source(clean_topic, blocks, "openalex")
+        oa_core_q = compile_query_for_source(clean_topic, blocks, "openalex", exclude_terms=exclude_terms)
+        oa_core_filters = compile_openalex_search_filters(
+            clean_topic, blocks, exclude_terms=exclude_terms, field_scope="title_and_abstract"
+        )
         plain_core_q = compile_query_for_source(clean_topic, blocks, "crossref")
         core_tokens = tokenize_title(plain_core_q)
 
@@ -1698,7 +2510,12 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
                 if seed_info:
                     time.sleep(0.25)
                 for rec in search_openalex(
-                    oa_core_q, limit=args.limit, sort="citations", mailto=args.mailto, timeout=args.timeout
+                    oa_core_q,
+                    limit=args.limit,
+                    sort="citations",
+                    mailto=args.mailto,
+                    timeout=args.timeout,
+                    extra_filters=oa_core_filters,
                 ):
                     if _matches_core_tokens(rec, core_tokens):
                         rec["angles"] = ["foundational-citations"]
@@ -1745,13 +2562,17 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
             try:
                 time.sleep(0.25)
                 bench_blocks = (blocks if blocks else [[clean_topic]]) + [["dataset", "benchmark", "testbed", "standard test"]]
-                bench_q = compile_query_for_source(None, bench_blocks, "openalex")
+                bench_q = compile_query_for_source(None, bench_blocks, "openalex", exclude_terms=exclude_terms)
+                bench_filters = compile_openalex_search_filters(
+                    None, bench_blocks, exclude_terms=exclude_terms, field_scope="title_and_abstract"
+                )
                 for rec in search_openalex(
                     bench_q,
                     limit=args.limit,
                     sort="citations",
                     mailto=args.mailto,
                     timeout=args.timeout,
+                    extra_filters=bench_filters,
                 ):
                     if _matches_core_tokens(rec, core_tokens):
                         rec["angles"] = ["benchmark-paper"]
@@ -1764,7 +2585,7 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
             try:
                 ax_blocks = (blocks if blocks else [[clean_topic]]) + [["benchmark", "dataset", "testbed"]]
                 for rec in search_arxiv(
-                    compile_query_for_source(None, ax_blocks, "arxiv"),
+                    compile_query_for_source(None, ax_blocks, "arxiv", exclude_terms=exclude_terms),
                     limit=max(5, args.limit // 2),
                     timeout=args.timeout,
                 ):
@@ -1776,6 +2597,9 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
                 errors["arxiv_benchmarks"] = str(exc)
 
     dedup_roots_all = [_enrich_baseline_record(r) for r in deduplicate_records(root_pool)]
+    if exclude_terms:
+        dedup_roots_all = [r for r in dedup_roots_all if not matches_exclude_terms(r, exclude_terms)]
+        data_pool = [r for r in data_pool if not matches_exclude_terms(r, exclude_terms)]
     dedup_roots_all.sort(
         key=lambda r: (
             1 if "seed-foundational-ref" in (r.get("angles") or []) else 0,
@@ -1827,11 +2651,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_loc = sub.add_parser(
+        "locate",
+        help="Fast known-item lookup for a specific paper by partial/fuzzy title, acronym, author, year, or ID.",
+    )
+    p_loc.add_argument("--query", help="Partial/fuzzy paper title, method acronym (e.g. 'LoRA', 'MADHP'), or DOI/arXiv ID.")
+    p_loc.add_argument("--title", help="Alias for --query.")
+    p_loc.add_argument("--author", help="Optional author surname or full name hint.")
+    p_loc.add_argument("--year", type=int, help="Optional publication year hint (allows +-1 yr preprint-to-journal lag).")
+    p_loc.add_argument("--venue", help="Optional journal or conference keyword hint.")
+    p_loc.add_argument("--sources", default="openalex,arxiv,crossref,s2", help="Comma-separated: openalex,arxiv,crossref,s2")
+    p_loc.add_argument("--limit", type=int, default=5, help="Max top matches returned (default: 5).")
+    p_loc.add_argument("--mailto", help="Optional contact email for OpenAlex/Crossref polite pool.")
+    p_loc.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    p_loc.add_argument("--out", help="Optional path to save JSON output.")
+    p_loc.set_defaults(func=cmd_locate)
+
     p_probe = sub.add_parser(
         "probe",
         help="Map a fuzzy research topic into canonical academic terms, OpenAlex topics, venues & seed papers.",
     )
     p_probe.add_argument("--query", required=True, help="Initial English or rough topic phrase.")
+    p_probe.add_argument("--exclude", nargs="+", help="Optional negative terms separated by | to strip cross-domain noise.")
     p_probe.add_argument("--limit", type=int, default=10, help="Number of probe works to inspect.")
     p_probe.add_argument("--mailto", help="Optional contact email for OpenAlex polite pool.")
     p_probe.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
@@ -1843,6 +2684,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--blocks",
         nargs="+",
         help="Orthogonal concept blocks joined by AND, synonyms separated by | (e.g. 'on-orbit servicing|satellite rendezvous' 'vision-language|embodied agent').",
+    )
+    p_search.add_argument(
+        "--exclude",
+        nargs="+",
+        help="Negative terms to exclude across all sources, separated by | (e.g. 'medical|clinical|finance').",
+    )
+    p_search.add_argument(
+        "--strict-blocks",
+        action="store_true",
+        help="Require 100%% of concept blocks to match in title/abstract/keywords (even when >=3 blocks are given).",
+    )
+    p_search.add_argument(
+        "--no-relevance-filter",
+        action="store_true",
+        help="Disable post-fetch block/query coverage filtering.",
+    )
+    p_search.add_argument(
+        "--fulltext",
+        action="store_true",
+        help="Allow OpenAlex full-text body search instead of default title_and_abstract precision scope.",
     )
     p_search.add_argument("--sources", default="openalex,arxiv,crossref", help="Comma-separated: openalex,arxiv,crossref,s2")
     p_search.add_argument("--from-year", type=int, help="Minimum publication year.")
@@ -1866,6 +2727,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_snow.add_argument("--direction", choices=["both", "backward", "forward"], default="both")
     p_snow.add_argument("--per-seed", type=int, default=16, help="Max neighbors fetched per direction per seed.")
     p_snow.add_argument("--from-year", type=int, help="Optional minimum publication year filter.")
+    p_snow.add_argument("--exclude", nargs="+", help="Optional negative terms separated by | to filter neighbors.")
     p_snow.add_argument("--sort", choices=["balanced", "recent", "citations"], default="balanced")
     p_snow.add_argument("--limit", type=int, default=15, help="Max deduplicated neighbors returned.")
     p_snow.add_argument("--mailto", help="Optional email for OpenAlex polite pool.")
@@ -1884,6 +2746,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_dedup = sub.add_parser("dedup", help="Merge, deduplicate, and rank JSON files from multiple search/snowball runs.")
     p_dedup.add_argument("inputs", nargs="+", help="JSON result files from `search` or `snowball`.")
+    p_dedup.add_argument("--exclude", nargs="+", help="Optional negative terms separated by | to strip off-topic items.")
     p_dedup.add_argument("--sort", choices=["balanced", "recent", "citations"], default="balanced")
     p_dedup.add_argument("--min-sources", type=int, default=1, help="Require corroboration by >= N sources.")
     p_dedup.add_argument("--limit", type=int, help="Optional cap on merged papers.")
@@ -1896,6 +2759,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_exp.add_argument("--blocks", nargs="+", help="English concept blocks, synonyms separated by |.")
     p_exp.add_argument("--zh-blocks", nargs="+", help="Chinese concept blocks for CNKI/Wanfang, synonyms separated by |.")
+    p_exp.add_argument("--exclude", nargs="+", help="Optional English negative terms separated by |.")
+    p_exp.add_argument("--zh-exclude", nargs="+", help="Optional Chinese negative terms separated by |.")
     p_exp.add_argument("--from-year", type=int, help="Optional start year.")
     p_exp.add_argument("--to-year", type=int, help="Optional end year.")
     p_exp.set_defaults(func=cmd_export_queries)
@@ -1910,6 +2775,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_base.add_argument("--topic", help="Core stripped-down topic phrase (e.g. 'legged robot foothold planning').")
     p_base.add_argument("--blocks", nargs="+", help="Optional orthogonal concept blocks (synonyms separated by |).")
+    p_base.add_argument("--exclude", nargs="+", help="Optional negative terms separated by |.")
     p_base.add_argument("--sources", default="openalex,arxiv,crossref", help="Comma-separated: openalex,arxiv,crossref")
     p_base.add_argument("--limit", type=int, default=10, help="Max results per bucket (roots vs datasets/benchmarks).")
     p_base.add_argument("--mailto", help="Optional contact email for OpenAlex/Crossref polite pool.")

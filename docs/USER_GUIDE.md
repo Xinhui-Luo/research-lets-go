@@ -89,9 +89,12 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 
 ## 三、日常高频口令速查表（直接复制就能用）
 
-### 场景 0：Stage 1 多 Agent 找文献与验真（⚔️ 大将军 ＋ 🎭 显眼包 ＋ 🦸 superhero ＋ 🦊 老狐狸）
+### 场景 0：Stage 1 找文献与验真（先分清「找特定某篇」与「调研新方向」）
 
-- **深度调研一个新方向（3 Agent 并行检索 + 写入领域待读队列）**：
+- **单篇精准定位（只记得半句标题、缩写、作者或年份，1 步直出目标论文，不倒一堆无关文献）**：
+  > 帮我定位一下 Zhang 2026 年发的那篇多足空间机器人 `MADHP` 分层规划论文（或：帮我找一下 `LoRA` 原论文的 DOI 和 arXiv 链接）。
+  *效果*：直走 `search_papers.py locate` 标题锁死与缩写首字母匹配快通道，秒回 Top 1–3 精确条目，绝不绕去跑宽搜拉回几十篇噪音。
+- **深度调研一个新方向（并行子 Agent 检索 + `title_and_abstract` 严交集与 `--exclude` 跨界排噪）**：
   > 用 research-lets-go 帮我调研【在轨服务的视觉-语言智能体控制】近 3 年的核心文献：⚔️ 大将军搜综述和 SOTA，🎭 显眼包搜反面批评和跨界方案，核验后写进我的 Obsidian `On-Orbit-Servicing` 领域待读队列，并给一个新手 3 步先读顺序。
 - **单篇引用验真（核实别人给的论文是不是幻觉）**：
   > 帮我用 research-lets-go 核验这篇引用是不是真实存在：`Wu et al., SpaceMind, arXiv:2604.14399`。

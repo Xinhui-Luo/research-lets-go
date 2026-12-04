@@ -4,6 +4,17 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.0] - 2026-12-04
+
+### Added
+- **Known-Item Fast Lookup (`search_papers.py locate`)**: Added a dedicated 1-step `locate` subcommand (`--query`/`--title`, `--author`, `--year`, `--venue`) for finding a specific paper by partial/fuzzy title, method acronym, or author+year—combining title-field locked queries (OpenAlex `title.search`, Crossref `query.title`, arXiv `ti:`), automatic `±1` year preprint-to-journal tolerance, abstract-acronym rescue, and contiguous title-initials acronym matching (`acronym_matches_title`, e.g. `MADHP` -> *Morphology-aware decoupled hierarchical planning*) with `HIGH/MEDIUM/LOW` confidence labels.
+- **Negative Cross-Domain Exclusion (`--exclude` / `--zh-exclude`)**: Added `--exclude` across `search`, `probe`, `snowball`, `dedup`, `baseline-hunt`, and `export-queries` (pushing `NOT (...)` / `ANDNOT (...)` into OpenAlex, arXiv, WOS, Scopus, IEEE, and CNKI queries plus deterministic post-fetch filtering).
+
+### Improved
+- **Search Precision & Anti-Noise Gating (`scripts/search_papers.py`, `references/literature-search.md`, `SKILL.md`)**:
+  - Tightened OpenAlex `search` from noisy full-text body/reference matching (`?search=`) to per-block `title_and_abstract.search` intersections by default (opt-in `--fulltext` preserved);
+  - Added deterministic post-dedup `block_coverage` and `title_hit_ratio` gating (`--strict-blocks`, `--no-relevance-filter`) to eliminate Crossref/Semantic Scholar single-generic-word bag-of-words false positives, and weighted `rank_records` toward full concept-block & title coverage.
+
 ## [1.5.2] - 2026-12-03
 
 ### Added
