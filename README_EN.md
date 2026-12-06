@@ -107,6 +107,17 @@ python scripts/build_chatgpt_pack.py
 
 ---
 
+## Research Skill Suite
+
+| Repository | Purpose | Status |
+| :--- | :--- | :--- |
+| **research-lets-go** (this repo) | Literature discovery, attribution-audited deep reading, and Obsidian research vault | ✅ Open Source |
+| [eq2word](https://github.com/Xinhui-Luo/eq2word) | Paper equations (screenshots / text / PDF) → native Word OMML | ✅ Open Source |
+| [tab2word](https://github.com/Xinhui-Luo/tab2word) | Zero-dependency academic three-line table converter for Word/WPS (`.docx`) | ✅ Open Source |
+| [journal-presets](https://github.com/Xinhui-Luo/journal-presets) | Machine-readable formatting presets for 27 Control/Robotics/Aerospace journals | ✅ Open Source |
+
+---
+
 ## Contributing &amp; License
 
 Contributions to research workflows, Obsidian scripts, and multi-platform adapters are very welcome! Please see [CONTRIBUTING.md](./CONTRIBUTING.md).
