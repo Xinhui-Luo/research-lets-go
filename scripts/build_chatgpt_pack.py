@@ -17,6 +17,7 @@ import argparse
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -141,7 +142,7 @@ def run_check() -> None:
     else:
         for name, src_path in expected_knowledge.items():
             dest_path = KNOWLEDGE_DIR / name
-            if dest_path.read_bytes() != src_path.read_bytes():
+            if dest_path.read_text(encoding="utf-8") != src_path.read_text(encoding="utf-8"):
                 mismatches.append(f"knowledge/{name} differs from {src_path.relative_to(SKILL_ROOT)}")
 
     if mismatches:
@@ -187,11 +188,11 @@ def run_build() -> None:
         )
 
     inst_path = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
-    inst_path.write_text(instructions, encoding="utf-8")
+    inst_path.write_text(instructions, encoding="utf-8", newline="\n")
 
     deepseek_prompt = build_deepseek_domestic_prompt(copied)
     DEEPSEEK_PROMPT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    DEEPSEEK_PROMPT_PATH.write_text(deepseek_prompt, encoding="utf-8")
+    DEEPSEEK_PROMPT_PATH.write_text(deepseek_prompt, encoding="utf-8", newline="\n")
 
     print(
         json.dumps(
@@ -212,7 +213,17 @@ def run_build() -> None:
     )
 
 
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> None:
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Build or verify ChatGPT bundle from SKILL.md SSOT.")
     parser.add_argument(
         "--check",

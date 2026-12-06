@@ -30,16 +30,24 @@
 
 所有文件真源都在你克隆下来的仓库根目录（下文统一用 `<SKILL_DIR>` 表示，例如 `./research-lets-go`）。改一处核心规范，本地三端自动生效，ChatGPT 端运行打包脚本即可同步。
 
-### 1. DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex CLI（一键软链）
+### 1. DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex CLI（Windows / macOS / Linux 跨平台安装）
 
-本地终端直接运行：
+本地终端（Windows PowerShell / CMD、macOS、Linux 通用）直接运行：
 
 ```bash
-# 一次性全局安装到 DeepSeek Harness + Kimi Code + ZCode + Antigravity + Claude Code + Codex CLI（推荐）
+# 推荐：跨平台一键安装到全部 6 大客户端（Windows 免管理员权限自动建目录联接；--with-pdf-tools 可选装约 15MB 轻量 pymupdf 省 PDF 读文 Token）
+python <SKILL_DIR>/scripts/install.py --target all --scope global --with-pdf-tools
+
+# Windows PowerShell 也可直接运行：
+powershell -ExecutionPolicy Bypass -File <SKILL_DIR>/scripts/install.ps1 --target all --with-pdf-tools
+
+# macOS / Linux 同样支持原 Bash 软链脚本：
 bash <SKILL_DIR>/scripts/install.sh --target all --scope global
 ```
 
-如果只想装到单个平台，把 `--target` 换成对应名字即可：
+> **提示**：检查安装状态与本机省 Token PDF 抽取后端可运行 `python <SKILL_DIR>/scripts/install.py --check-env`；卸载链接用 `--uninstall`。若读本地 PDF 想省 65%–85% Token，可配合 `python <SKILL_DIR>/scripts/extract_pdf.py brief <paper.pdf>` 或 `text --strip-references`（无需安装 1GB 重型 LibreOffice）。
+
+如果只想装到单个平台，把 `--target` 换成对应名字即可（`install.py` 与 `install.sh` 参数一致）：
 
 ```bash
 # 只装到 DeepSeek Harness（软链到 ~/.dsh/skills 和 ~/.agents/skills，详见 adapters/deepseek-harness/README.md）

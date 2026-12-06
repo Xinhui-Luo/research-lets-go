@@ -22,19 +22,19 @@
 
 ---
 
-## 二、本地自检命令
+## 二、本地自检与独立回归测试命令
 
-提交 PR 前建议在仓库根目录运行：
+提交 PR 前建议在仓库根目录运行（Windows / macOS / Linux 通用）：
 
 ```bash
-# 1. Python 与 Shell 语法检查
-python3 -m py_compile scripts/*.py
-bash -n scripts/install.sh
+# 1. 一键运行全部 13 组离线回归测试（含语法检查、隐私路径防漏、SSOT 一致性与跨平台安装校验）
+python tests/run_regression.py
 
-# 2. 重建并验证本地与 ChatGPT 真源一致性（含字符数与文件数上限校验）
-python3 scripts/build_chatgpt_pack.py
-python3 scripts/build_chatgpt_pack.py --check
+# 2. 按需查看测试清单或单跑某一组（例如单测检索精准度或 PDF 抽取器）
+python tests/run_regression.py --list
+python tests/run_regression.py --group 05 12
+python tests/run_regression.py --filter install
 
-# 3. 检查无本机绝对路径残留
-grep -rnE "/Users/|C:\\\\Users\\\\" . --exclude-dir=.git --exclude="obsidian.config.local.json" || echo "CLEAN"
+# 3. 改过 SKILL.md 或 references/ 后重建同步包
+python scripts/build_chatgpt_pack.py
 ```

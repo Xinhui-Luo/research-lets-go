@@ -4,6 +4,20 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.1] - 2026-12-06
+
+### Added
+- **Cross-Platform Installer (`scripts/install.py` + `scripts/install.ps1`)**:
+  - Full Windows, macOS, and Linux support across all 6 local harnesses (`deepseek-harness`, `kimi`, `zcode`, `antigravity`, `claude-code`, `codex`) with zero external dependencies;
+  - On Windows, automatically creates admin-free NTFS Directory Junctions (`mklink /J`) for skill directories and NTFS hard links (with clean copy fallback across drives) for `rlg-*.md` subagent files—no Administrator privileges or Developer Mode required;
+  - Supports `--check-env`, `--uninstall` (with hard source-repo protection), `--mode copy`, `--force`, and optional `--with-pdf-tools` (installs lightweight ~15MB `pymupdf` instead of heavyweight LibreOffice).
+- **Lightweight Token-Saving PDF Preprocessor (`scripts/extract_pdf.py`)**:
+  - Auto-selects `pymupdf (fitz)` → Poppler `pdftotext`/`pdftoppm` → `pypdf` → `pdfplumber` to extract clean `[p.X]` page-anchored text;
+  - Provides `outline` (headings + Fig/Tab captions skeleton), `brief` (pages 1–2 + Conclusion + captions, saving ~65%–85% tokens), `text --strip-references` (drops References while resuming and preserving `Appendix A/B` parameter tables), and `render --pages` (selective figure-page PNG export capped to prevent visual-token bloat).
+- **Standalone Cross-Platform Regression Runner (`tests/run_regression.py`) & Dual-OS CI (`.github/workflows/ci.yml`)**:
+  - Extracted all offline tests into 13 self-contained groups runnable locally via `python tests/run_regression.py [--list | --group ... | --filter ...]`;
+  - Upgraded GitHub Actions CI to a lean `ubuntu-latest` + `windows-latest` matrix and added UTF-8 stdio reconfiguration across all CLI scripts for crash-free Windows console output.
+
 ## [1.6.0] - 2026-12-04
 
 ### Added

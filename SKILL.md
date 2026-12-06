@@ -74,7 +74,8 @@ description: >-
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
    - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
-2. **Stage 2/3 按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
+2. **Stage 2/3 本地省 Token PDF 预处理与按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
+   - **本地省 Token 读 PDF（优先文本切片，避免全页转图烧 Token）**：读取本地 PDF 时优先调用 `scripts/extract_pdf.py`（自动按 `pymupdf` → Poppler `pdftotext` → `pypdf` 择优，无需重型 LibreOffice）：速览 `_Brief` 用 `extract_pdf.py brief <paper.pdf>`（提取前 2 页 + 结论 + 图表题录，省 65%–85% Token）；精读 `_Notes` 先跑 `extract_pdf.py outline <paper.pdf>` 或 `extract_pdf.py text <paper.pdf> --strip-references`（自动跳过参考文献且保留 `Appendix` 参数表），仅对核心架构图/实验曲线页用 `extract_pdf.py render --pages <p1,p2> --out-dir /tmp/rlg_figs` 按需出图核验；
    - 新库一步初始化并保存本地配置：`init_obsidian_vault.py --vault <路径> --save-config`；
    - 单点细节答疑直接在对话框作答，无需落盘；
    - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（存 `_Brief` 默认 `skimmed`、存全文 `_Notes` 自动升为 `deep-read` 并同步同目录文件，同时自动从 `Domains/<Domain>.md` 待读候选队列消除对应待读项）；

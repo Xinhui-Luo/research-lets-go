@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -797,7 +798,17 @@ def write_if_needed(path: Path, content: str, force: bool) -> str:
     return "written"
 
 
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> None:
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Initialize Research, Let's Go! Obsidian vault structure.")
     parser.add_argument("--vault", help="Absolute path to the Obsidian vault.")
     parser.add_argument(

@@ -93,11 +93,16 @@ git clone https://github.com/Xinhui-Luo/research-lets-go.git
 cd research-lets-go
 python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-config
 
-# 2. Symlink into Antigravity, Claude Code, and Codex CLI
-bash scripts/install.sh --target all --scope global
+# 2. Cross-platform install (Windows / macOS / Linux — uses admin-free NTFS Junctions on Windows;
+#    add --with-pdf-tools for lightweight ~15MB pymupdf to cut PDF reading tokens by 65%-85%)
+python scripts/install.py --target all --scope global --with-pdf-tools
+# (macOS/Linux also supports `bash scripts/install.sh --target all --scope global`; Windows PowerShell: `scripts/install.ps1`)
 
-# 3. (Optional) Build the ChatGPT Custom GPT / Projects upload bundle
-python3 scripts/build_chatgpt_pack.py
+# 3. (Optional) Verify locally with the standalone offline regression suite
+python tests/run_regression.py
+
+# 4. (Optional) Build the ChatGPT Custom GPT / Projects upload bundle
+python scripts/build_chatgpt_pack.py
 ```
 
 ---

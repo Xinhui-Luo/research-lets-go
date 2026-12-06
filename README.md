@@ -136,15 +136,24 @@ cd research-lets-go
 python3 scripts/init_obsidian_vault.py --vault "/你的/Obsidian库绝对路径" --save-config
 ```
 
-### 2. 挂载到你常用的 AI 客户端
+### 2. 挂载到你常用的 AI 客户端（Windows / macOS / Linux 全支持）
 
 ```bash
-# 本地 Agent：一键软链到 DeepSeek Harness + Kimi Code + ZCode + Antigravity + Claude Code + Codex CLI
+# 推荐（Windows / macOS / Linux 通用，Windows 免管理员权限自动创建目录联接与硬链）
+# 加 --with-pdf-tools 可顺手安装约 15MB 轻量 pymupdf，配合 scripts/extract_pdf.py 省 65%–85% 读 PDF Token
+python scripts/install.py --target all --scope global --with-pdf-tools
+
+# Windows PowerShell 也可直接运行包装脚本：
+# powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target all --with-pdf-tools
+
+# macOS / Linux 亦兼容原 Bash 安装脚本（也可单装：--target deepseek-harness | kimi | zcode | antigravity | claude-code | codex）
 bash scripts/install.sh --target all --scope global
-# （也可按需单装：--target deepseek-harness | kimi | zcode | antigravity | claude-code | codex）
+
+# 检查本机安装链接、Obsidian 配置与省 Token PDF 解析后端就绪状态
+python scripts/install.py --check-env
 
 # 网页端与国产 API 客户端（ChatGPT / Cherry Studio / Kimi+ / 智谱清言）：一键生成指令与 13 份知识库上传包
-python3 scripts/build_chatgpt_pack.py
+python scripts/build_chatgpt_pack.py
 ```
 
 分平台详细图文与老库接入说明见：[完整使用指南](./docs/USER_GUIDE.md) ｜ [Obsidian 配置教程](./docs/OBSIDIAN_SETUP.md) ｜ **[DeepSeek Harness](./adapters/deepseek-harness/README.md)** ｜ **[Kimi Code](./adapters/kimi/README.md)** ｜ **[ZCode (智谱 GLM)](./adapters/zcode/README.md)** ｜ [Antigravity](./adapters/antigravity/README.md) ｜ [Claude Code](./adapters/claude-code/README.md) ｜ [GPT (Codex & ChatGPT)](./adapters/gpt/README.md)
@@ -189,11 +198,16 @@ research-lets-go/
 │   ├── obsidian-format.md             # Obsidian 目录结构、DOI/arXiv 身份与严格 YAML Schema 规范
 │   └── advisor-qa-playbook.md         # 9 类质疑、4 种提问风格、组会演练与研究设想评估手册
 ├── scripts/
-│   ├── search_papers.py               # 零依赖四源检索/术语探针/引文滚雪球/去重/知网与WOS检索式导出
+│   ├── search_papers.py               # 零依赖四源检索/单篇定位/术语探针/引文滚雪球/去重/知网与WOS检索式导出
+│   ├── extract_pdf.py                 # 轻量省 Token PDF 预处理（outline/brief/去参考文献保附录/按页出图）
 │   ├── init_obsidian_vault.py         # 初始化 Obsidian 一中枢三核心库、各目录 README 与原生 Bases 看板
 │   ├── save_to_obsidian.py            # 严校 YAML 与文风结构门禁、DOI/arXiv 防撞、日结/周复盘/只读体检
-│   ├── install.sh                     # 一键软链安装到 Antigravity / Claude Code / Codex CLI
-│   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT Custom GPT / Projects 上传包
+│   ├── install.py                     # Windows / macOS / Linux 跨平台安装器（Windows 免管理员目录联接 + 可选轻量 PDF 依赖）
+│   ├── install.ps1                    # Windows PowerShell 快捷安装包装脚本
+│   ├── install.sh                     # macOS / Linux Bash 一键软链脚本
+│   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT / DeepSeek 专属提示词与知识库包
+├── tests/
+│   └── run_regression.py              # 跨平台 13 组离线回归测试（支持 --list / --group / --filter 独立单跑）
 ├── adapters/                          # Antigravity / Claude Code / GPT 平台适配说明与打包产物
 ├── obsidian.config.example.json       # Obsidian 路径与自定义目录映射配置模板
 ├── CONTRIBUTING.md                    # 贡献指南

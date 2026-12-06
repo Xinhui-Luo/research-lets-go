@@ -31,6 +31,7 @@ import collections
 import json
 import math
 import re
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -39,7 +40,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "ResearchLetsGo/1.6.0 (https://github.com/Xinhui-Luo/research-lets-go)"
+USER_AGENT = "ResearchLetsGo/1.6.1 (https://github.com/Xinhui-Luo/research-lets-go)"
 DEFAULT_TIMEOUT = 15
 
 RESOURCE_URL_PATTERN = re.compile(
@@ -2786,7 +2787,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> None:
+    _ensure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args()
     args.func(args)
