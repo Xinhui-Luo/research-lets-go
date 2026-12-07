@@ -821,17 +821,23 @@ function saveState() {
   window[STATE_KEY] = { ...state, history: state.history.slice(-20) };
 }
 
-// Cached body loader for fast rendering & optional full-text search
+// Cached body loader (mtime-aware) for fast rendering & optional full-text search
 const bodyCache = new Map();
+function getFileMtime(path) {
+  const af = obsidianApp.vault?.getAbstractFileByPath?.(path);
+  return af?.stat?.mtime || 0;
+}
 async function loadBody(path) {
   if (!path) return "";
-  if (bodyCache.has(path)) return bodyCache.get(path);
+  const mtime = getFileMtime(path);
+  const cached = bodyCache.get(path);
+  if (cached && cached.mtime === mtime) return cached.body;
   let raw = "";
   const af = obsidianApp.vault?.getAbstractFileByPath?.(path);
   if (af && obsidianApp.vault?.cachedRead) raw = await obsidianApp.vault.cachedRead(af);
   else if (dv.io?.load) raw = (await dv.io.load(path)) || "";
   const body = String(raw || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-  bodyCache.set(path, body);
+  bodyCache.set(path, { mtime, body });
   return body;
 }
 
@@ -1780,6 +1786,22 @@ styleEl.textContent = `
 }
 .rlg-reader-body table { max-width: 100%; }
 .rlg-reader-body img { max-width: 100%; height: auto; border-radius: 6px; }
+.rlg-chunk-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+}
+.rlg-loading, .rlg-stream-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+}
 .rlg-empty {
   padding: 40px 18px;
   text-align: center;
@@ -2070,7 +2092,125 @@ let currentList = [];
 let snippetById = new Map();
 let refreshSeq = 0;
 let renderSeq = 0;
-let readerComp = null;
+let activePartialComp = null;
+
+// Rendered DOM + Component LRU cache (instant switching across recent notes & role tabs)
+const MAX_RENDER_CACHE = 12;
+const renderCache = new Map(); // fpath -> { fpath, mtime, wrapper, comp }
+
+function unloadCompSafe(comp) {
+  if (!comp) return;
+  try { dv.component?.removeChild?.(comp); } catch (_) {}
+  try { comp.unload?.(); } catch (_) {}
+}
+
+function evictRenderCacheEntry(key) {
+  const entry = renderCache.get(key);
+  if (!entry) return;
+  renderCache.delete(key);
+  unloadCompSafe(entry.comp);
+}
+
+function putRenderCache(fpath, entry) {
+  if (renderCache.has(fpath)) evictRenderCacheEntry(fpath);
+  while (renderCache.size >= MAX_RENDER_CACHE) {
+    const oldestKey = renderCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    evictRenderCacheEntry(oldestKey);
+  }
+  renderCache.set(fpath, entry);
+}
+
+dv.component?.register?.(() => {
+  unloadCompSafe(activePartialComp);
+  activePartialComp = null;
+  for (const key of Array.from(renderCache.keys())) evictRenderCacheEntry(key);
+});
+
+function detachChildren(el) {
+  if (typeof el.removeChild === "function") {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  } else if (typeof el.empty === "function") {
+    el.empty();
+  }
+}
+
+function yieldToPaint() {
+  if (typeof requestAnimationFrame === "function") {
+    return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  }
+  return Promise.resolve();
+}
+
+// Split long Markdown into safe top-level chunks (never breaks code fences, $$ math, tables, or callouts)
+function splitMarkdownChunks(md) {
+  const text = String(md || "");
+  if (text.length <= 4000 || /^\[\^[^\]]+\]:/m.test(text)) return [text];
+
+  const lines = text.split("\n");
+  const chunks = [];
+  let buf = [];
+  let bufLen = 0;
+  let fenceChar = "";
+  let fenceLen = 0;
+  let inMath = false;
+
+  const targetFor = () => (chunks.length === 0 ? 2600 : 4200);
+  const flush = () => {
+    if (!buf.length) return;
+    const part = buf.join("\n").trim();
+    if (part) chunks.push(part);
+    buf = [];
+    bufLen = 0;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!inMath) {
+      const fMatch = trimmed.match(/^(`{3,}|~{3,})/);
+      if (fMatch) {
+        const ch = fMatch[1][0];
+        const len = fMatch[1].length;
+        if (!fenceChar) {
+          fenceChar = ch;
+          fenceLen = len;
+        } else if (ch === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === "") {
+          fenceChar = "";
+          fenceLen = 0;
+        }
+      }
+    }
+
+    if (!fenceChar && /^\$\$\s*$/.test(trimmed)) {
+      inMath = !inMath;
+    }
+
+    const inBlock = Boolean(fenceChar) || inMath;
+    const target = targetFor();
+
+    // Clean split right before a top-level heading when buffer is reasonably filled
+    if (!inBlock && bufLen >= target * 0.45 && /^#{1,3}\s+/.test(line)) {
+      flush();
+    }
+
+    buf.push(line);
+    bufLen += line.length + 1;
+
+    // Clean split on a top-level blank line when buffer exceeds target and next block isn't a continuation
+    if (!inBlock && trimmed === "" && bufLen >= target) {
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() === "") j++;
+      const nextLine = j < lines.length ? lines[j] : "";
+      if (nextLine && !/^\s*(\||>|\s{2,})/.test(nextLine)) {
+        flush();
+      }
+    }
+  }
+  flush();
+  return chunks.length ? chunks : [text];
+}
 
 function expandAncestors(ent) {
   if (!ent || ent.entityKind !== "paper") return false;
@@ -2402,14 +2542,57 @@ function getObsidianModule() {
   return null;
 }
 
+function bindChunkInteractions(containerEl, ent, fpath) {
+  containerEl.querySelectorAll?.("img")?.forEach(img => {
+    try { img.loading = "lazy"; img.decoding = "async"; } catch (_) {}
+  });
+  containerEl.querySelectorAll?.("a.internal-link")?.forEach(a => {
+    a.addEventListener("click", (e) => {
+      const href = (a.getAttribute("data-href") || a.getAttribute("href") || "").trim();
+      if (!href) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.ctrlKey || e.metaKey) {
+        obsidianApp.workspace.openLinkText(href, fpath, true);
+        return;
+      }
+
+      const clean = href.split("#")[0].trim();
+      if (/\.pdf$/i.test(clean)) {
+        obsidianApp.workspace.openLinkText(href, fpath, true);
+        return;
+      }
+
+      const noExt = clean.replace(/\.md$/i, "");
+      const hit = LINK_TARGET.get(clean.toLowerCase())
+        || LINK_TARGET.get(noExt.toLowerCase())
+        || LINK_TARGET.get(noExt.split("/").pop().toLowerCase());
+
+      if (hit) {
+        if (hit.entity.id === ent.id) {
+          if (hit.entity.entityKind === "paper" && hit.entity.roles[hit.role]) {
+            state.role = hit.role;
+            saveState();
+            renderReader(false);
+          }
+          return;
+        }
+        navigateToTarget(hit.entity, hit.role);
+      } else {
+        obsidianApp.workspace.openLinkText(href, fpath, true);
+      }
+    });
+  });
+}
+
 async function renderReader(preserveScroll = false) {
   const seq = ++renderSeq;
   readerHd.empty();
-  readerBody.empty();
-  if (readerComp) {
-    try { dv.component?.removeChild?.(readerComp); } catch (_) {}
-    try { readerComp.unload?.(); } catch (_) {}
-    readerComp = null;
+  detachChildren(readerBody);
+  if (activePartialComp) {
+    unloadCompSafe(activePartialComp);
+    activePartialComp = null;
   }
 
   let idx = currentList.findIndex(x => x.id === state.selectedId);
@@ -2623,68 +2806,111 @@ async function renderReader(preserveScroll = false) {
     hintEl.innerHTML = `${ICONS.link}<span>表内双链页内直达</span>`;
   }
 
-  // Render Markdown Body
+  // Fast Path: LRU Rendered DOM Cache Hit (instant <2ms switch, zero MathJax/Mermaid re-parse)
+  const curMtime = getFileMtime(fpath);
+  const cachedDoc = renderCache.get(fpath);
+  if (cachedDoc && cachedDoc.mtime === curMtime) {
+    renderCache.delete(fpath);
+    renderCache.set(fpath, cachedDoc);
+    readerBody.appendChild(cachedDoc.wrapper);
+    readerScroll.scrollTop = sameScroll ? state.scrollTop : 0;
+    return;
+  }
+  if (cachedDoc) evictRenderCacheEntry(fpath);
+
+  // Paint-First Yield: show new card highlight + reader header immediately before heavy Markdown/MathJax/Mermaid work
+  const estSize = obsidianApp.vault?.getAbstractFileByPath?.(fpath)?.stat?.size || 0;
+  if (estSize > 8000) {
+    readerBody.createDiv({ text: "正在加载正文…", cls: "rlg-loading" });
+  }
+  await yieldToPaint();
+  if (seq !== renderSeq) return;
+
   const body = await loadBody(fpath);
   if (seq !== renderSeq) return;
 
   const obs = getObsidianModule();
   let comp = dv.component;
+  let ownedComp = null;
   if (typeof obs?.Component === "function") {
-    readerComp = new obs.Component();
-    dv.component?.addChild?.(readerComp);
-    comp = readerComp;
+    ownedComp = new obs.Component();
+    dv.component?.addChild?.(ownedComp);
+    comp = ownedComp;
+    activePartialComp = ownedComp;
   }
 
-  if (obs?.MarkdownRenderer?.render) {
-    await obs.MarkdownRenderer.render(obsidianApp, body, readerBody, fpath, comp);
-  } else if (obs?.MarkdownRenderer?.renderMarkdown) {
-    await obs.MarkdownRenderer.renderMarkdown(body, readerBody, fpath, comp);
-  } else {
-    dv.el("div", body, { container: readerBody });
+  const wrapper = document.createElement("div");
+  wrapper.className = "rlg-doc-root";
+  const chunks = splitMarkdownChunks(body);
+  const renderOneChunk = async (chunkMd, chunkIdx) => {
+    const chunkEl = document.createElement("div");
+    chunkEl.className = chunkIdx >= 2 ? "rlg-chunk rlg-chunk-deferred" : "rlg-chunk";
+    if (obs?.MarkdownRenderer?.render) {
+      await obs.MarkdownRenderer.render(obsidianApp, chunkMd, chunkEl, fpath, comp);
+    } else if (obs?.MarkdownRenderer?.renderMarkdown) {
+      await obs.MarkdownRenderer.renderMarkdown(chunkMd, chunkEl, fpath, comp);
+    } else {
+      dv.el("div", chunkMd, { container: chunkEl });
+    }
+    bindChunkInteractions(chunkEl, ent, fpath);
+    return chunkEl;
+  };
+
+  // Render Chunk 0 (first screen) immediately and display
+  const firstChunkEl = await renderOneChunk(chunks[0] || "", 0);
+  if (seq !== renderSeq) {
+    unloadCompSafe(ownedComp);
+    if (activePartialComp === ownedComp) activePartialComp = null;
+    return;
   }
-  if (seq !== renderSeq) return;
-
-  // Smart In-Place Wikilink Routing
-  readerBody.querySelectorAll("a.internal-link").forEach(a => {
-    a.addEventListener("click", (e) => {
-      const href = (a.getAttribute("data-href") || a.getAttribute("href") || "").trim();
-      if (!href) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      if (e.ctrlKey || e.metaKey) {
-        obsidianApp.workspace.openLinkText(href, fpath, true);
-        return;
-      }
-
-      const clean = href.split("#")[0].trim();
-      if (/\.pdf$/i.test(clean)) {
-        obsidianApp.workspace.openLinkText(href, fpath, true);
-        return;
-      }
-
-      const noExt = clean.replace(/\.md$/i, "");
-      const hit = LINK_TARGET.get(clean.toLowerCase())
-        || LINK_TARGET.get(noExt.toLowerCase())
-        || LINK_TARGET.get(noExt.split("/").pop().toLowerCase());
-
-      if (hit) {
-        if (hit.entity.id === ent.id) {
-          if (hit.entity.entityKind === "paper" && hit.entity.roles[hit.role]) {
-            state.role = hit.role;
-            saveState();
-            renderReader(false);
-          }
-          return;
-        }
-        navigateToTarget(hit.entity, hit.role);
-      } else {
-        obsidianApp.workspace.openLinkText(href, fpath, true);
-      }
-    });
-  });
-
+  detachChildren(readerBody);
+  wrapper.appendChild(firstChunkEl);
+  readerBody.appendChild(wrapper);
   readerScroll.scrollTop = sameScroll ? state.scrollTop : 0;
+
+  // Progressively stream remaining chunks one per frame so UI never freezes
+  if (chunks.length > 1) {
+    const streamHint = document.createElement("div");
+    streamHint.className = "rlg-stream-hint";
+    streamHint.textContent = `正在渲染其余章节… (1/${chunks.length})`;
+    wrapper.appendChild(streamHint);
+
+    for (let ci = 1; ci < chunks.length; ci++) {
+      await yieldToPaint();
+      if (seq !== renderSeq) {
+        unloadCompSafe(ownedComp);
+        if (activePartialComp === ownedComp) activePartialComp = null;
+        return;
+      }
+      const chunkEl = await renderOneChunk(chunks[ci], ci);
+      if (seq !== renderSeq) {
+        unloadCompSafe(ownedComp);
+        if (activePartialComp === ownedComp) activePartialComp = null;
+        return;
+      }
+      if (typeof wrapper.insertBefore === "function") {
+        wrapper.insertBefore(chunkEl, streamHint);
+      } else {
+        wrapper.appendChild(chunkEl);
+      }
+      streamHint.textContent = `正在渲染其余章节… (${ci + 1}/${chunks.length})`;
+    }
+    if (typeof streamHint.remove === "function") {
+      streamHint.remove();
+    } else if (Array.isArray(wrapper.children)) {
+      const sIdx = wrapper.children.indexOf(streamHint);
+      if (sIdx >= 0) wrapper.children.splice(sIdx, 1);
+    }
+  }
+
+  if (seq !== renderSeq) {
+    unloadCompSafe(ownedComp);
+    if (activePartialComp === ownedComp) activePartialComp = null;
+    return;
+  }
+  if (activePartialComp === ownedComp) activePartialComp = null;
+  if (sameScroll && state.scrollTop > 0) readerScroll.scrollTop = state.scrollTop;
+  putRenderCache(fpath, { fpath, mtime: curMtime, wrapper, comp: ownedComp });
 }
 
 function resetFiltersForNavigation(targetEnt) {
