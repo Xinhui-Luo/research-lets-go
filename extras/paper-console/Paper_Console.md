@@ -849,38 +849,41 @@ function extractSnippet(body, query) {
   return (start > 0 ? "…" : "") + plain.slice(start, end) + (end < plain.length ? "…" : "");
 }
 
-// 6. Scoped Full-Width Obsidian Styles (Light & Dark WCAG AA Ready)
+// 6. Scoped Centered Wide-Page Obsidian Styles (Light & Dark WCAG AA Ready)
 const root = dv.container;
 root.empty();
 
 const styleEl = root.createEl("style");
 styleEl.textContent = `
-/* Strictly scoped full-width overrides for Paper Console note ONLY */
+/* Strictly scoped centered wide-page overrides for Paper Console note ONLY */
 .rlg-paper-console-wide,
 .markdown-preview-view.rlg-paper-console-wide,
 .markdown-source-view.rlg-paper-console-wide {
-  --file-line-width: 100% !important;
-  --line-width: 100% !important;
-  --line-width-adaptive: 100% !important;
-  --max-width: 100% !important;
-  --readable-line-width: 100% !important;
-  --file-margins: 10px 18px 14px !important;
+  --file-line-width: min(1480px, 100%) !important;
+  --line-width: min(1480px, 100%) !important;
+  --line-width-adaptive: min(1480px, 100%) !important;
+  --max-width: min(1480px, 100%) !important;
+  --readable-line-width: min(1480px, 100%) !important;
 }
 .markdown-preview-view.rlg-paper-console-wide {
-  padding: 10px 18px 14px !important;
+  padding-top: 12px !important;
+  padding-bottom: 14px !important;
 }
 .markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer,
 .markdown-preview-view.rlg-paper-console-wide.is-readable-line-width .markdown-preview-sizer,
-.markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer > div,
-.markdown-preview-view.rlg-paper-console-wide .markdown-preview-section,
-.markdown-preview-view.rlg-paper-console-wide .block-language-dataviewjs,
 .markdown-source-view.rlg-paper-console-wide .cm-sizer,
 .markdown-source-view.rlg-paper-console-wide .cm-content,
 .markdown-source-view.rlg-paper-console-wide .cm-contentContainer {
+  max-width: min(1480px, 100%) !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+.markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer > div,
+.markdown-preview-view.rlg-paper-console-wide .markdown-preview-section,
+.markdown-preview-view.rlg-paper-console-wide .block-language-dataviewjs {
   max-width: 100% !important;
   width: 100% !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
 }
 .markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer {
   padding-bottom: 0 !important;
