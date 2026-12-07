@@ -14,16 +14,17 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import inspect
 import json
 import os
 import pathlib
-import py_compile
 import re
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
+import urllib.parse
 from typing import Any, Callable
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -96,9 +97,9 @@ def init_test_vault(tmp_path: pathlib.Path, name: str = "TestVault") -> pathlib.
 # ---------------------------------------------------------------------------
 
 def test_00_static_integrity() -> None:
-    # 1. Byte-compile all Python scripts & tests
+    # 1. Syntax-compile all Python scripts & tests in-memory (read-only safe; no __pycache__ writes)
     for py_file in sorted(SCRIPTS_DIR.glob("*.py")) + sorted((REPO_ROOT / "tests").glob("*.py")):
-        py_compile.compile(str(py_file), doraise=True)
+        compile(py_file.read_text(encoding="utf-8"), str(py_file), "exec")
 
     # 2. SKILL.md frontmatter & SSOT markers
     skill_text = (REPO_ROOT / "SKILL.md").read_text(encoding="utf-8")
@@ -223,6 +224,47 @@ def test_01_yaml_and_atomic_bundle() -> None:
         ])
         assert res_abs["status"] == "ok"
 
+        # Empty YAML scalar fields written by Obsidian Properties UI (`doi:`, `arxiv_id:`, `rating:`, `reading_priority:`)
+        # plus Windows UTF-8 BOM must parse and validate cleanly without misclassifying empty scalars as `[]`.
+        import save_to_obsidian as sto
+
+        empty_scalar_md = (
+            "\ufeff---\n"
+            "title: \"Obsidian Properties Empty Scalars\"\n"
+            "short_title: \"EmptyProps\"\n"
+            "paper_id: \"2026-EmptyProps\"\n"
+            "doc_role: \"brief\"\n"
+            "year: 2026\n"
+            "date_read: 2026-12-01\n"
+            "doi:\n"
+            "arxiv_id:\n"
+            "rating:\n"
+            "reading_priority:\n"
+            "status:\n"
+            "pdf_file:\n"
+            "zotero_uri:\n"
+            "input_scope:\n"
+            "authors:\n"
+            "tags:\n"
+            "  - paper\n"
+            "  - empty-props\n"
+            "---\n# Empty Props\n"
+        )
+        fm_empty = sto.parse_frontmatter_strict(empty_scalar_md)
+        assert fm_empty["doi"] is None and fm_empty["arxiv_id"] is None
+        assert fm_empty["rating"] is None and fm_empty["reading_priority"] is None
+        assert fm_empty["authors"] is None and fm_empty["tags"] == ["paper", "empty-props"], fm_empty
+        _, errs_empty = sto.validate_paper_frontmatter(empty_scalar_md, expected_role="brief")
+        assert not errs_empty, errs_empty
+
+        bom_brief = tmp_path / "bom_empty_props.md"
+        bom_brief.write_bytes(empty_scalar_md.encode("utf-8"))
+        res_bom = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(bom_brief), "--stem", "2026-EmptyProps",
+        ])
+        assert res_bom["status"] == "ok", res_bom
+
 
 # ---------------------------------------------------------------------------
 # Group 02: DOI/arXiv Identity Disambiguation, OpenAlex arXiv DOI & Bundle Pairwise Check
@@ -248,8 +290,8 @@ def test_02_identity_disambiguation() -> None:
             "--stem", "2026-Wu-Agent", "--domain", "Agents", "--moc-summary", "Alpha summary",
         ])
         moc_path = pathlib.Path(r_a1["moc"]["path"])
-        assert "[[2026-Wu-Agent_Brief|简介]]" in moc_path.read_text(encoding="utf-8")
-        assert "[[2026-Wu-Agent_Notes|精读]]" not in moc_path.read_text(encoding="utf-8")
+        assert "[[2026-Wu-Agent_Brief\\|简介]]" in moc_path.read_text(encoding="utf-8")
+        assert "[[2026-Wu-Agent_Notes\\|精读]]" not in moc_path.read_text(encoding="utf-8")
 
         a_notes = tmp_path / "a_notes.md"
         a_notes.write_text(
@@ -267,7 +309,9 @@ def test_02_identity_disambiguation() -> None:
         ])
         assert r_a2["stem"] == "2026-Wu-Agent" and r_a2["disambiguated_from"] is None
         assert r_a2["moc"]["action"] == "updated"
-        assert "[[2026-Wu-Agent_Brief|简介]] · [[2026-Wu-Agent_Notes|精读]]" in moc_path.read_text(encoding="utf-8")
+        moc_after_notes = moc_path.read_text(encoding="utf-8")
+        assert "[[2026-Wu-Agent_Brief\\|简介]] · [[2026-Wu-Agent_Notes\\|精读]]" in moc_after_notes
+        assert "| Alpha summary | Weak Accept (Minor Revision) |" in moc_after_notes, moc_after_notes
 
         alpha_notes_path = pathlib.Path(r_a2["file"])
         alpha_notes_path.write_text(
@@ -276,6 +320,8 @@ def test_02_identity_disambiguation() -> None:
         )
 
         # OpenAlex 10.48550/arXiv.2601.11111 matches arxiv_id 2601.11111v1 without collision
+        # Also verifies saving _AdvisorQA (empty reviewer_decision, no --moc-summary) preserves
+        # both "Weak Accept (Minor Revision)" and "Alpha summary" (never corrupting into "精读]]")!
         oa_arxiv_qa = tmp_path / "oa_arxiv_qa.md"
         oa_arxiv_qa.write_text(
             "---\ntitle: \"Paper Alpha — 导师核心质询与组会答辩\"\nshort_title: \"Agent\"\npaper_id: \"2026-Wu-Agent\"\n"
@@ -289,6 +335,31 @@ def test_02_identity_disambiguation() -> None:
             "--stem", "2026-Wu-Agent", "--domain", "Agents",
         ])
         assert r_oa_ax["stem"] == "2026-Wu-Agent" and r_oa_ax["disambiguated_from"] is None, r_oa_ax
+        moc_after_qa = moc_path.read_text(encoding="utf-8")
+        assert (
+            "| 2026 | [[2026-Wu-Agent_Brief\\|简介]] · [[2026-Wu-Agent_Notes\\|精读]] · "
+            "[[2026-Wu-Agent_AdvisorQA\\|导师QA]] | Alpha summary | Weak Accept (Minor Revision) | deep-read |"
+        ) in moc_after_qa, moc_after_qa
+
+        # Verify _split_markdown_table_row handles both escaped `\|` and legacy unescaped `|` inside `[[...]]`
+        import save_to_obsidian as sto
+
+        legacy_row = "| 2026 | [[Stem_Brief|简介]] · [[Stem_Notes|精读]] | Foo \\| Bar | Weak Accept | deep-read |"
+        assert sto._split_markdown_table_row(legacy_row) == [
+            "2026",
+            "[[Stem_Brief|简介]] · [[Stem_Notes|精读]]",
+            "Foo \\| Bar",
+            "Weak Accept",
+            "deep-read",
+        ]
+        escaped_row = "| 2026 | [[Stem_Brief\\|简介]] · [[Stem_Notes\\|精读]] | Foo \\| Bar | Weak Accept | deep-read |"
+        assert sto._split_markdown_table_row(escaped_row) == [
+            "2026",
+            "[[Stem_Brief\\|简介]] · [[Stem_Notes\\|精读]]",
+            "Foo \\| Bar",
+            "Weak Accept",
+            "deep-read",
+        ]
 
         # Same stem, DIFFERENT arXiv ID -> disambiguated without leaking Alpha's user notes
         b_notes = tmp_path / "b_notes.md"
@@ -644,6 +715,44 @@ def test_05_search_precision() -> None:
     assert 'NOT ("medical" OR "clinical")' in exp_q["paste_ready_queries"]["web_of_science"]
     assert 'AND NOT TITLE-ABS-KEY("medical" OR "clinical")' in exp_q["paste_ready_queries"]["scopus"]
     assert "- ('医学' + '临床')" in exp_q["paste_ready_queries"]["cnki_professional"]
+
+    # Verify search_openalex omits global `search=` whenever extra_filters already carries
+    # a field-scoped work search filter (`title_and_abstract.search:` or `title.search:`),
+    # while still sending `search=` when no scoped search filter is present.
+    captured_urls: list[str] = []
+    orig_http_get_bytes = sp_mod.http_get_bytes
+
+    def _fake_http_get_bytes(url: str, timeout: int = 20, mailto: str | None = None) -> bytes:
+        captured_urls.append(url)
+        return b'{"results": []}'
+
+    sp_mod.http_get_bytes = _fake_http_get_bytes
+    try:
+        sp_mod.search_openalex("control barrier function", extra_filters=oa_flt)
+        q1 = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[-1]).query)
+        assert "search" not in q1, f"Global search= should be omitted with title_and_abstract.search: {q1}"
+        assert "title_and_abstract.search:" in q1["filter"][0], q1
+
+        sp_mod.search_openalex(
+            "MADHP spacecraft",
+            extra_filters=["title.search:MADHP", "raw_author_name.search:Zhang"],
+        )
+        q2 = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[-1]).query)
+        assert "search" not in q2, f"Global search= should be omitted with title.search: {q2}"
+        assert "title.search:MADHP" in q2["filter"][0], q2
+
+        sp_mod.search_openalex("control barrier function", extra_filters=None)
+        q3 = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[-1]).query)
+        assert q3.get("search") == ["control barrier function"], q3
+
+        sp_mod.search_openalex(
+            "control barrier function",
+            extra_filters=["raw_author_name.search:Zhang"],
+        )
+        q4 = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[-1]).query)
+        assert q4.get("search") == ["control barrier function"], q4
+    finally:
+        sp_mod.http_get_bytes = orig_http_get_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -1159,6 +1268,46 @@ def test_12_pdf_extractor_offline() -> None:
     assert 1 in br["selected_pages"] and 2 in br["selected_pages"] and 4 in br["selected_pages"], br["selected_pages"]
     assert 3 not in br["selected_pages"]
     assert br["est_tokens_saved_pct"] > 20.0, br
+
+    # 7. PyMuPDF natural reading order (must NOT use sort=True which scrambles 2-column IEEE/CVPR/ACL PDFs)
+    extract_src = inspect.getsource(ep.extract_all_pages)
+    assert 'get_text("text")' in extract_src and "sort=True" not in extract_src, extract_src
+
+    # 8. Long-appendix 28-page NeurIPS-style paper (References on p.10, Appendix on p.13-28)
+    #    and IEEE Roman numeral / spaced small-caps References + diverse Appendix headings
+    neurips_pages = [(p, f"Section {p} body content on page {p}.") for p in range(1, 10)]
+    neurips_pages.extend([
+        (10, "References\n[1] A. Smith, B. Jones. Deep Learning. NeurIPS, 2020.\nA. Vaswani et al. Attention is all you need."),
+        (11, "C. Wang, D. Li, and E. Zhang.\nB. Doe (2021). Control Theory.\nA. Smith."),
+        (12, "[99] Final Reference Entry, 2024."),
+        (13, "A. Proof of Lemma 1\nDetailed proof of lemma 1 here."),
+    ])
+    neurips_pages.extend([(p, f"Appendix detail page {p}.") for p in range(14, 29)])
+    n_stripped, n_meta = ep.strip_references_from_pages(neurips_pages)
+    assert n_meta["stripped"] is True and n_meta["references_start_page"] == 10 and n_meta["appendix_resumed_page"] == 13, n_meta
+    n_joined = "\n".join(t for _, t in n_stripped)
+    assert "A. Smith, B. Jones." not in n_joined and "A. Vaswani et al." not in n_joined and "C. Wang, D. Li" not in n_joined
+    assert "A. Proof of Lemma 1" in n_joined and "Appendix detail page 28." in n_joined
+
+    # IEEE Roman numeral & spaced small-caps References + punctuated/optional-letter Appendix headings
+    for ref_hdr, app_hdr in [
+        ("VII. REFERENCES", "Appendix A: Hyperparameters & Implementation Details"),
+        ("R EFERENCES", "Appendix A (Proof of Theorem 1)"),
+        ("VIII. References", "Appendix: Additional Results"),
+        ("References", "A. Proof of Lemma 1"),
+        ("参考文献", "附录 A：参数表"),
+    ]:
+        sample = [
+            (1, "Abstract\nIntro text."),
+            (2, "2. Method\nMethod text."),
+            (3, f"{ref_hdr}\n[1] Author A, Author B. Paper. 2022.\nA. Author, B. Coauthor. Other Paper. 2021."),
+            (4, f"[20] Last citation.\n{app_hdr}\nPreserved appendix payload."),
+        ]
+        s_pages, s_meta = ep.strip_references_from_pages(sample)
+        s_txt = "\n".join(t for _, t in s_pages)
+        assert s_meta["stripped"] is True and s_meta["references_start_page"] == 3 and s_meta["appendix_resumed_page"] == 4, (ref_hdr, app_hdr, s_meta)
+        assert "Author A, Author B." not in s_txt and "A. Author, B. Coauthor." not in s_txt, (ref_hdr, app_hdr, s_txt)
+        assert app_hdr in s_txt and "Preserved appendix payload." in s_txt, (ref_hdr, app_hdr, s_txt)
 
 
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [

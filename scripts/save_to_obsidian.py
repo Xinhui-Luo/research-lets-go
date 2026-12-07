@@ -372,7 +372,7 @@ def _parse_yaml_scalar(raw: str, line_no: int) -> Any:
 
 def extract_frontmatter_block(markdown: str) -> tuple[str, list[str]]:
     """Extract raw YAML frontmatter text between top-level `---` delimiters."""
-    normalized = markdown.replace("\r\n", "\n")
+    normalized = markdown.lstrip("\ufeff").replace("\r\n", "\n")
     lines = normalized.split("\n")
     if not lines or lines[0].strip() != "---":
         raise ValidationError("Missing opening YAML frontmatter delimiter '---' on line 1.")
@@ -399,7 +399,8 @@ def parse_frontmatter_strict(markdown: str) -> dict[str, Any]:
     current_list_key: str | None = None
     list_indent: int | None = None
 
-    for offset, raw_line in enumerate(fm_lines, start=2):
+    for line_idx, raw_line in enumerate(fm_lines):
+        offset = line_idx + 2
         if "\t" in raw_line[: len(raw_line) - len(raw_line.lstrip())]:
             raise ValidationError(f"Line {offset}: tab indentation is invalid in YAML.")
         stripped = raw_line.strip()
@@ -449,10 +450,24 @@ def parse_frontmatter_strict(markdown: str) -> dict[str, Any]:
 
         cleaned_val = _strip_unquoted_comment(val_raw.strip())
         if cleaned_val == "":
-            # Prepare for block list (or empty/null if no items follow)
-            result[key] = []
-            current_list_key = key
-            list_indent = None
+            # Only start a block list when the next non-blank, non-comment line is a list item (`- ...`).
+            # Otherwise treat `key:` (common in Obsidian Properties UI) as an empty/null scalar (`None`).
+            next_is_list_item = False
+            for nxt_line in fm_lines[line_idx + 1 :]:
+                nxt_stripped = nxt_line.strip()
+                if not nxt_stripped or nxt_stripped.startswith("#"):
+                    continue
+                if nxt_stripped.startswith("- ") or nxt_stripped == "-":
+                    next_is_list_item = True
+                break
+            if next_is_list_item:
+                result[key] = []
+                current_list_key = key
+                list_indent = None
+            else:
+                result[key] = None
+                current_list_key = None
+                list_indent = None
         else:
             parsed = _parse_yaml_scalar(cleaned_val, offset)
             result[key] = parsed
@@ -934,7 +949,7 @@ def inspect_existing_dir_identity(paper_dir: Path) -> tuple[bool, PaperIdentity 
     found: list[PaperIdentity] = []
     for f in priority_files:
         try:
-            fm = parse_frontmatter_strict(f.read_text(encoding="utf-8"))
+            fm = parse_frontmatter_strict(f.read_text(encoding="utf-8-sig"))
         except Exception:
             continue
         found.append(extract_paper_identity(fm))
@@ -1003,7 +1018,7 @@ def rewrite_stem_references(markdown: str, old_stem: str, new_stem: str) -> str:
 
 def read_input_text(content_file: str | None) -> str:
     if content_file:
-        return Path(content_file).expanduser().read_text(encoding="utf-8")
+        return Path(content_file).expanduser().read_text(encoding="utf-8-sig")
     if not sys.stdin.isatty():
         return sys.stdin.read()
     raise SystemExit("Error: Provide --content-file <path> or pipe content via stdin.")
@@ -1022,7 +1037,7 @@ def merge_preserving_user_notes(existing: str, incoming: str) -> str:
 def write_note_safely(path: Path, content: str, allow_preserve_user_notes: bool) -> bool:
     preserved = False
     if allow_preserve_user_notes and path.exists():
-        existing = path.read_text(encoding="utf-8")
+        existing = path.read_text(encoding="utf-8-sig")
         if USER_MARKER in existing:
             content = merge_preserving_user_notes(existing, content)
             preserved = True
@@ -1092,7 +1107,7 @@ def resolve_lifecycle_status(
             sib = paper_dir / f"{stem}{suf}.md"
             if sib.exists():
                 try:
-                    sib_fm = parse_frontmatter_strict(sib.read_text(encoding="utf-8"))
+                    sib_fm = parse_frontmatter_strict(sib.read_text(encoding="utf-8-sig"))
                     s_val = str(sib_fm.get("status") or "").strip().lower()
                     if s_val:
                         sibling_statuses.add(s_val)
@@ -1123,7 +1138,7 @@ def _sync_sibling_metadata(
         sib = paper_dir / f"{stem}{suf}.md"
         if not sib.exists() or sib.resolve() in skip:
             continue
-        raw = sib.read_text(encoding="utf-8")
+        raw = sib.read_text(encoding="utf-8-sig")
         patched = _upsert_frontmatter_scalars(raw, updates)
         if patched != raw:
             sib.write_text(patched, encoding="utf-8")
@@ -1209,13 +1224,63 @@ def _clear_matching_candidates_from_moc(
     return prefix + rebuilt_block + suffix, cleared
 
 
+def _split_markdown_table_row(row: str) -> list[str]:
+    """Split a Markdown table row on unescaped `|` outside `[[...]]` wikilinks.
+
+    Handles both Obsidian table-escaped links (`[[Stem_Brief\\|简介]]`) and legacy
+    unescaped links (`[[Stem_Brief|简介]]`) as well as escaped pipes (`\\|`) in text.
+    """
+    s = row.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        bs_count = 0
+        k = len(s) - 2
+        while k >= 0 and s[k] == "\\":
+            bs_count += 1
+            k -= 1
+        if bs_count % 2 == 0:
+            s = s[:-1]
+
+    cols: list[str] = []
+    buf: list[str] = []
+    in_wikilink = False
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if not in_wikilink and ch == "[" and i + 1 < n and s[i + 1] == "[":
+            in_wikilink = True
+            buf.append("[[")
+            i += 2
+            continue
+        if in_wikilink and ch == "]" and i + 1 < n and s[i + 1] == "]":
+            in_wikilink = False
+            buf.append("]]")
+            i += 2
+            continue
+        if ch == "\\" and i + 1 < n:
+            buf.append(s[i : i + 2])
+            i += 2
+            continue
+        if ch == "|" and not in_wikilink:
+            cols.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    cols.append("".join(buf).strip())
+    return cols
+
+
 def build_moc_links_cell(paper_dir: Path, stem: str) -> str:
     parts: list[str] = []
     for role in ("brief", "notes", "advisor-qa"):
         suffix = ROLE_SUFFIX[role]
         if (paper_dir / f"{stem}{suffix}.md").exists():
-            parts.append(f"[[{stem}{suffix}|{ROLE_LABEL[role]}]]")
-    return " · ".join(parts) if parts else f"[[{stem}_Brief|简介]]"
+            parts.append(f"[[{stem}{suffix}\\|{ROLE_LABEL[role]}]]")
+    return " · ".join(parts) if parts else f"[[{stem}_Brief\\|简介]]"
 
 
 def update_domain_moc(
@@ -1229,6 +1294,7 @@ def update_domain_moc(
     reviewer_decision: str,
     status: str,
     identity: PaperIdentity | None = None,
+    summary_is_explicit: bool = True,
 ) -> tuple[Path, str, int]:
     domains_dir = vault_path / folders["ai_domains"]
     domains_dir.mkdir(parents=True, exist_ok=True)
@@ -1278,27 +1344,30 @@ tags:
         moc_path.write_text(content, encoding="utf-8")
         return moc_path, "created", 0
 
-    existing = moc_path.read_text(encoding="utf-8")
+    existing = moc_path.read_text(encoding="utf-8-sig")
     existing_cleared, cleared_count = _clear_matching_candidates_from_moc(existing, identity)
 
     # Update existing row for the exact same stem in place (e.g., Brief -> Brief + Notes)
     stem_row_re = re.compile(
-        rf"^\|[^\n]*\[\[{re.escape(stem)}(?:_(?:Brief|Notes|AdvisorQA))?(?:\|[^\]]+)?\]\][^\n]*$",
+        rf"^\|[^\n]*\[\[{re.escape(stem)}(?:_(?:Brief|Notes|AdvisorQA))?(?:\\?\|[^\]]+)?\]\][^\n]*$",
         flags=re.MULTILINE,
     )
     match = stem_row_re.search(existing_cleared)
     if match:
         old_row = match.group(0)
-        old_cols = [c.strip() for c in old_row.strip("|").split("|")]
-        merged_summary = (
-            safe_summary
-            if summary.strip()
-            else (old_cols[2] if len(old_cols) > 2 and old_cols[2] else safe_summary)
-        )
+        old_cols = _split_markdown_table_row(old_row)
+        existing_summary = old_cols[2] if len(old_cols) > 2 else ""
+        existing_verdict = old_cols[3] if len(old_cols) > 3 else ""
+        if summary_is_explicit and summary.strip():
+            merged_summary = safe_summary
+        elif existing_summary and existing_summary not in ("-", "待补充定位"):
+            merged_summary = existing_summary
+        else:
+            merged_summary = safe_summary
         merged_verdict = (
             safe_verdict
             if reviewer_decision.strip()
-            else (old_cols[3] if len(old_cols) > 3 and old_cols[3] else "-")
+            else (existing_verdict or "-")
         )
         new_row = f"| {year or '-'} | {links_cell} | {merged_summary} | {merged_verdict} | {status or 'skimmed'} |"
         if new_row == old_row and cleared_count == 0:
@@ -1355,7 +1424,7 @@ def _derive_requested_stem(
 # ---------------------------------------------------------------------------
 
 def cmd_validate(args: argparse.Namespace) -> None:
-    md_text = Path(args.file).expanduser().read_text(encoding="utf-8")
+    md_text = Path(args.file).expanduser().read_text(encoding="utf-8-sig")
     if args.role in ("concept", "baseline-spec"):
         yaml_errs: list[str] = []
         if md_text.startswith("---"):
@@ -1408,7 +1477,7 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
     vault_path, folders = load_config(args.vault)
     notes_root = vault_path / folders["ai_notes"]
 
-    raw_md = Path(args.file).expanduser().read_text(encoding="utf-8")
+    raw_md = Path(args.file).expanduser().read_text(encoding="utf-8-sig")
     fm, errs = validate_paper_frontmatter(raw_md, expected_role=args.role)
     if errs:
         _emit_validation_failure({args.role or "document": errs})
@@ -1478,6 +1547,7 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
                 reviewer_decision=str(fm.get("reviewer_decision") or ""),
                 status=effective_status,
                 identity=incoming_id,
+                summary_is_explicit=bool(args.moc_summary and args.moc_summary.strip()),
             )
             moc_info = {
                 "path": str(moc_path),
@@ -1509,9 +1579,9 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     vault_path, folders = load_config(args.vault)
     notes_root = vault_path / folders["ai_notes"]
 
-    brief_md = Path(args.brief_file).expanduser().read_text(encoding="utf-8")
-    notes_md = Path(args.notes_file).expanduser().read_text(encoding="utf-8")
-    qa_md = Path(args.qa_file).expanduser().read_text(encoding="utf-8")
+    brief_md = Path(args.brief_file).expanduser().read_text(encoding="utf-8-sig")
+    notes_md = Path(args.notes_file).expanduser().read_text(encoding="utf-8-sig")
+    qa_md = Path(args.qa_file).expanduser().read_text(encoding="utf-8-sig")
 
     # Strict atomic pre-write validation on ALL 3 files before touching disk
     fm_brief, err_brief = validate_paper_frontmatter(brief_md, expected_role="brief")
@@ -1639,6 +1709,7 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
                 reviewer_decision=str(fm_notes.get("reviewer_decision") or ""),
                 status=effective_status,
                 identity=incoming_id,
+                summary_is_explicit=bool(args.moc_summary and args.moc_summary.strip()),
             )
             moc_info = {
                 "path": str(moc_path),
@@ -1697,7 +1768,7 @@ def cmd_save_candidates(args: argparse.Namespace) -> None:
     vault_path, folders = load_config(args.vault)
     domains_dir = vault_path / folders["ai_domains"]
 
-    raw_json = Path(args.input_json).expanduser().read_text(encoding="utf-8")
+    raw_json = Path(args.input_json).expanduser().read_text(encoding="utf-8-sig")
     data = json.loads(raw_json)
     items = data.get("papers") if isinstance(data, dict) else data
     if not isinstance(items, list) or not items:
@@ -1772,7 +1843,7 @@ tags:
     else:
         moc_action = "updated"
 
-    existing = moc_path.read_text(encoding="utf-8")
+    existing = moc_path.read_text(encoding="utf-8-sig")
     if CANDIDATE_TABLE_MARKER not in existing:
         candidate_section = (
             "\n\n## 待读候选文献队列（科研-现在就出发 自动维护）\n\n"
@@ -1860,7 +1931,7 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
     if notes_root.exists():
         for md_path in sorted(notes_root.rglob("*.md")):
             try:
-                fm = parse_frontmatter_strict(md_path.read_text(encoding="utf-8"))
+                fm = parse_frontmatter_strict(md_path.read_text(encoding="utf-8-sig"))
             except Exception:
                 continue
             doc_domain = strip_wikilink(str(fm.get("domain") or ""))
@@ -1926,7 +1997,7 @@ def cmd_append_sparring(args: argparse.Namespace) -> None:
     today = dt.date.today().isoformat()
     block = f"\n\n### 模拟导师过招复盘（{today} · {args.persona}）\n\n{recap}\n"
 
-    existing = target.read_text(encoding="utf-8")
+    existing = target.read_text(encoding="utf-8-sig")
     if USER_MARKER not in existing:
         existing = (
             f"{existing.rstrip()}\n\n---\n\n{USER_MARKER}\n"
@@ -2070,7 +2141,7 @@ def cmd_save_concept(args: argparse.Namespace) -> None:
     paper_clean = strip_wikilink(args.from_paper) if args.from_paper else ""
 
     if target_path.exists() and not args.overwrite:
-        existing = target_path.read_text(encoding="utf-8")
+        existing = target_path.read_text(encoding="utf-8-sig")
         if paper_clean and f"[[{paper_clean}]]" in existing:
             action = "already_linked"
         else:
@@ -2186,7 +2257,7 @@ def cmd_memory(args: argparse.Namespace) -> None:
                 )
             )
             return
-        content = mem_path.read_text(encoding="utf-8")
+        content = mem_path.read_text(encoding="utf-8-sig")
         is_active = True
         prior_bg = ""
         target_f = ""
@@ -2440,7 +2511,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
     mem_exists = mem_path.exists()
     mem_active = False
     if mem_exists:
-        mem_txt = mem_path.read_text(encoding="utf-8", errors="ignore")
+        mem_txt = mem_path.read_text(encoding="utf-8-sig", errors="ignore")
         mem_active = True
         try:
             fm = parse_frontmatter_strict(mem_txt)
@@ -2456,7 +2527,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
         for p in sorted(daily_dir.glob("*.md"), reverse=True):
             if p.name.upper().startswith("README"):
                 continue
-            txt = p.read_text(encoding="utf-8", errors="ignore")
+            txt = p.read_text(encoding="utf-8-sig", errors="ignore")
             log_date_str = ""
             log_type = "daily"
             try:
@@ -2494,7 +2565,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
     if notes_dir.exists():
         for p in sorted(notes_dir.rglob("*.md")):
             try:
-                fm = parse_frontmatter_strict(p.read_text(encoding="utf-8"))
+                fm = parse_frontmatter_strict(p.read_text(encoding="utf-8-sig"))
             except Exception:
                 continue
             d_read = str(fm.get("date_read") or "")
@@ -2530,7 +2601,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
             created_str = ""
             status_val = ""
             try:
-                fm = parse_frontmatter_strict(p.read_text(encoding="utf-8"))
+                fm = parse_frontmatter_strict(p.read_text(encoding="utf-8-sig"))
                 created_str = str(fm.get("created") or "")
                 status_val = str(fm.get("status") or "")
             except Exception:
@@ -2576,7 +2647,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
     )
 
     for md_file in sorted(scannable_md):
-        raw_txt = md_file.read_text(encoding="utf-8", errors="ignore")
+        raw_txt = md_file.read_text(encoding="utf-8-sig", errors="ignore")
         if raw_txt.startswith("---\n"):
             try:
                 fm_a = parse_frontmatter_strict(raw_txt)
@@ -2591,7 +2662,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 pass
 
     for md_file in sorted(scannable_md):
-        raw_txt = md_file.read_text(encoding="utf-8", errors="ignore")
+        raw_txt = md_file.read_text(encoding="utf-8-sig", errors="ignore")
         rel_str = md_file.relative_to(vault_path).as_posix()
         fm_cur: dict[str, Any] = {}
         if raw_txt.startswith("---\n"):
@@ -2695,7 +2766,7 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
     for md_path in sorted(notes_root.rglob("*.md")):
         if md_path.name.upper().startswith("README"):
             continue
-        raw_txt = md_path.read_text(encoding="utf-8", errors="ignore")
+        raw_txt = md_path.read_text(encoding="utf-8-sig", errors="ignore")
         if not raw_txt.startswith("---\n"):
             continue
         try:

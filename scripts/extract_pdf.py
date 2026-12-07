@@ -10,7 +10,7 @@ Why this script saves 60%-85% tokens (and why heavy ~1GB LibreOffice is NOT need
     token consumption dramatically while giving deterministic `[p.X]` page citations.
 
 Zero mandatory dependencies: auto-selects best installed backend:
-  1. PyMuPDF (`fitz`)     — fast layout-sorted text + selective PNG rendering (Windows/macOS/Linux)
+  1. PyMuPDF (`fitz`)     — fast natural-order text + selective PNG rendering (Windows/macOS/Linux)
   2. Poppler (`pdftotext` / `pdftoppm`) — fast native CLI text + PNG rendering
   3. `pypdf` / `pdfplumber` — pure-Python text fallback
 
@@ -37,20 +37,37 @@ SECTION_HEADING_RE = re.compile(
     r"^\s*(?:(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+)[A-Z][A-Za-z0-9 ,:/()\-]{2,90}|"
     r"(?:Abstract|Introduction|Related\s+Work|Background|Preliminaries|Methodology|Method|Methods|"
     r"Experiments?|Experimental\s+Results?|Evaluation|Ablation(?:\s+Study)?|Discussion|Limitations?|"
-    r"Conclusions?(?:\s+and\s+Future\s+Work)?|Appendix(?:\s+[A-Z0-9][.:]?(?:\s+[A-Za-z0-9 \-]{2,70})?)?|"
+    r"Conclusions?(?:\s+and\s+Future\s+Work)?|Appendix(?:\s+[A-Z0-9](?:\.\d+)?)?(?:[:.\-]?\s+[A-Za-z0-9 ,:()&/.'\-]{2,80})?|"
     r"References|Bibliography))\s*$"
 )
 CAPTION_RE = re.compile(
     r"^\s*((?:Fig(?:ure)?\.?|Table|Tab\.?|Algorithm|Alg\.?)\s*[A-Z]?\d+(?:\.\d+)?(?:[.:]\s+|\s+(?!(?:illustrates?|shows?|presents?|compares?|lists?|depicts?|demonstrates?|summarizes?|reports?|indicates?|provides?|gives?|is|are|was|were|can|also|and|in|of|to)\b)[A-Z]).{6,220})"
 )
 REF_HEADING_RE = re.compile(
-    r"^\s*(?:\d+\.?\s+)?(?:references|bibliography|参考文献)\s*$",
+    r"^\s*(?:(?:\d+|[IVX]+)\.?\s+)?"
+    r"(?:r ?e ?f ?e ?r ?e ?n ?c ?e ?s|b ?i ?b ?l ?i ?o ?g ?r ?a ?p ?h ?y|参考文献)\s*$",
     re.IGNORECASE,
 )
 APPENDIX_HEADING_RE = re.compile(
-    r"^\s*(?:appendix(?:\s+[A-Z0-9][.:]?(?:\s+[A-Za-z0-9 \-]{2,70})?)?$|supplementary\s+material|附录)",
+    r"^\s*(?:"
+    r"appendi(?:x|ces)(?:(?:\s+[A-Z0-9](?:\.\d+)?)?(?:\s*[:.\-\u2013\u2014]\s*|\s+)[A-Za-z0-9 ,:()&/.'\-\u2013\u2014]{1,90}|\s+[A-Z0-9](?:\.\d+)?\.?)?"
+    r"|supplementary\s+(?:material|materials|information|appendix|results|methods)(?:[\s:.\-\u2013\u2014].{0,90})?"
+    r"|附录(?:[\s:：A-Z0-9一二三四五六七八九十].{0,80})?"
+    r")\s*$",
     re.IGNORECASE,
 )
+LETTERED_APPENDIX_HEADING_RE = re.compile(
+    r"^\s*([A-F](?:\.\d+)?)[.:]?\s+([A-Z][A-Za-z0-9 ,:()&/.'\-\u2013\u2014]{3,80})\s*$"
+)
+_CITATION_TEXT_RE = re.compile(
+    r"(?:\bet\s+al\.?\b"
+    r"|\b(?:19|20)\d{2}[a-z]?\b"
+    r"|\b(?:pp\.|vol\.|no\.|proc\.|conf\.|trans\.|arxiv|doi:|https?://|isbn|issn)\b"
+    r"|[\"“”])",
+    re.IGNORECASE,
+)
+_CITATION_INITIAL_RE = re.compile(r"(?:^|[\s,(])[A-Z]\.(?:\s|$)")
+_CITATION_MID_SENTENCE_RE = re.compile(r"\.\s+[A-Z]")
 CONCLUSION_HEADING_RE = re.compile(
     r"^\s*(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+)?(?:conclusions?(?:\s+and\s+future\s+work)?|concluding\s+remarks|discussion\s+and\s+conclusion|结论|总结与展望)\b",
     re.IGNORECASE,
@@ -160,7 +177,8 @@ def extract_all_pages(pdf_path: Path, preferred_backend: str = "auto") -> tuple[
 
         with fitz.open(str(pdf_path)) as doc:
             for idx, page in enumerate(doc, start=1):
-                pages.append((idx, clean_page_text(page.get_text("text", sort=True))))
+                # Use default sort=False to preserve natural PDF block/column reading order in 2-column papers
+                pages.append((idx, clean_page_text(page.get_text("text"))))
         return "pymupdf", pages
 
     if backend == "pdftotext":
@@ -198,6 +216,31 @@ def extract_all_pages(pdf_path: Path, preferred_backend: str = "auto") -> tuple[
     raise SystemExit(f"Error: Unsupported backend {backend!r}")
 
 
+def _is_appendix_resume_heading(line: str) -> bool:
+    """Return True if `line` starts an Appendix / Supplementary section after References."""
+    s = line.strip()
+    if not s or len(s) > 120:
+        return False
+    if APPENDIX_HEADING_RE.match(s):
+        if s[0].islower() and _CITATION_TEXT_RE.search(s):
+            return False
+        if re.search(r"\b(?:et\s+al\.?|pp\.|vol\.|proc\.|doi:|https?://)\b", s, re.IGNORECASE):
+            return False
+        return True
+    m_let = LETTERED_APPENDIX_HEADING_RE.match(s)
+    if m_let:
+        title_part = m_let.group(2).strip()
+        if (
+            title_part.endswith((",", ";", "."))
+            or _CITATION_MID_SENTENCE_RE.search(title_part)
+            or _CITATION_TEXT_RE.search(title_part)
+            or _CITATION_INITIAL_RE.search(title_part)
+        ):
+            return False
+        return True
+    return False
+
+
 def strip_references_from_pages(
     pages: list[tuple[int, str]],
 ) -> tuple[list[tuple[int, str]], dict[str, Any]]:
@@ -205,7 +248,7 @@ def strip_references_from_pages(
     if not pages:
         return [], {"stripped": False, "references_start_page": None, "appendix_resumed_page": None}
 
-    min_ref_page = max(2, int(len(pages) * 0.40))
+    min_ref_page = min(max(2, int(len(pages) * 0.20)), 5)
     in_references = False
     ref_start_page: int | None = None
     appendix_resumed_page: int | None = None
@@ -218,12 +261,14 @@ def strip_references_from_pages(
             stripped_ln = ln.strip()
             if not in_references and pnum >= min_ref_page and REF_HEADING_RE.match(stripped_ln):
                 in_references = True
-                ref_start_page = pnum
+                if ref_start_page is None:
+                    ref_start_page = pnum
                 kept_lines.append("[References bibliography omitted via --strip-references to save tokens]")
                 continue
-            if in_references and APPENDIX_HEADING_RE.match(stripped_ln):
+            if in_references and _is_appendix_resume_heading(stripped_ln):
                 in_references = False
-                appendix_resumed_page = pnum
+                if appendix_resumed_page is None:
+                    appendix_resumed_page = pnum
                 kept_lines.append(ln)
                 continue
             if not in_references:

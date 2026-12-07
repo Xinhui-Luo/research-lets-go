@@ -4,6 +4,15 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.2] - 2026-12-07
+
+### Fixed
+- **Domain MOC table `\|` escaping & verdict preservation (`scripts/save_to_obsidian.py`)**: Escaped wikilink pipes as `[[Stem_Role\|Label]]` in Domain MOC Markdown tables and switched row parsing to wikilink-aware `_split_markdown_table_row`, preventing `_AdvisorQA` saves from corrupting `reviewer_decision` into `'精读]]'` while also preserving existing custom `--moc-summary` values.
+- **Empty YAML scalars & UTF-8 BOM (`scripts/save_to_obsidian.py`)**: Fixed `parse_frontmatter_strict` to treat bare `key:` fields written by Obsidian Properties UI as empty scalars (`None`) rather than `[]` unless followed by `- ` list items, and switched draft/vault reads to `utf-8-sig`.
+- **Two-column PDF reading order & Appendix preservation (`scripts/extract_pdf.py`)**: Removed PyMuPDF `sort=True` so two-column academic PDFs preserve natural column order; expanded `REF_HEADING_RE` (IEEE Roman numerals `VII. REFERENCES` & spaced `R EFERENCES`) and `APPENDIX_HEADING_RE` (punctuation like `&`/`()`/`Appendix:` and NeurIPS/ICML lettered `A. ...` headings while filtering citation lines); lowered `min_ref_page` so long-appendix NeurIPS/ICLR papers strip References cleanly.
+- **OpenAlex field-scoped search isolation (`scripts/search_papers.py`)**: Automatically omit global full-text `search=` whenever `extra_filters` already specifies a scoped search filter (`title.search:` / `title_and_abstract.search:`), restoring true v1.6 title/abstract isolation.
+- **Read-only regression integrity & coverage (`tests/run_regression.py`)**: Switched `test_00_static_integrity` from `py_compile.compile()` to in-memory `compile()` for read-only environments and added regression checks for all 5 P0 fixes.
+
 ## [1.6.1] - 2026-12-06
 
 ### Added

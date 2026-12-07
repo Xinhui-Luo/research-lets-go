@@ -696,6 +696,16 @@ def _parse_openalex_work(item: dict[str, Any], rank: int = 1, angle: str = "") -
     return rec
 
 
+_OA_SCOPED_SEARCH_PREFIXES: tuple[str, ...] = (
+    "title.search:",
+    "title_and_abstract.search:",
+    "abstract.search:",
+    "display_name.search:",
+    "default.search:",
+    "fulltext.search:",
+)
+
+
 def search_openalex(
     query: str,
     limit: int = 10,
@@ -707,14 +717,18 @@ def search_openalex(
     mailto: str | None = None,
     timeout: int = DEFAULT_TIMEOUT,
     extra_filters: list[str] | None = None,
-    use_search_param: bool = True,
+    use_search_param: bool | None = None,
 ) -> list[dict[str, Any]]:
     params: dict[str, str] = {
         "per-page": str(max(1, min(limit, 50))),
     }
-    if use_search_param and query:
-        params["search"] = query
     filters: list[str] = list(extra_filters or [])
+    has_scoped_search = any(
+        f.strip().lower().startswith(_OA_SCOPED_SEARCH_PREFIXES) for f in filters
+    )
+    send_search = (not has_scoped_search) if use_search_param is None else bool(use_search_param)
+    if send_search and query:
+        params["search"] = query
     if from_year:
         filters.append(f"from_publication_date:{from_year}-01-01")
     if to_year:
