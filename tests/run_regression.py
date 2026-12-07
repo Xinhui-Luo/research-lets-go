@@ -1671,6 +1671,271 @@ def test_12_pdf_extractor_offline() -> None:
             ep.render_pages_to_png = orig_ren
 
 
+# ---------------------------------------------------------------------------
+# Group 13: Optional Read-Only Zotero SSOT Identity Bridge & Vault Dedup
+# ---------------------------------------------------------------------------
+
+def _create_synthetic_zotero_dir(base_dir: pathlib.Path) -> pathlib.Path:
+    import sqlite3
+
+    zdir = base_dir / "MockZotero"
+    zdir.mkdir(parents=True, exist_ok=True)
+    pdf_dir = zdir / "storage" / "PDFKEY01"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    (pdf_dir / "paper.pdf").write_bytes(b"%PDF-1.4\n%Mock academic paper content\n%%EOF\n")
+
+    db = sqlite3.connect(str(zdir / "zotero.sqlite"))
+    db.executescript(
+        """
+        CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT);
+        CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
+        CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INTEGER, libraryID INTEGER, key TEXT);
+        CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
+        CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
+        CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value TEXT);
+        CREATE TABLE itemData (itemID INTEGER, fieldID INTEGER, valueID INTEGER);
+        CREATE TABLE creatorTypes (creatorTypeID INTEGER PRIMARY KEY, creatorType TEXT);
+        CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT);
+        CREATE TABLE itemCreators (itemID INTEGER, creatorID INTEGER, creatorTypeID INTEGER, orderIndex INTEGER);
+        CREATE TABLE collections (collectionID INTEGER PRIMARY KEY, collectionName TEXT, parentCollectionID INTEGER, libraryID INTEGER, key TEXT);
+        CREATE TABLE collectionItems (collectionID INTEGER, itemID INTEGER);
+        CREATE TABLE itemAttachments (itemID INTEGER PRIMARY KEY, parentItemID INTEGER, contentType TEXT, path TEXT);
+        CREATE TABLE tags (tagID INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE itemTags (itemID INTEGER, tagID INTEGER);
+        CREATE TABLE itemAnnotations (itemID INTEGER PRIMARY KEY, parentItemID INTEGER, type TEXT, authorName TEXT, comment TEXT, text TEXT, pageLabel TEXT);
+        CREATE TABLE itemNotes (itemID INTEGER PRIMARY KEY, parentItemID INTEGER, note TEXT);
+
+        INSERT INTO libraries VALUES (1, 'user'), (2, 'group');
+        INSERT INTO itemTypes VALUES (1, 'journalArticle'), (2, 'conferencePaper'), (3, 'attachment');
+        INSERT INTO fields VALUES (1, 'title'), (2, 'date'), (3, 'DOI'), (4, 'publicationTitle'), (5, 'language'), (6, 'abstractNote'), (7, 'url');
+        INSERT INTO creatorTypes VALUES (1, 'author');
+        INSERT INTO creators VALUES (1, 'Alice', 'Chen'), (2, 'Bob', 'Wang');
+
+        INSERT INTO collections VALUES (1, 'ResearchPapers', NULL, 1, 'PARCOL01');
+        INSERT INTO collections VALUES (2, 'Robust-Control', 1, 1, 'DOMCOL01');
+        INSERT INTO collections VALUES (3, 'Multi-Agent', 1, 1, 'DOMCOL02');
+        INSERT INTO collections VALUES (9, 'GroupShared', NULL, 2, 'GRPCOL01');
+
+        -- Item 1 (user library): Journal article with PDF in DOMCOL01
+        INSERT INTO items VALUES (10, 1, 1, 'ZOTKEY01');
+        INSERT INTO items VALUES (11, 3, 1, 'PDFKEY01');
+        INSERT INTO itemAttachments VALUES (11, 10, 'application/pdf', 'storage:paper.pdf');
+        INSERT INTO itemDataValues VALUES
+            (1, 'Adaptive Fault-Tolerant MPC for Autonomous Systems'),
+            (2, '2026-06-19'),
+            (3, '10.1000/demo.2026.001'),
+            (4, 'IEEE TAC'),
+            (5, 'en'),
+            (6, 'Robust model predictive control under actuator faults.');
+        INSERT INTO itemData VALUES (10, 1, 1), (10, 2, 2), (10, 3, 3), (10, 4, 4), (10, 5, 5), (10, 6, 6);
+        INSERT INTO itemCreators VALUES (10, 1, 1, 0);
+        INSERT INTO collectionItems VALUES (1, 10), (2, 10);
+
+        -- Item 2 (user library): Conference paper in PARCOL01 only (pending child collection sync)
+        INSERT INTO items VALUES (20, 2, 1, 'ZOTKEY02');
+        INSERT INTO itemDataValues VALUES
+            (21, 'Distributed Consensus under Communication Delays'),
+            (22, '2025-11-10'),
+            (23, '10.1000/demo.2025.002'),
+            (24, 'IEEE CDC'),
+            (25, 'Multi-agent consensus with bounded latency.');
+        INSERT INTO itemData VALUES (20, 1, 21), (20, 2, 22), (20, 3, 23), (20, 4, 24), (20, 6, 25);
+        INSERT INTO itemCreators VALUES (20, 2, 1, 0);
+        INSERT INTO collectionItems VALUES (1, 20);
+
+        -- Item 3 (user library): Deleted item (must be excluded)
+        INSERT INTO items VALUES (30, 1, 1, 'DELKEY99');
+        INSERT INTO deletedItems VALUES (30);
+
+        -- Item 4 (group library): Must be excluded from user library queries
+        INSERT INTO items VALUES (40, 1, 2, 'GRPKEY01');
+        INSERT INTO itemDataValues VALUES (41, 'Group Library Only Paper');
+        INSERT INTO itemData VALUES (40, 1, 41);
+        INSERT INTO collectionItems VALUES (9, 40);
+        """
+    )
+    db.commit()
+    db.close()
+    return zdir
+
+
+def test_13_zotero_read_only_ssot() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        vault = init_test_vault(tmp_path)
+        zdir = _create_synthetic_zotero_dir(tmp_path)
+
+        # 1. Read-only Zotero bridge check, fetch (--key / --doi / --title), list (--collection SQL filter)
+        chk = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "check"])
+        assert chk["ready"] is True and chk["library_id"] == 1 and chk["regular_item_count"] == 2, chk
+        assert all(c["key"] != "GRPCOL01" for c in chk["collections"]), chk
+
+        fetched = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--key", "ZOTKEY01"])
+        assert fetched["zotero_key"] == "ZOTKEY01" and fetched["pdf_key"] == "PDFKEY01", fetched
+        assert fetched["pdf_path"] and pathlib.Path(fetched["pdf_path"]).is_file()
+        assert "ResearchPapers/Robust-Control" in fetched["collection_paths"]
+
+        fetched_doi = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--doi", "https://doi.org/10.1000/DEMO.2026.001"])
+        assert fetched_doi["zotero_key"] == "ZOTKEY01", fetched_doi
+
+        fetched_title = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--title", "Distributed Consensus under Communication Delays"])
+        assert fetched_title["zotero_key"] == "ZOTKEY02", fetched_title
+
+        # Group-library item and deleted item must NOT be returned
+        run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--key", "GRPKEY01"], expect_ok=False)
+        run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--key", "DELKEY99"], expect_ok=False)
+
+        # Attachment key must fail with explicit parent key hint
+        att_err = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--key", "PDFKEY01"], expect_ok=False)
+        assert "attachment" in att_err and "ZOTKEY01" in att_err, att_err
+
+        listed_col = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "list", "--collection", "DOMCOL01"])
+        assert listed_col["count"] == 1 and listed_col["items"][0]["zotero_key"] == "ZOTKEY01", listed_col
+        listed_missing = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "list", "--collection", "NONEXISTENT"])
+        assert listed_missing["count"] == 0, listed_missing
+        listed_lim = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "list", "--limit", "1"])
+        assert listed_lim["count"] == 1, listed_lim
+
+        # 2. Zotero sync JS generation & read-only collection verification
+        js_out = tmp_path / "sync.js"
+        js_res = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "generate-sync-js",
+            "--parent-name", "ResearchPapers", "--parent-key", "PARCOL01",
+            "--item", "ZOTKEY02:Multi-Agent", "--out", str(js_out),
+        ])
+        assert js_res["status"] == "ok" and "ZOTKEY02" in js_out.read_text(encoding="utf-8")
+
+        ver_ok = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+            "verify-collection", "--key", "ZOTKEY01", "--expected", "DOMCOL01", "--strict",
+        ])
+        assert ver_ok["sync_status"] == "verified", ver_ok
+
+        ver_pnd = run_json_cmd(
+            [
+                PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+                "verify-collection", "--key", "ZOTKEY02", "--expected", "DOMCOL02", "--strict",
+            ],
+            expect_ok=False,
+        )
+        assert ver_pnd is not None
+
+        # 3. Strict pre-write validation of Zotero YAML fields & CLI flags
+        bad_zk = tmp_path / "bad_zk.md"
+        bad_zk.write_text(
+            "---\ntitle: \"Bad Key\"\npaper_id: \"2026-Bad-Key\"\ndoc_role: \"notes\"\n"
+            "zotero_key: \"TOO_SHORT\"\nyear: 2026\ndate_read: 2026-12-01\n---\n# Bad\n",
+            encoding="utf-8",
+        )
+        err_zk = run_json_cmd(
+            [PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint", "validate", "--role", "notes", "--file", str(bad_zk)],
+            expect_ok=False,
+        )
+        assert "zotero_key" in err_zk, err_zk
+
+        # 4. Flat Notes/<Stem>/ save-doc with Zotero SSOT auto-URI, vault-wide dedup, and disambiguation
+        p1_brief = tmp_path / "p1_brief.md"
+        p1_brief.write_text(
+            "---\ntitle: \"Adaptive Fault-Tolerant MPC\"\npaper_id: \"2026-Chen-FaultMPC\"\ndoc_role: \"brief\"\n"
+            "doi: \"10.1000/demo.2026.001\"\ninput_scope: \"full-text\"\nyear: 2026\n"
+            "domain: \"[[Robust-Control]]\"\nstatus: \"skimmed\"\ndate_read: 2026-12-01\n---\n"
+            "# Brief\n\n```bibtex\n@article{chen2026fault,\n  title={Adaptive Fault-Tolerant MPC},\n  author={Chen, Alice},\n  year={2026}\n}\n```\n\n"
+            "<!-- USER-NOTES-START -->\n- KEEP_ZOT1_NOTE\n",
+            encoding="utf-8",
+        )
+        r1 = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(p1_brief), "--stem", "2026-Chen-FaultMPC",
+            "--domain", "Robust-Control", "--zotero-key", "ZOTKEY01", "--pdf-key", "PDFKEY01",
+            "--zotero-collection", "ResearchPapers/Robust-Control", "--zotero-sync-status", "verified",
+        ])
+        assert pathlib.Path(r1["paper_dir"]) == (vault / "01_AI_Papers/Notes/2026-Chen-FaultMPC").resolve(), r1
+        saved_p1 = pathlib.Path(r1["file"]).read_text(encoding="utf-8")
+        assert 'zotero_key: "ZOTKEY01"' in saved_p1 and 'pdf_key: "PDFKEY01"' in saved_p1
+        assert 'zotero_uri: "zotero://select/library/items/ZOTKEY01"' in saved_p1
+        assert 'zotero_pdf_uri: "zotero://open-pdf/library/items/PDFKEY01"' in saved_p1
+
+        # Same zotero_key with different requested stem MUST reuse canonical folder and preserve user notes
+        r1_dup = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(p1_brief), "--stem", "2026-Renamed-Stem",
+            "--domain", "Robust-Control", "--zotero-key", "ZOTKEY01",
+        ])
+        assert r1_dup["paper_dir"] == r1["paper_dir"] and r1_dup["stem"] == "2026-Chen-FaultMPC", r1_dup
+        assert r1_dup["preserved_user_notes"] is True
+        assert "KEEP_ZOT1_NOTE" in pathlib.Path(r1_dup["file"]).read_text(encoding="utf-8")
+
+        # Different zotero_key with SAME stem MUST disambiguate cleanly (-zotero-<KEY>)
+        p2_brief = tmp_path / "p2_brief.md"
+        p2_brief.write_text(
+            "---\ntitle: \"Adaptive Fault-Tolerant MPC\"\npaper_id: \"2026-Chen-FaultMPC\"\ndoc_role: \"brief\"\n"
+            "zotero_key: \"OTHRKEY9\"\ninput_scope: \"full-text\"\nyear: 2026\n"
+            "domain: \"[[Robust-Control]]\"\nstatus: \"skimmed\"\ndate_read: 2026-12-01\n---\n"
+            "# Other Paper\n\n```bibtex\n@article{chen2026other,\n  title={Adaptive Fault-Tolerant MPC},\n  author={Chen, Alice},\n  year={2026}\n}\n```\n",
+            encoding="utf-8",
+        )
+        r2 = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(p2_brief), "--stem", "2026-Chen-FaultMPC",
+            "--domain", "Robust-Control",
+        ])
+        assert r2["stem"] == "2026-Chen-FaultMPC-zotero-OTHRKEY9", r2
+        assert "KEEP_ZOT1_NOTE" not in pathlib.Path(r2["file"]).read_text(encoding="utf-8")
+
+        # 5. Bundle atomic identity check MUST block mismatched zotero_key across files
+        b_notes = tmp_path / "b_notes.md"
+        b_qa = tmp_path / "b_qa.md"
+        b_notes.write_text(
+            "---\ntitle: \"Paper X\"\npaper_id: \"2026-Mismatch\"\ndoc_role: \"notes\"\n"
+            "zotero_key: \"AAAA1111\"\ninput_scope: \"full-text\"\nyear: 2026\ndate_read: 2026-12-01\n---\n# N\n",
+            encoding="utf-8",
+        )
+        b_qa.write_text(
+            "---\ntitle: \"Paper X\"\npaper_id: \"2026-Mismatch\"\ndoc_role: \"advisor-qa\"\n"
+            "zotero_key: \"BBBB2222\"\ninput_scope: \"full-text\"\nyear: 2026\ndate_read: 2026-12-01\n---\n# Q\n",
+            encoding="utf-8",
+        )
+        b_brief = tmp_path / "b_brief.md"
+        b_brief.write_text(
+            "---\ntitle: \"Paper X\"\npaper_id: \"2026-Mismatch\"\ndoc_role: \"brief\"\n"
+            "zotero_key: \"AAAA1111\"\ninput_scope: \"full-text\"\nyear: 2026\ndate_read: 2026-12-01\n---\n# B\n",
+            encoding="utf-8",
+        )
+        run_json_cmd(
+            [
+                PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                "save-bundle", "--brief-file", str(b_brief), "--notes-file", str(b_notes),
+                "--qa-file", str(b_qa), "--stem", "2026-Mismatch",
+            ],
+            expect_ok=False,
+        )
+        assert not (vault / "01_AI_Papers/Notes/2026-Mismatch").exists()
+
+        # 6. list-domain, query-papers --zotero-key, export-bib dedup & vault-status duplicate_zotero_key_count
+        ld = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "list-domain", "--domain", "Robust-Control"])
+        assert {p["zotero_key"] for p in ld["papers"]} == {"ZOTKEY01", "OTHRKEY9"}, ld
+
+        qp = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "query-papers", "--zotero-key", "ZOTKEY01"])
+        assert qp["matched_count"] == 1 and qp["papers"][0]["pdf_key"] == "PDFKEY01", qp
+
+        # Inject a manually copied duplicate folder carrying the same zotero_key -> export-bib dedups & vault-status catches it
+        dup_dir = vault / "01_AI_Papers/Notes/2026-Manual-Dup"
+        dup_dir.mkdir(parents=True)
+        (dup_dir / "2026-Manual-Dup_Brief.md").write_text(
+            "---\ntitle: \"Different Title Same Zotero\"\npaper_id: \"2026-Manual-Dup\"\ndoc_role: \"brief\"\n"
+            "zotero_uri: \"zotero://select/library/items/ZOTKEY01\"\ninput_scope: \"full-text\"\nyear: 2026\n"
+            "domain: \"[[Robust-Control]]\"\nstatus: \"skimmed\"\ndate_read: 2026-12-01\n---\n"
+            "# Dup\n\n```bibtex\n@article{chen2026dup,\n  title={Different Title Same Zotero},\n  author={Chen, Alice},\n  year={2026}\n}\n```\n",
+            encoding="utf-8",
+        )
+        bib = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "export-bib"])
+        assert bib["exported_count"] == 2 and bib["deduped_duplicates"] == 1, bib
+
+        vs = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status"])
+        assert vs["health_lint"]["duplicate_zotero_key_count"] == 1, vs["health_lint"]
+        assert vs["health_lint"]["duplicate_zotero_keys"][0]["zotero_key"] == "ZOTKEY01", vs["health_lint"]
+
+
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("00_static_integrity", "Syntax, SKILL.md frontmatter, privacy lint, multi-agent configs & SSOT parity", test_00_static_integrity),
     ("01_yaml_and_atomic_bundle", "Strict pre-write YAML gate, atomic save-bundle & abstract-only guardrail", test_01_yaml_and_atomic_bundle),
@@ -1685,6 +1950,7 @@ TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("10_lifecycle_bib_query_and_config", "Lifecycle states, MOC auto-clearance, pdf/zotero, query-papers, export-bib & --save-config", test_10_lifecycle_bib_query_and_config),
     ("11_installers_cross_platform", "Cross-platform `install.py` (Windows/macOS/Linux) + POSIX `install.sh`", test_11_installers_cross_platform),
     ("12_pdf_extractor_offline", "Token-saving `extract_pdf.py` (page ranges, reference stripping w/ Appendix, brief slice)", test_12_pdf_extractor_offline),
+    ("13_zotero_read_only_ssot", "Optional read-only Zotero SSOT bridge, library scoping, vault dedup & sync JS", test_13_zotero_read_only_ssot),
 ]
 
 

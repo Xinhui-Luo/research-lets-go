@@ -63,6 +63,14 @@ VALID_INPUT_SCOPES = {"", "full-text", "abstract-only", "partial"}
 VALID_PRIORITIES = {"", "A", "B", "C"}
 CANONICAL_PAPER_STATUSES = {"skimmed", "deep-read", "cited", "dropped"}
 VALID_PAPER_STATUSES = {"", "unread", "skimmed", "reading", "prep", "read", "deep-read", "cited", "dropped"}
+VALID_ZOTERO_SYNC_STATUSES = {
+    "",
+    "verified",
+    "ZOTERO_CLASSIFICATION_PENDING",
+    "not_applicable",
+}
+ZOTERO_KEY_RE = re.compile(r"^[A-Z0-9]{8}$")
+ZOTERO_URI_KEY_RE = re.compile(r"zotero://(?:select|open-pdf)/library/items/([A-Z0-9]{8})\b", re.IGNORECASE)
 FORBIDDEN_ABSTRACT_VERDICT_RE = re.compile(
     r"\b(strong\s+accept|weak\s+accept|accept|borderline|major\s+revision|minor\s+revision|weak\s+reject|reject)\b",
     re.IGNORECASE,
@@ -106,6 +114,21 @@ class PaperIdentity:
     arxiv_raw: str = ""
     norm_title: str = ""
     source: str = ""
+    zotero_key: str = ""
+    pdf_key: str = ""
+
+
+def normalize_zotero_key(raw: Any) -> str:
+    if not raw:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    m_uri = ZOTERO_URI_KEY_RE.search(text)
+    if m_uri:
+        return m_uri.group(1).upper()
+    up = text.upper()
+    return up if ZOTERO_KEY_RE.fullmatch(up) else ""
 
 
 def load_config(vault_override: str | None) -> tuple[Path, dict[str, str]]:
@@ -590,7 +613,7 @@ def validate_paper_frontmatter(
                 f"(or legacy reading/prep/unread), got {st!r}."
             )
 
-    # Optional local PDF / Zotero linkage fields
+    # Optional local PDF / Zotero SSOT linkage fields
     if "pdf_file" in fm and fm["pdf_file"] is not None:
         if not isinstance(fm["pdf_file"], str):
             errors.append(f"Field 'pdf_file' must be a string path or wikilink, got {fm['pdf_file']!r}.")
@@ -599,6 +622,29 @@ def validate_paper_frontmatter(
         if not isinstance(z_uri, str) or not z_uri.startswith(("zotero://", "http://", "https://")):
             errors.append(
                 f"Field 'zotero_uri' must start with 'zotero://' or 'http(s)://', got {z_uri!r}."
+            )
+    if "zotero_pdf_uri" in fm and fm["zotero_pdf_uri"] not in ("", None):
+        zp_uri = fm["zotero_pdf_uri"]
+        if not isinstance(zp_uri, str) or not zp_uri.startswith(("zotero://", "http://", "https://")):
+            errors.append(
+                f"Field 'zotero_pdf_uri' must start with 'zotero://' or 'http(s)://', got {zp_uri!r}."
+            )
+    if "zotero_key" in fm and fm["zotero_key"] not in ("", None):
+        zk = fm["zotero_key"]
+        if not isinstance(zk, str) or not ZOTERO_KEY_RE.fullmatch(zk.strip().upper()):
+            errors.append(f"Field 'zotero_key' must be an 8-char Zotero item key ([A-Z0-9]{{8}}), got {zk!r}.")
+    if "pdf_key" in fm and fm["pdf_key"] not in ("", None):
+        pk = fm["pdf_key"]
+        if not isinstance(pk, str) or not ZOTERO_KEY_RE.fullmatch(pk.strip().upper()):
+            errors.append(f"Field 'pdf_key' must be an 8-char Zotero PDF attachment key ([A-Z0-9]{{8}}), got {pk!r}.")
+    if "zotero_collection" in fm and fm["zotero_collection"] is not None:
+        if not isinstance(fm["zotero_collection"], str):
+            errors.append(f"Field 'zotero_collection' must be a string, got {fm['zotero_collection']!r}.")
+    if "zotero_sync_status" in fm and fm["zotero_sync_status"] is not None:
+        zss = fm["zotero_sync_status"]
+        if not isinstance(zss, str) or zss not in VALID_ZOTERO_SYNC_STATUSES:
+            errors.append(
+                f"Field 'zotero_sync_status' must be one of {sorted(VALID_ZOTERO_SYNC_STATUSES)}, got {zss!r}."
             )
 
     # Strict list fields
@@ -912,7 +958,19 @@ def extract_paper_identity(
     fm: dict[str, Any],
     cli_doi: str | None = None,
     cli_arxiv_id: str | None = None,
+    cli_zotero_key: str | None = None,
+    cli_pdf_key: str | None = None,
 ) -> PaperIdentity:
+    zotero_key = (
+        normalize_zotero_key(cli_zotero_key)
+        or normalize_zotero_key(fm.get("zotero_key"))
+        or normalize_zotero_key(fm.get("zotero_uri"))
+    )
+    pdf_key = (
+        normalize_zotero_key(cli_pdf_key)
+        or normalize_zotero_key(fm.get("pdf_key"))
+        or normalize_zotero_key(fm.get("zotero_pdf_uri"))
+    )
     source = str(fm.get("source") or "").strip()
     doi = normalize_doi(cli_doi) or normalize_doi(fm.get("doi")) or normalize_doi(source)
     arxiv_base, arxiv_raw = normalize_arxiv(cli_arxiv_id)
@@ -929,10 +987,14 @@ def extract_paper_identity(
         arxiv_raw=arxiv_raw,
         norm_title=norm_title,
         source=normalize_source(source),
+        zotero_key=zotero_key,
+        pdf_key=pdf_key,
     )
 
 
 def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
+    zotero_key = next((x.zotero_key for x in identities if x.zotero_key), "")
+    pdf_key = next((x.pdf_key for x in identities if x.pdf_key), "")
     pub_doi = next((_non_arxiv_doi(x.doi) for x in identities if _non_arxiv_doi(x.doi)), "")
     any_doi = pub_doi or next((x.doi for x in identities if x.doi), "")
     arxiv_base = next((x.arxiv_base for x in identities if x.arxiv_base), "")
@@ -945,11 +1007,19 @@ def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
         arxiv_raw=arxiv_raw,
         norm_title=norm_title,
         source=source,
+        zotero_key=zotero_key,
+        pdf_key=pdf_key,
     )
 
 
 def identities_match(existing: PaperIdentity, incoming: PaperIdentity) -> bool:
-    """Conservatively decide whether two identities refer to the exact same paper."""
+    """Conservatively decide whether two identities refer to the exact same paper.
+
+    Priority 1 (Zotero SSOT): if both carry a Zotero parent key, exact equality is authoritative.
+    Priority 2..4: publisher DOI -> arXiv base -> any DOI -> normalized title.
+    """
+    if existing.zotero_key and incoming.zotero_key:
+        return existing.zotero_key == incoming.zotero_key
     ex_pub_doi = _non_arxiv_doi(existing.doi)
     in_pub_doi = _non_arxiv_doi(incoming.doi)
     if ex_pub_doi and in_pub_doi:
@@ -1004,6 +1074,8 @@ def inspect_existing_dir_identity(paper_dir: Path) -> tuple[bool, PaperIdentity 
 
 
 def build_disambiguation_tag(identity: PaperIdentity) -> str:
+    if identity.zotero_key:
+        return f"zotero-{identity.zotero_key}"
     if identity.arxiv_base:
         return f"arxiv-{sanitize_slug(identity.arxiv_base, max_len=24)}"
     if identity.doi:
@@ -1012,6 +1084,31 @@ def build_disambiguation_tag(identity: PaperIdentity) -> str:
     seed = identity.norm_title or identity.source or "paper"
     digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
     return f"id-{digest}"
+
+
+def find_existing_paper_dir_by_zotero_key(
+    notes_root: Path,
+    zotero_key: str,
+) -> tuple[Path, str] | None:
+    """Vault-wide Zotero SSOT lookup: ensure one canonical folder per `zotero_key`."""
+    zk = normalize_zotero_key(zotero_key)
+    if not zk or not notes_root.exists():
+        return None
+    for md_path in sorted(notes_root.rglob("*.md")):
+        if md_path.name.upper().startswith("README"):
+            continue
+        raw = md_path.read_text(encoding="utf-8-sig", errors="ignore")
+        if not raw.startswith("---"):
+            continue
+        try:
+            fm = parse_frontmatter_strict(raw)
+        except Exception:
+            continue
+        found_zk = normalize_zotero_key(fm.get("zotero_key")) or normalize_zotero_key(fm.get("zotero_uri"))
+        if found_zk == zk:
+            stem = str(fm.get("paper_id") or md_path.parent.name)
+            return md_path.parent, stem
+    return None
 
 
 def resolve_paper_stem(
@@ -1553,6 +1650,18 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
         _emit_validation_failure(
             {"cli": [f"Flag '--zotero-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_uri!r}."]}
         )
+    if getattr(args, "zotero_pdf_uri", None) and not str(args.zotero_pdf_uri).startswith(("zotero://", "http://", "https://")):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-pdf-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_pdf_uri!r}."]}
+        )
+    if getattr(args, "zotero_key", None) and not normalize_zotero_key(args.zotero_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-key' must be an 8-char Zotero key, got {args.zotero_key!r}."]}
+        )
+    if getattr(args, "pdf_key", None) and not normalize_zotero_key(args.pdf_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--pdf-key' must be an 8-char Zotero PDF key, got {args.pdf_key!r}."]}
+        )
 
     cli_norm_doi = normalize_doi(args.doi) if args.doi else ""
     if args.doi and not cli_norm_doi:
@@ -1562,13 +1671,36 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
         _emit_validation_failure({"cli": [f"Flag '--arxiv-id' has invalid arXiv ID format: {args.arxiv_id!r}."]})
 
     role = str(fm["doc_role"])
-    incoming_id = extract_paper_identity(fm, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id)
-    requested_stem = _derive_requested_stem(args.stem, [fm], args.year)
-    final_stem, is_same_paper, disambig_from = resolve_paper_stem(
-        notes_root, requested_stem, incoming_id
+    incoming_id = extract_paper_identity(
+        fm,
+        cli_doi=args.doi,
+        cli_arxiv_id=args.arxiv_id,
+        cli_zotero_key=getattr(args, "zotero_key", None),
+        cli_pdf_key=getattr(args, "pdf_key", None),
     )
+    requested_stem = _derive_requested_stem(args.stem, [fm], args.year)
 
-    paper_dir = notes_root / final_stem
+    # Vault-wide Zotero SSOT reuse: never duplicate an existing `zotero_key` across directories
+    existing_z_hit = (
+        find_existing_paper_dir_by_zotero_key(notes_root, incoming_id.zotero_key)
+        if incoming_id.zotero_key
+        else None
+    )
+    if existing_z_hit is not None:
+        paper_dir, final_stem = existing_z_hit
+        is_same_paper = True
+        disambig_from = None
+    else:
+        final_stem, is_same_paper, disambig_from = resolve_paper_stem(
+            notes_root, requested_stem, incoming_id
+        )
+        paper_dir = notes_root / final_stem
+
+    if is_same_paper and paper_dir.is_dir():
+        _, existing_dir_id = inspect_existing_dir_identity(paper_dir)
+        if existing_dir_id is not None:
+            incoming_id = merge_identities([incoming_id, existing_dir_id])
+
     effective_status = resolve_lifecycle_status(
         role=role,
         raw_status=str(fm.get("status") or ""),
@@ -1579,10 +1711,27 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
     )
 
     scalar_updates: dict[str, str] = {"status": effective_status}
+    fill_only_fields: set[str] = {"doi", "arxiv_id"}
     if getattr(args, "pdf_file", None) is not None:
         scalar_updates["pdf_file"] = str(args.pdf_file)
     if getattr(args, "zotero_uri", None) is not None:
         scalar_updates["zotero_uri"] = str(args.zotero_uri)
+    elif incoming_id.zotero_key and not fm.get("zotero_uri"):
+        scalar_updates["zotero_uri"] = f"zotero://select/library/items/{incoming_id.zotero_key}"
+        fill_only_fields.add("zotero_uri")
+    if getattr(args, "zotero_pdf_uri", None) is not None:
+        scalar_updates["zotero_pdf_uri"] = str(args.zotero_pdf_uri)
+    elif incoming_id.pdf_key and not fm.get("zotero_pdf_uri"):
+        scalar_updates["zotero_pdf_uri"] = f"zotero://open-pdf/library/items/{incoming_id.pdf_key}"
+        fill_only_fields.add("zotero_pdf_uri")
+    if incoming_id.zotero_key:
+        scalar_updates["zotero_key"] = incoming_id.zotero_key
+    if incoming_id.pdf_key:
+        scalar_updates["pdf_key"] = incoming_id.pdf_key
+    if getattr(args, "zotero_collection", None) is not None:
+        scalar_updates["zotero_collection"] = str(args.zotero_collection)
+    if getattr(args, "zotero_sync_status", None) is not None:
+        scalar_updates["zotero_sync_status"] = str(args.zotero_sync_status)
     if cli_norm_doi and not str(fm.get("doi") or "").strip():
         scalar_updates["doi"] = cli_norm_doi
     if cli_ax_raw and not str(fm.get("arxiv_id") or "").strip():
@@ -1590,6 +1739,9 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
 
     final_md = rewrite_stem_references(raw_md, requested_stem, final_stem)
     final_md = _upsert_frontmatter_scalars(final_md, scalar_updates)
+    _, post_errs = validate_paper_frontmatter(final_md, expected_role=role)
+    if post_errs:
+        _emit_validation_failure({role: post_errs})
     target_path = paper_dir / f"{final_stem}{ROLE_SUFFIX[role]}.md"
 
     preserved = write_note_safely(
@@ -1601,7 +1753,7 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
             final_stem,
             scalar_updates,
             skip_paths={target_path},
-            only_if_empty={"doi", "arxiv_id"},
+            only_if_empty=fill_only_fields,
         )
 
     domain_raw = args.domain or fm.get("domain")
@@ -1711,18 +1863,48 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
             reason="Pre-write bundle identity validation failed; the three files do not belong to the same paper.",
         )
 
-    incoming_id = merge_identities(
-        [
-            extract_paper_identity(fm_brief, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id),
-            extract_paper_identity(fm_notes, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id),
-            extract_paper_identity(fm_qa, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id),
-        ]
-    )
-
     if getattr(args, "zotero_uri", None) and not str(args.zotero_uri).startswith(("zotero://", "http://", "https://")):
         _emit_validation_failure(
             {"cli": [f"Flag '--zotero-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_uri!r}."]}
         )
+    if getattr(args, "zotero_pdf_uri", None) and not str(args.zotero_pdf_uri).startswith(("zotero://", "http://", "https://")):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-pdf-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_pdf_uri!r}."]}
+        )
+    if getattr(args, "zotero_key", None) and not normalize_zotero_key(args.zotero_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-key' must be an 8-char Zotero key, got {args.zotero_key!r}."]}
+        )
+    if getattr(args, "pdf_key", None) and not normalize_zotero_key(args.pdf_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--pdf-key' must be an 8-char Zotero PDF key, got {args.pdf_key!r}."]}
+        )
+
+    incoming_id = merge_identities(
+        [
+            extract_paper_identity(
+                fm_brief,
+                cli_doi=args.doi,
+                cli_arxiv_id=args.arxiv_id,
+                cli_zotero_key=getattr(args, "zotero_key", None),
+                cli_pdf_key=getattr(args, "pdf_key", None),
+            ),
+            extract_paper_identity(
+                fm_notes,
+                cli_doi=args.doi,
+                cli_arxiv_id=args.arxiv_id,
+                cli_zotero_key=getattr(args, "zotero_key", None),
+                cli_pdf_key=getattr(args, "pdf_key", None),
+            ),
+            extract_paper_identity(
+                fm_qa,
+                cli_doi=args.doi,
+                cli_arxiv_id=args.arxiv_id,
+                cli_zotero_key=getattr(args, "zotero_key", None),
+                cli_pdf_key=getattr(args, "pdf_key", None),
+            ),
+        ]
+    )
 
     cli_norm_doi = normalize_doi(args.doi) if args.doi else ""
     if args.doi and not cli_norm_doi:
@@ -1732,11 +1914,26 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
         _emit_validation_failure({"cli": [f"Flag '--arxiv-id' has invalid arXiv ID format: {args.arxiv_id!r}."]})
 
     requested_stem = _derive_requested_stem(args.stem, [fm_brief, fm_notes, fm_qa], args.year)
-    final_stem, is_same_paper, disambig_from = resolve_paper_stem(
-        notes_root, requested_stem, incoming_id
+    existing_z_hit = (
+        find_existing_paper_dir_by_zotero_key(notes_root, incoming_id.zotero_key)
+        if incoming_id.zotero_key
+        else None
     )
+    if existing_z_hit is not None:
+        paper_dir, final_stem = existing_z_hit
+        is_same_paper = True
+        disambig_from = None
+    else:
+        final_stem, is_same_paper, disambig_from = resolve_paper_stem(
+            notes_root, requested_stem, incoming_id
+        )
+        paper_dir = notes_root / final_stem
 
-    paper_dir = notes_root / final_stem
+    if is_same_paper and paper_dir.is_dir():
+        _, existing_dir_id = inspect_existing_dir_identity(paper_dir)
+        if existing_dir_id is not None:
+            incoming_id = merge_identities([incoming_id, existing_dir_id])
+
     raw_bundle_status = next(
         (
             str(x)
@@ -1755,10 +1952,27 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     )
 
     scalar_updates: dict[str, str] = {"status": effective_status}
+    fill_only_fields: set[str] = {"doi", "arxiv_id"}
     if getattr(args, "pdf_file", None) is not None:
         scalar_updates["pdf_file"] = str(args.pdf_file)
     if getattr(args, "zotero_uri", None) is not None:
         scalar_updates["zotero_uri"] = str(args.zotero_uri)
+    elif incoming_id.zotero_key:
+        scalar_updates["zotero_uri"] = f"zotero://select/library/items/{incoming_id.zotero_key}"
+        fill_only_fields.add("zotero_uri")
+    if getattr(args, "zotero_pdf_uri", None) is not None:
+        scalar_updates["zotero_pdf_uri"] = str(args.zotero_pdf_uri)
+    elif incoming_id.pdf_key:
+        scalar_updates["zotero_pdf_uri"] = f"zotero://open-pdf/library/items/{incoming_id.pdf_key}"
+        fill_only_fields.add("zotero_pdf_uri")
+    if incoming_id.zotero_key:
+        scalar_updates["zotero_key"] = incoming_id.zotero_key
+    if incoming_id.pdf_key:
+        scalar_updates["pdf_key"] = incoming_id.pdf_key
+    if getattr(args, "zotero_collection", None) is not None:
+        scalar_updates["zotero_collection"] = str(args.zotero_collection)
+    if getattr(args, "zotero_sync_status", None) is not None:
+        scalar_updates["zotero_sync_status"] = str(args.zotero_sync_status)
     if cli_norm_doi:
         scalar_updates["doi"] = cli_norm_doi
     if cli_ax_raw:
@@ -1767,17 +1981,17 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     brief_md = _upsert_frontmatter_scalars(
         rewrite_stem_references(brief_md, requested_stem, final_stem),
         scalar_updates,
-        only_if_empty={"doi", "arxiv_id"},
+        only_if_empty=fill_only_fields,
     )
     notes_md = _upsert_frontmatter_scalars(
         rewrite_stem_references(notes_md, requested_stem, final_stem),
         scalar_updates,
-        only_if_empty={"doi", "arxiv_id"},
+        only_if_empty=fill_only_fields,
     )
     qa_md = _upsert_frontmatter_scalars(
         rewrite_stem_references(qa_md, requested_stem, final_stem),
         scalar_updates,
-        only_if_empty={"doi", "arxiv_id"},
+        only_if_empty=fill_only_fields,
     )
 
     brief_path = paper_dir / f"{final_stem}_Brief.md"
@@ -2067,6 +2281,8 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
                     "stem": stem,
                     "title": "",
                     "year": fm.get("year") or 0,
+                    "zotero_key": "",
+                    "pdf_key": "",
                     "doi": "",
                     "arxiv_id": "",
                     "input_scope": "",
@@ -2079,6 +2295,12 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
                 entry["files"][role] = str(md_path)
             if not entry["title"] or role == "brief":
                 entry["title"] = str(fm.get("title") or entry["title"])
+            zk = normalize_zotero_key(fm.get("zotero_key")) or normalize_zotero_key(fm.get("zotero_uri"))
+            if zk and not entry["zotero_key"]:
+                entry["zotero_key"] = zk
+            pk = normalize_zotero_key(fm.get("pdf_key")) or normalize_zotero_key(fm.get("zotero_pdf_uri"))
+            if pk and not entry["pdf_key"]:
+                entry["pdf_key"] = pk
             if fm.get("doi"):
                 entry["doi"] = str(fm["doi"])
             if fm.get("arxiv_id"):
@@ -2797,6 +3019,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
     broken_links: list[dict[str, str]] = []
     yaml_warnings: list[dict[str, str]] = []
     style_warnings: list[dict[str, Any]] = []
+    zotero_key_folders: dict[str, set[str]] = {}
     wikilink_re = re.compile(r"(!?)\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
 
     ai_lint_prefixes = tuple(
@@ -2828,6 +3051,12 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 fm_cur = parse_frontmatter_strict(raw_txt)
             except ValidationError as exc:
                 yaml_warnings.append({"file": rel_str, "error": str(exc)})
+
+        if fm_cur and rel_str.startswith(folders["ai_notes"].rstrip("/") + "/"):
+            zk = normalize_zotero_key(fm_cur.get("zotero_key")) or normalize_zotero_key(fm_cur.get("zotero_uri"))
+            if zk:
+                folder_rel = md_file.parent.relative_to(vault_path).as_posix()
+                zotero_key_folders.setdefault(zk, set()).add(folder_rel)
 
         if (
             rel_str.startswith(ai_lint_prefixes)
@@ -2883,6 +3112,12 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 continue
             broken_links.append({"file": rel_str, "missing_target": target})
 
+    dup_zotero_keys = [
+        {"zotero_key": zk, "folders": sorted(fset)}
+        for zk, fset in sorted(zotero_key_folders.items())
+        if len(fset) > 1
+    ]
+
     print(
         json.dumps(
             {
@@ -2909,6 +3144,8 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                     "style_warnings": style_warnings[:20],
                     "broken_wikilink_count": len(broken_links),
                     "broken_wikilinks": broken_links[:30],
+                    "duplicate_zotero_key_count": len(dup_zotero_keys),
+                    "duplicate_zotero_keys": dup_zotero_keys[:20],
                 },
             },
             ensure_ascii=False,
@@ -2975,8 +3212,13 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
                 "citekey": "",
                 "doi": "",
                 "arxiv_id": "",
+                "zotero_key": "",
+                "pdf_key": "",
+                "zotero_collection": "",
+                "zotero_sync_status": "",
                 "pdf_file": "",
                 "zotero_uri": "",
+                "zotero_pdf_uri": "",
                 "tags": [],
                 "files": {},
                 "_bibtex": [],
@@ -3015,6 +3257,18 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
             entry["pdf_file"] = str(fm["pdf_file"])
         if fm.get("zotero_uri") and not entry["zotero_uri"]:
             entry["zotero_uri"] = str(fm["zotero_uri"])
+        if fm.get("zotero_pdf_uri") and not entry["zotero_pdf_uri"]:
+            entry["zotero_pdf_uri"] = str(fm["zotero_pdf_uri"])
+        zk = normalize_zotero_key(fm.get("zotero_key")) or normalize_zotero_key(fm.get("zotero_uri"))
+        if zk and not entry["zotero_key"]:
+            entry["zotero_key"] = zk
+        pk = normalize_zotero_key(fm.get("pdf_key")) or normalize_zotero_key(fm.get("zotero_pdf_uri"))
+        if pk and not entry["pdf_key"]:
+            entry["pdf_key"] = pk
+        if fm.get("zotero_collection") and not entry["zotero_collection"]:
+            entry["zotero_collection"] = str(fm["zotero_collection"])
+        if fm.get("zotero_sync_status") and not entry["zotero_sync_status"]:
+            entry["zotero_sync_status"] = str(fm["zotero_sync_status"])
         if isinstance(fm.get("tags"), list):
             for tg in fm["tags"]:
                 if str(tg) not in entry["tags"]:
@@ -3070,17 +3324,21 @@ def _filter_scanned_papers(
     input_scope: str | None = None,
     keyword: str | None = None,
     stems: list[str] | None = None,
+    zotero_key: str | None = None,
 ) -> list[dict[str, Any]]:
     dom_raw = strip_wikilink(domain).lower() if domain else ""
     dom_slug = sanitize_slug(strip_wikilink(domain)).lower() if domain else ""
     prios = {p.strip().upper() for p in (priority or "").split(",") if p.strip()}
     statuses = {s.strip().lower() for s in (status or "").split(",") if s.strip()}
     stem_set = {s.strip() for s in (stems or []) if s.strip()}
+    zk_filter = normalize_zotero_key(zotero_key) if zotero_key else ""
     kw_low = (keyword or "").strip().lower()
 
     matched: list[dict[str, Any]] = []
     for p in papers:
         if stem_set and p["stem"] not in stem_set:
+            continue
+        if zk_filter and (p.get("zotero_key") or "").upper() != zk_filter:
             continue
         if dom_raw:
             p_dom = (p.get("domain") or "").lower()
@@ -3103,7 +3361,7 @@ def _filter_scanned_papers(
 
 
 def cmd_query_papers(args: argparse.Namespace) -> None:
-    """Filter and search papers across the vault by priority, status, missing role, domain, or keyword."""
+    """Filter and search papers across the vault by priority, status, missing role, domain, Zotero key, or keyword."""
     vault_path, folders = load_config(args.vault)
     notes_root = vault_path / folders["ai_notes"]
     all_papers = _scan_vault_papers(notes_root)
@@ -3116,6 +3374,7 @@ def cmd_query_papers(args: argparse.Namespace) -> None:
         has_role=args.has_role,
         input_scope=args.input_scope,
         keyword=args.keyword,
+        zotero_key=getattr(args, "zotero_key", None),
     )
     public_rows: list[dict[str, Any]] = []
     for p in matched[: max(1, args.limit)]:
@@ -3169,6 +3428,7 @@ def cmd_export_bib(args: argparse.Namespace) -> None:
             arxiv_raw=ax_raw,
             norm_title=normalize_title(p.get("title")),
             source="",
+            zotero_key=normalize_zotero_key(p.get("zotero_key")),
         )
         if any(identities_match(ex_id, pid) for ex_id in seen_identities):
             deduped_duplicates += 1
@@ -3240,11 +3500,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--stem", help="Paper stem (e.g. 2025-Smith-RobustMPC).")
     p_doc.add_argument("--doi", help="Optional DOI for paper identity disambiguation.")
     p_doc.add_argument("--arxiv-id", help="Optional arXiv ID for paper identity disambiguation.")
+    p_doc.add_argument("--zotero-key", help="Optional 8-char Zotero parent item key (authoritative SSOT).")
+    p_doc.add_argument("--pdf-key", help="Optional 8-char Zotero PDF attachment key.")
     p_doc.add_argument("--year", help="Publication year fallback.")
     p_doc.add_argument("--domain", help="Domain name for MOC linking.")
     p_doc.add_argument("--status", choices=sorted(CANONICAL_PAPER_STATUSES), help="Explicitly set canonical paper lifecycle status.")
     p_doc.add_argument("--pdf-file", help="Optional local PDF path or Obsidian wikilink to record in frontmatter.")
     p_doc.add_argument("--zotero-uri", help="Optional zotero:// select URI to record in frontmatter.")
+    p_doc.add_argument("--zotero-pdf-uri", help="Optional zotero:// open-pdf URI to record in frontmatter.")
+    p_doc.add_argument("--zotero-collection", help="Optional real Zotero collection path to record in frontmatter.")
+    p_doc.add_argument(
+        "--zotero-sync-status",
+        choices=sorted(VALID_ZOTERO_SYNC_STATUSES),
+        help="Optional Zotero collection sync verification status.",
+    )
     p_doc.add_argument("--moc-summary", help="One-line positioning for Domain MOC table.")
     p_doc.add_argument("--no-moc", action="store_true", help="Skip updating Domain MOC.")
     p_doc.set_defaults(func=cmd_save_doc)
@@ -3259,11 +3528,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_bundle.add_argument("--stem", help="Paper stem (e.g. 2025-Smith-RobustMPC).")
     p_bundle.add_argument("--doi", help="Optional DOI for paper identity disambiguation.")
     p_bundle.add_argument("--arxiv-id", help="Optional arXiv ID for paper identity disambiguation.")
+    p_bundle.add_argument("--zotero-key", help="Optional 8-char Zotero parent item key (authoritative SSOT).")
+    p_bundle.add_argument("--pdf-key", help="Optional 8-char Zotero PDF attachment key.")
     p_bundle.add_argument("--year", help="Publication year fallback.")
     p_bundle.add_argument("--domain", help="Domain name for MOC linking.")
     p_bundle.add_argument("--status", choices=sorted(CANONICAL_PAPER_STATUSES), help="Explicitly set canonical paper lifecycle status.")
     p_bundle.add_argument("--pdf-file", help="Optional local PDF path or Obsidian wikilink to record in frontmatter.")
     p_bundle.add_argument("--zotero-uri", help="Optional zotero:// select URI to record in frontmatter.")
+    p_bundle.add_argument("--zotero-pdf-uri", help="Optional zotero:// open-pdf URI to record in frontmatter.")
+    p_bundle.add_argument("--zotero-collection", help="Optional real Zotero collection path to record in frontmatter.")
+    p_bundle.add_argument(
+        "--zotero-sync-status",
+        choices=sorted(VALID_ZOTERO_SYNC_STATUSES),
+        help="Optional Zotero collection sync verification status.",
+    )
     p_bundle.add_argument("--moc-summary", help="One-line positioning for Domain MOC table.")
     p_bundle.add_argument("--no-moc", action="store_true", help="Skip updating Domain MOC.")
     p_bundle.set_defaults(func=cmd_save_bundle)
@@ -3354,6 +3632,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--missing-role", choices=["brief", "notes", "advisor-qa"], help="Only papers missing this role.")
     p_query.add_argument("--has-role", choices=["brief", "notes", "advisor-qa"], help="Only papers having this role.")
     p_query.add_argument("--input-scope", choices=["full-text", "abstract-only", "partial"], help="Filter by input_scope.")
+    p_query.add_argument("--zotero-key", help="Filter by exact 8-char Zotero parent key.")
     p_query.add_argument("--keyword", help="Case-insensitive keyword search across title, tags, citekey, DOI/arXiv, and body.")
     p_query.add_argument("--limit", type=int, default=50, help="Max papers returned (default: 50).")
     p_query.set_defaults(func=cmd_query_papers)

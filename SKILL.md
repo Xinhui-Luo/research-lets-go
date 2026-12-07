@@ -76,10 +76,11 @@ description: >-
    - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`；Windows 请将 `/tmp` 替换为 `$env:TEMP` / `%TEMP%` 并用 PowerShell 或 Python 写 UTF-8 临时文件）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
 2. **Stage 2/3 本地省 Token PDF 预处理与按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
    - **本地省 Token 读 PDF（优先文本切片，避免全页转图烧 Token）**：读取本地 PDF 时优先调用 `scripts/extract_pdf.py`（自动按 `pymupdf` → Poppler `pdftotext` → `pypdf` 择优，无需重型 LibreOffice）：速览 `_Brief` 用 `extract_pdf.py brief <paper.pdf>`（提取前 2 页 + 结论 + 图表题录，省 65%–85% Token）；精读 `_Notes` 先跑 `extract_pdf.py outline <paper.pdf>` 或 `extract_pdf.py text <paper.pdf> --strip-references`（自动跳过参考文献且保留 `Appendix` 参数表），仅对核心架构图/实验曲线页用 `extract_pdf.py render --pages <p1,p2> --out-dir /tmp/rlg_figs` 按需出图核验；
+   - **可选本地 Zotero 只读身份桥接（详见 [zotero-workflow.md](./references/zotero-workflow.md)）**：若用户本地使用 Zotero，可先调 `scripts/zotero_bridge.py fetch --key <8位Key>`（或 `--doi` / `--title`）只读提取 `zotero_key` / `pdf_key` / `pdf_path` 与批注，落盘时附带 `--zotero-key` / `--pdf-key` 实现全库按 Key 去重与防撞（未启用 Zotero 时完全忽略）；
    - 新库一步初始化并保存本地配置：`init_obsidian_vault.py --vault <路径> --save-config`；
    - 单点细节答疑直接在对话框作答，无需落盘；
-   - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（存 `_Brief` 默认 `skimmed`、存全文 `_Notes` 自动升为 `deep-read` 并同步同目录文件，同时自动从 `Domains/<Domain>.md` 待读候选队列消除对应待读项）；
-   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
+   - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--zotero-key ...] [--pdf-key ...] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（存 `_Brief` 默认 `skimmed`、存全文 `_Notes` 自动升为 `deep-read` 并同步同目录文件，同时自动从 `Domains/<Domain>.md` 待读候选队列消除对应待读项）；
+   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--zotero-key ...] [--pdf-key ...] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
    - 若返回 `disambiguated_from`，说明存在同名不同论文碰撞，脚本已自动隔离目录并重写互链，需如实告知实际路径；若 YAML、身份或文风门禁返回非零退出码，按报错 JSON 修正后重跑，绝不绕过脚本手写。
 3. **Stage 3 复盘、Stage 4 跨论文立题、跨库检索、BibTeX 导出 & 日常科研管家落盘**：
    - 会话前可跑 `save_to_obsidian.py memory --action show` 读取 `Research_Memory.md`（建卡/更新用 `--action update`）；
@@ -105,4 +106,5 @@ description: >-
 - [协作角色职责与动态调度规则](./references/agents-roster.md) — 8 位协作角色职责定位与全阶段按需调度表
 - [文档内容规范与仅摘要规则](./references/reading-workflow.md) — 轻量直答 / 速览 / 精读 / 组会准备 / 完整三件套规范与「贡献→方法→证据」溯源模板
 - [Obsidian 双库与身份校验规范](./references/obsidian-format.md) — DOI/arXiv 身份字段、严格 YAML Schema、领域候选队列、单文件与三件套落盘
+- [Zotero 只读唯一身份桥接规范（可选）](./references/zotero-workflow.md) — 只读 `zotero.sqlite`（锁库快照兜底）、`zotero_key` / `pdf_key` 全库去重与官方 JS 集合同步核验
 - [导师核心质询与模拟答辩手册](./references/advisor-qa-playbook.md) — 9 类质疑标签、4 种提问风格、递进追问链、临场应对策略与研究设想评估

@@ -47,7 +47,7 @@
 
 `save_to_obsidian.py` 在写任何文件前执行**零依赖严格 YAML 语法与类型校验**（拒绝未闭合引号、Tab 缩进、未加引号的 `: `、重复键、字符串形式的 `year`/`rating`、非法日期以及「仅摘要却带录用评级」）；**任一错误直接中止且零文件落盘**。
 
-同时，所有论文文件通过 **`doi`**、**`arxiv_id`**（比较时自动忽略 `v1/v2` 版本号）及规范化标题识别唯一身份：**两篇不同论文即便 `<Stem>` 同名，脚本也会自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 后缀并重写内部互链，绝不覆盖原正文，绝不串用另一篇论文的 `<!-- USER-NOTES-START -->` 手写保护区。**
+同时，所有论文文件通过 **`doi`**、**`arxiv_id`**（比较时自动忽略 `v1/v2` 版本号）及规范化标题识别唯一身份；若本地启用可选 Zotero 桥接（详见 [zotero-workflow.md](./zotero-workflow.md)），则优先以父条目 **`zotero_key`**（8 位 Key，可选配 `pdf_key` / `zotero_pdf_uri` / `zotero_collection` / `zotero_sync_status`）作为最高权威身份真源并全库去重复用目录。**两篇不同论文即便 `<Stem>` 同名，脚本也会自动追加 `-zotero-<KEY>` / `-arxiv-<ID>` / `-doi-<hash>` 后缀并重写内部互链，绝不覆盖原正文，绝不串用另一篇论文的 `<!-- USER-NOTES-START -->` 手写保护区。**
 
 ### 1. `<Stem>_Brief.md`（速览：1 分钟简介 + 导师定性 + 引用）
 ```yaml
