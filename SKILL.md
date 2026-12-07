@@ -33,7 +33,7 @@ description: >-
 
 | 阶段 / 用户需求信号 | 模式与交付物 | 自动调度角色（仅 2–3 位） |
 | :--- | :--- | :--- |
-| **单点细节答疑 · 问某个公式 / 图表 / 局部数据或概念**（“Eq.(4) 怎么推的？”“Table 6 这行什么意思？”） | **轻量直答模式（零模板负担）**：直接结合原文证据定位锚点 `[Sec/Tab/Eq]` 在对话框简明严谨作答，**不套用整篇精读模板，也不强制写盘生成 `.md` 文件**（仅用户明确要求记入笔记或建概念卡时才落盘） | 🦸 superhero（核验公式/数据）＋ 🐰 纯良小白兔 / 🦊 小狐狸（衔接前置概念） |
+| **单点细节答疑 · 问某个公式 / 图表 / 局部数据或概念**（“Eq.(4) 怎么推的？”“Table 6 这行什么意思？”） | **轻量直答模式（零模板负担）**：直接结合原文证据定位锚点 `[Sec/Tab/Eq]` 在对话框简明严谨作答，**不套用整篇精读模板，也不强制写盘生成 `.md` 文件**（仅用户明确要求记入笔记或建概念卡时才落盘） | 🦸 superhero（核验公式/数据）＋ 🥫 午餐肉 / 🦊 小狐狸（衔接前置概念） |
 | **Stage 1 · 找文献（先分流「找特定单篇」vs「调研方向/查重」）** | **已知残缺标题/缩写/作者找特定某篇**：直走 **`locate` 单篇精准定位**（锁标题字段＋首字母缩写对齐，1 步返回 Top 1–3，严禁跑宽搜倒废论文）；**调研方向 / 点子查重**（[literature-search.md](./references/literature-search.md)）：`probe` 锚定术语→`--blocks` 标题摘要严交集与 `--exclude` 排噪→`snowball` 滚雪球→`block_coverage` 硬筛入 `Domains/<领域>.md` 待读队列 | 单篇定位派 🦸 superhero；方向调研派 ⚔️ 大将军 ＋ 🎭 显眼包 ＋ 🦸 superhero ＋ 🦊 老狐狸 |
 | **Stage 2A · 速览 / 简介 / 引用**（或只丢论文未指定模式） | **速览模式（轻量默认）**：仅出 **`<Stem>_Brief.md`**（基本信息＋核心内容概览＋学术定位＋条件式 A/B/C＋规范引用），文末一行提示可按需展开精读/组会/三件套 | ⚔️ 大将军 ＋ 🦊 老狐狸 |
 | **Stage 2B · 精读 / 方法拆解 / 审稿评价** | **精读模式**：仅出 **`<Stem>_Notes.md`**（以「贡献→方法→证据」溯源与归因审计为核心＋`CRITICAL/MAJOR/MINOR` 分级审稿＋五维延伸立题） | 🦸 superhero ＋ 👨‍🍳 掌勺大厨 ＋ 🎭 显眼包 ＋ 🦊 老狐狸 |
@@ -42,7 +42,7 @@ description: >-
 | **Stage 4 · 跨论文找 Gap / 定立题与最小实验（MVP）**（或预审个人方案/初稿） | **跨论文立题模式**（[cross-paper-ideation.md](./references/cross-paper-ideation.md)）：跨多篇 `_Notes` 构建横向对比矩阵→五维空位与范式探针→F1–F10 风险筛查→1 页立题与 `E0` 量级/2–3 天证伪实验提案（确认后存 `02_My_Ideas/Sparks/`）；审自稿则派 👨‍🍳 ＋ 🦸 | 🦸 superhero ＋ 🎭 显眼包 ＋ 🦊 老狐狸（审自稿派 👨‍🍳 掌勺大厨 ＋ 🦸 superhero） |
 | **日常管家 · 课题记忆 / 每日工作总结 / 周复盘与库体检**（“建立课题记忆”“总结今天日结”“做本周复盘”） | **科研日常管家模式**（[daily-log-and-vault.md](./references/daily-log-and-vault.md)）：维护 `Research_Memory.md`；将当日进展归档为 `03_Daily_Logs/YYYY-MM-DD 主题.md`（结构化三问＋严格界定状态动词）；周末汇总写入 `YYYY-Wxx 周复盘与周报草稿.md` **并在对话框明确告知用户**＋只读断链与文风体检 | 🦸 superhero（核查证据与状态界定）＋ 🦊 老狐狸（梳理下一步先决验证事项） |
 | **从零开题降维 · 复杂论文剥洋葱 / 找最基础数据与标准算例 / 底层仿真规格**（“老师说这篇太复杂，让我从头找最基础的数据做最底层仿真”） | **逆向降维与基础算例寻源模式**（[baseline-deconstruction.md](./references/baseline-deconstruction.md)）：剥离多层耦合锁定最小内核→`baseline-hunt` 逆向溯源基石原型论文＋判别 `Type-A 公开最小标准库 / Type-B 标准机理参数与典型工况 / Type-C 已知真值合成信号`→产出《L0 底层最小仿真规格书》（含三条跑通判据与 `L0→L1→L2` 阶梯，确认后存 `02_My_Ideas/Sparks/`） | 🦊 老狐狸（砍除非核心耦合）＋ 🦸 superhero（基石文献与基础数据源核验）＋ 👨‍🍳 掌勺大厨（最小方程与验收判据） |
-| **跨专业破壁 · 陌生术语解析 / 前置学科同构映射 / 悬停词典**（“我本科是 XX 专业，转到 YY 方向对部分概念不熟”或记忆卡含 `prior_background`） | **跨专业破壁模式**（[cross-disciplinary-bridge.md](./references/cross-disciplinary-bridge.md)）：核心机制输入输出速览＋前置学科同构映射（附类比适用边界）＋跨学科同名异义辨析＋精选 2–4 个核心复用概念写入 `01_AI_Papers/Concepts/` 激活 Obsidian 鼠标悬停词典 | 🐰 纯良小白兔（识别前置概念断层）＋ 🦊 小狐狸（输入输出定义与同构映射）＋ 🐋 鲸鱼（界定类比边界与同名异义辨析） |
+| **跨专业破壁 · 陌生术语解析 / 前置学科同构映射 / 悬停词典**（“我本科是 XX 专业，转到 YY 方向对部分概念不熟”或记忆卡含 `prior_background`） | **跨专业破壁模式**（[cross-disciplinary-bridge.md](./references/cross-disciplinary-bridge.md)）：核心机制输入输出速览＋前置学科同构映射（附类比适用边界）＋跨学科同名异义辨析＋精选 2–4 个核心复用概念写入 `01_AI_Papers/Concepts/` 激活 Obsidian 鼠标悬停词典 | 🥫 午餐肉（识别前置概念断层）＋ 🦊 小狐狸（输入输出定义与同构映射）＋ 🐋 鲸鱼（界定类比边界与同名异义辨析） |
 
 ---
 
@@ -57,7 +57,7 @@ description: >-
 
 1. **论文唯一身份、双维分类与写前严格校验**：本地启用 Zotero 时优先以 `zotero_key` / `pdf_key` 为唯一身份真源（只读 `zotero.sqlite`，全库按 Key 去重），无 Zotero 时按 `doi` / `arxiv_id` 消歧；YAML 必填 `doi`、`arxiv_id`、`input_scope`（`full-text` / `abstract-only` / `partial`），支持双维精细分类（第一维 `domain`/`secondary_domains`，第二维 `material_type` 区分 `academic-paper` / `pending-fulltext` / `engineering-doc` 且强制非正式学术材料 `counted_as_academic_evidence: false` 隔离证据）；规范状态流转（`skimmed` → `deep-read` → `cited` / `dropped`），严守 YAML 类型，绝不编造卷期页码。
 2. **平实严谨的学术书面语 ＋ 跨模型槽位与标杆对齐**：严格遵守 [humanizer-style.md](./references/humanizer-style.md)（含三类底座偏差对照与黄金标杆样板）及 [supervisor-mindset.md](./references/supervisor-mindset.md)——**全文保持冷静、清晰、克制的学术研读文风，既禁用公关套话（赋能/抓手/颠覆性/综上所述），也严禁口水俚语（吃什么吐什么/全挂/傻卷/老本行）或碎片化半句话提纲**；章节标题不加装饰性 Emoji；全文 `_Brief` 概览须为完整书面段落并含 BibTeX，全文 `_Notes` 须含至少 2 张核验/审稿表格、`CRITICAL/MAJOR/MINOR` 分级与 `[Sec/Tab]` 位置锚点（本地由落盘脚本硬性拦截，网页端落笔前同口径自检）。
-3. **8 位协作角色按需调度，全程零真实人名**：遵循 [agents-roster.md](./references/agents-roster.md)，仅以带图标代号标识分析视角（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**）；单轮协作仅调度最对口的 2–3 位，以实质学术内容为主体。
+3. **8 位协作角色按需调度，全程零真实人名**：遵循 [agents-roster.md](./references/agents-roster.md)，仅以带图标代号标识分析视角（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🥫 午餐肉**）；单轮协作仅调度最对口的 2–3 位，以实质学术内容为主体。
 4. **条件式 A/B/C 精读评级（联动课题记忆卡）**：**仅当用户在提问中明确说明了自己的研究领域，或本地 `00_Dashboard/Research_Memory.md` 已激活（`status: "active"`）时**，在 `_Brief.md` 末尾简短说明适不适合精读并给纯 `A` / `B` / `C` 评级（同步写 YAML `reading_priority` 与 `user_research_field`）；**两者皆无则不做评级判断**，`reading_priority` 留空 `""`。
 5. **静默自对抗复核 ＋ 一中枢三库主权隔离**：交付前静默核查证据级别、归因剥离、状态动词（`已完成/拟验证/待确认`）与仅摘要护栏；`00_Dashboard/`（总控中枢）与 `01_AI_Papers/`、`02_My_Ideas/`、`03_Daily_Logs/` 三大核心库职责分明，绝不未经允许改删想法库或覆写 `<!-- USER-NOTES-START -->` 手写保护区；**周复盘存入库内后，必须在对话框里明确跟用户汇报落盘路径与核心摘要**。
 <!-- SHARED-CORE-END -->
@@ -73,14 +73,14 @@ description: >-
      2. **从零开题逆向降维**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
-   - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
+   - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`；Windows 请将 `/tmp` 替换为 `$env:TEMP` / `%TEMP%` 并用 PowerShell 或 Python 写 UTF-8 临时文件）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
 2. **Stage 2/3 本地省 Token PDF 预处理、Zotero SSOT 双维入库与 MinerU 原文留存（写前严格门禁与「读完即消项」）**：
-   - **Zotero 唯一身份真源 + 双维精细分类（详见 [zotero-mineru-workflow.md](./references/zotero-mineru-workflow.md)）**：具备本地 Zotero 时，先用 `scripts/zotero_bridge.py fetch --key <8位Key>` 只读提取 `zotero_key` / `pdf_key` / 集合 / 批注 / PDF 路径，再跑 `zotero_bridge.py classify --key <KEY>` 获取双维分类建议（第一维研究方向 + 第二维材料性质 `academic-paper` / `pending-fulltext` / `engineering-doc`，读完正文后核对并严格隔离非学术证据）；需要同步 Zotero 子集合时用 `zotero_bridge.py generate-sync-js` 生成官方 JS 后经 `verify-collection` 只读核验（未核验标 `ZOTERO_CLASSIFICATION_PENDING`，绝不直写 `zotero.sqlite`）；
+   - **Zotero 唯一身份真源 + 双维精细分类（详见 [zotero-mineru-workflow.md](./references/zotero-mineru-workflow.md)）**：具备本地 Zotero 时，先用 `scripts/zotero_bridge.py fetch --key <8位Key>`（或 `--doi` / `--title`）只读提取 `zotero_key` / `pdf_key` / 集合 / 批注 / PDF 路径，再跑 `zotero_bridge.py classify --key <KEY>` 获取双维分类建议（第一维研究方向 + 第二维材料性质 `academic-paper` / `pending-fulltext` / `engineering-doc`，读完正文后核对并严格隔离非学术证据）；需要同步 Zotero 子集合时用 `zotero_bridge.py generate-sync-js` 生成官方 JS 后经 `verify-collection` 只读核验（未核验标 `ZOTERO_CLASSIFICATION_PENDING`，绝不直写 `zotero.sqlite`）；
    - **本地省 Token 读 PDF + MinerU 生产级原文留存**：快速速览/切片优先 `scripts/extract_pdf.py`（`brief` / `outline` / `text --strip-references` / `render`）；正式入库需高保真公式图表与原文留存时，用 `scripts/mineru_archive.py run`（只读源 PDF → ASCII 临时副本 + SHA-256 核验 → `-b pipeline` 转换）与 `mineru_archive.py archive`（或一步 `ingest-pdf`）将原版 `<Stem>.pdf`、`<Stem>_Fulltext.md`、`images/` 及可选 `<Stem>_Translation.md` 归档进 `01_AI_Papers/Notes/<方向>/<学术论文|待全文|工程文档>/<Stem>/` 并自动同步元数据；
    - 新库一步初始化并保存本地配置：`init_obsidian_vault.py --vault <路径> --save-config`；
    - 单点细节答疑直接在对话框作答，无需落盘；
    - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa|fulltext|translation> --file <path> --stem <Stem> [--zotero-key ...] [--pdf-key ...] [--material-type <academic-paper|pending-fulltext|engineering-doc>] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（按 `zotero_key` 全库去重复用目录，并按材料性质写入领域 MOC 隔离分区与消除待读队列项）；
-   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--zotero-key ...] [--material-type ...] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
+   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--zotero-key ...] [--pdf-key ...] [--material-type ...] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
    - 若返回 `disambiguated_from`，说明存在同名不同论文碰撞，脚本已自动隔离目录并重写互链，需如实告知实际路径；若 YAML、身份、证据隔离或文风门禁返回非零退出码，按报错 JSON 修正后重跑，绝不绕过脚本手写。
 3. **Stage 3 复盘、Stage 4 跨论文立题、跨库检索、BibTeX 导出 & 日常科研管家落盘**：
    - 会话前可跑 `save_to_obsidian.py memory --action show` 读取 `Research_Memory.md`（建卡/更新用 `--action update`）；
@@ -88,7 +88,7 @@ description: >-
    - 论文写作一键导出引用库：`save_to_obsidian.py export-bib [--domain <Domain>] [--status deep-read,cited] --out references.bib`（自动按身份去重并消歧重名 citekey）；
    - 每日工作总结：`save_to_obsidian.py save-daily --theme "具体推进主题" [--date YYYY-MM-DD] [--related-papers ...] --content-file <daily.md>`（写入 `03_Daily_Logs/YYYY-MM-DD 主题.md`）；
    - 周末复盘与只读体检：先跑 `save_to_obsidian.py vault-status --days 7`，再跑 `save_to_obsidian.py save-weekly --content-file <weekly.md>` 直接存入 `03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md`，**随后必须在对话框里向用户报备保存路径、进展摘要与体检提示**；
-   - 跨论文盘点、底层仿真规格书、想法与跨专业悬停概念卡：从零开题逆向寻源调 `search_papers.py baseline-hunt [--from-paper <DOI/arXiv>] [--topic ...]`，确认后用 `save-idea --kind baseline-spec --data-paradigm <Type-A|Type-B|Type-C>` 写入 `02_My_Ideas/Sparks/`；`list-domain --domain <Domain>` 盘点已读笔记；`append-sparring` 追加演练复盘；常规想法用 `save-idea --kind <inbox|spark|question>`；跨专业衔接每篇限挑 2–4 个核心复用概念调 `save-concept --slug <Slug> --aliases ... --prior-background ... --from-paper <Stem>_Notes` 写入 `01_AI_Papers/Concepts/`。
+   - 跨论文盘点、底层仿真规格书、想法与跨专业悬停概念卡：从零开题逆向寻源调 `search_papers.py baseline-hunt [--from-paper <DOI/arXiv>] [--topic ...]`，确认后用 `save-idea --kind baseline-spec --title "<标题>" --data-paradigm <Type-A|Type-B|Type-C>` 写入 `02_My_Ideas/Sparks/`；`list-domain --domain <Domain>` 盘点已读笔记；`append-sparring` 追加演练复盘；常规想法用 `save-idea --kind <inbox|spark|question> --title "<标题>"`；跨专业衔接每篇限挑 2–4 个核心复用概念调 `save-concept --name "<术语名>" --slug <Slug> --aliases ... --prior-background ... --from-paper <Stem>_Notes` 写入 `01_AI_Papers/Concepts/`。
 
 ---
 

@@ -3,7 +3,13 @@
 ## 方案 A：OpenAI Codex CLI（原生直读 `SKILL.md`，支持直写 Obsidian）
 
 ```bash
-# 在仓库根目录运行
+# 推荐：跨平台 Python 安装器（Windows / macOS / Linux 全支持，Windows 免管理员权限）
+python scripts/install.py --target codex --scope global
+
+# Windows PowerShell 包装脚本：
+# powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target codex --scope global
+
+# macOS / Linux 亦支持 Bash 软链脚本：
 bash ./scripts/install.sh --target codex --scope global
 ```
 

@@ -104,7 +104,7 @@ def load_local_config(config_override: str | None = None) -> dict[str, Any]:
         else (SKILL_ROOT / "obsidian.config.local.json")
     )
     if cfg_path.is_file():
-        return json.loads(cfg_path.read_text(encoding="utf-8"))
+        return json.loads(cfg_path.read_text(encoding="utf-8-sig"))
     return {}
 
 
@@ -137,6 +137,27 @@ def discover_zotero_data_dir(
         except OSError:
             continue
     return None
+
+
+def _table_has_column(db: sqlite3.Connection, table: str, column: str) -> bool:
+    try:
+        cols = {r["name"] for r in db.execute(f"PRAGMA table_info({table})").fetchall()}
+        return column in cols
+    except sqlite3.OperationalError:
+        return False
+
+
+def get_user_library_id(db: sqlite3.Connection) -> int | None:
+    """Resolve Zotero's personal user libraryID when present (excludes Group Libraries/Feeds)."""
+    if not _table_has_column(db, "items", "libraryID"):
+        return None
+    try:
+        row = db.execute("SELECT libraryID FROM libraries WHERE type = 'user' LIMIT 1").fetchone()
+        if row is not None:
+            return int(row["libraryID"])
+    except sqlite3.OperationalError:
+        pass
+    return 1
 
 
 @contextlib.contextmanager
@@ -172,9 +193,19 @@ def open_zotero_ro(data_dir: Path) -> Iterator[tuple[sqlite3.Connection, str]]:
             if sc_src.is_file():
                 shutil.copy2(sc_src, tmp_dir / sidecar)
         snap_uri = quote(str(snap_db).replace("\\", "/"), safe=":/")
-        conn = sqlite3.connect(f"file:{snap_uri}?mode=ro", uri=True, timeout=5)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = ON")
+        try:
+            conn = sqlite3.connect(f"file:{snap_uri}?mode=ro", uri=True, timeout=5)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute("SELECT 1 FROM items LIMIT 1").fetchone()
+        except sqlite3.OperationalError:
+            if conn is not None:
+                conn.close()
+            # WAL-mode snapshots on some OSes need normal open on the private temp copy for WAL read
+            conn = sqlite3.connect(str(snap_db), timeout=5)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute("SELECT 1 FROM items LIMIT 1").fetchone()
         access_mode = "read-only SQLite (temp snapshot; live DB was locked)"
 
     try:
@@ -186,10 +217,16 @@ def open_zotero_ro(data_dir: Path) -> Iterator[tuple[sqlite3.Connection, str]]:
             tmp_ctx.cleanup()
 
 
-def build_collection_tree(db: sqlite3.Connection) -> dict[int, dict[str, Any]]:
-    rows = db.execute(
-        "SELECT collectionID, collectionName, key, parentCollectionID FROM collections"
-    ).fetchall()
+def build_collection_tree(db: sqlite3.Connection, library_id: int | None = None) -> dict[int, dict[str, Any]]:
+    if library_id is not None and _table_has_column(db, "collections", "libraryID"):
+        rows = db.execute(
+            "SELECT collectionID, collectionName, key, parentCollectionID FROM collections WHERE libraryID = ?",
+            (library_id,),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT collectionID, collectionName, key, parentCollectionID FROM collections"
+        ).fetchall()
     by_id: dict[int, dict[str, Any]] = {}
     for r in rows:
         by_id[r["collectionID"]] = {
@@ -321,7 +358,7 @@ def fetch_item_record(
                 st_dir = data_dir / "storage" / att_key
                 if st_dir.is_dir():
                     pdf_path = next(st_dir.glob("*.pdf"), None)
-        elif path_val:
+        elif path_val and not path_val.startswith("attachments:"):
             cand = Path(path_val)
             if cand.is_file():
                 pdf_path = cand
@@ -654,12 +691,18 @@ def cmd_check(args: argparse.Namespace) -> None:
         raise SystemExit(2)
 
     with open_zotero_ro(data_dir) as (db, access_mode):
-        col_tree = build_collection_tree(db)
-        item_count = db.execute(
+        lib_id = get_user_library_id(db)
+        col_tree = build_collection_tree(db, library_id=lib_id)
+        cnt_sql = (
             "SELECT COUNT(*) FROM items i JOIN itemTypes it ON it.itemTypeID=i.itemTypeID "
             "WHERE it.typeName NOT IN ('attachment', 'note', 'annotation') "
             "AND i.itemID NOT IN (SELECT itemID FROM deletedItems)"
-        ).fetchone()[0]
+        )
+        cnt_params: list[Any] = []
+        if lib_id is not None:
+            cnt_sql += " AND i.libraryID = ?"
+            cnt_params.append(lib_id)
+        item_count = db.execute(cnt_sql, cnt_params).fetchone()[0]
 
     print(
         json.dumps(
@@ -668,6 +711,7 @@ def cmd_check(args: argparse.Namespace) -> None:
                 "ready": True,
                 "data_dir": str(data_dir),
                 "database_access": access_mode,
+                "library_id": lib_id,
                 "regular_item_count": item_count,
                 "collections": sorted(
                     [{"key": c["key"], "name": c["name"], "path": c["path"]} for c in col_tree.values()],
@@ -687,31 +731,42 @@ def cmd_fetch(args: argparse.Namespace) -> None:
         raise SystemExit("Error: zotero.sqlite not found; pass --data-dir or configure zotero.data_dir.")
 
     with open_zotero_ro(data_dir) as (db, access_mode):
-        col_tree = build_collection_tree(db)
-        base_sql = (
-            "SELECT i.itemID, i.key, it.typeName FROM items i "
-            "JOIN itemTypes it ON it.itemTypeID=i.itemTypeID "
-            "WHERE it.typeName NOT IN ('attachment', 'note', 'annotation') "
-            "AND i.itemID NOT IN (SELECT itemID FROM deletedItems) "
-        )
+        lib_id = get_user_library_id(db)
+        col_tree = build_collection_tree(db, library_id=lib_id)
         if args.key:
             key_u = args.key.strip().upper()
-            rows = db.execute(base_sql + "AND i.key = ?", (key_u,)).fetchall()
-        elif args.doi:
-            doi_clean = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", args.doi.strip(), flags=re.IGNORECASE).lower()
-            rows = db.execute(
-                base_sql
-                + "AND i.itemID IN (SELECT d.itemID FROM itemData d JOIN fields f ON f.fieldID=d.fieldID "
-                "JOIN itemDataValues v ON v.valueID=d.valueID WHERE f.fieldName='DOI' AND LOWER(v.value)=?)",
-                (doi_clean,),
-            ).fetchall()
+            try:
+                r = fetch_regular_item_row(db, key_u, library_id=lib_id)
+            except (LookupError, ValueError) as exc:
+                print(json.dumps({"status": "error", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
+                raise SystemExit(1)
+            rows = [r]
         else:
-            rows = db.execute(
-                base_sql
-                + "AND i.itemID IN (SELECT d.itemID FROM itemData d JOIN fields f ON f.fieldID=d.fieldID "
-                "JOIN itemDataValues v ON v.valueID=d.valueID WHERE f.fieldName='title' AND v.value=?)",
-                (args.title,),
-            ).fetchall()
+            base_sql = (
+                "SELECT i.itemID, i.key, it.typeName FROM items i "
+                "JOIN itemTypes it ON it.itemTypeID=i.itemTypeID "
+                "WHERE it.typeName NOT IN ('attachment', 'note', 'annotation') "
+                "AND i.itemID NOT IN (SELECT itemID FROM deletedItems) "
+            )
+            params: list[Any] = []
+            if lib_id is not None:
+                base_sql += "AND i.libraryID = ? "
+                params.append(lib_id)
+            if args.doi:
+                doi_clean = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", args.doi.strip(), flags=re.IGNORECASE).lower()
+                rows = db.execute(
+                    base_sql
+                    + "AND i.itemID IN (SELECT d.itemID FROM itemData d JOIN fields f ON f.fieldID=d.fieldID "
+                    "JOIN itemDataValues v ON v.valueID=d.valueID WHERE f.fieldName='DOI' AND LOWER(v.value)=?)",
+                    params + [doi_clean],
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    base_sql
+                    + "AND i.itemID IN (SELECT d.itemID FROM itemData d JOIN fields f ON f.fieldID=d.fieldID "
+                    "JOIN itemDataValues v ON v.valueID=d.valueID WHERE f.fieldName='title' AND v.value=?)",
+                    params + [args.title],
+                ).fetchall()
 
         if not rows:
             print(json.dumps({"status": "error", "reason": "No matching non-deleted Zotero parent item found."}, ensure_ascii=False), file=sys.stderr)
@@ -737,7 +792,9 @@ def cmd_fetch(args: argparse.Namespace) -> None:
 
     out_str = json.dumps(rec, ensure_ascii=False, indent=2)
     if args.out:
-        Path(args.out).expanduser().write_text(out_str + "\n", encoding="utf-8")
+        out_p = Path(args.out).expanduser()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(out_str + "\n", encoding="utf-8")
     print(out_str)
 
 
@@ -748,28 +805,43 @@ def cmd_list(args: argparse.Namespace) -> None:
         raise SystemExit("Error: zotero.sqlite not found; pass --data-dir or configure zotero.data_dir.")
 
     with open_zotero_ro(data_dir) as (db, access_mode):
-        col_tree = build_collection_tree(db)
-        rows = db.execute(
+        lib_id = get_user_library_id(db)
+        col_tree = build_collection_tree(db, library_id=lib_id)
+        sql = (
             "SELECT i.itemID, i.key, it.typeName FROM items i "
             "JOIN itemTypes it ON it.itemTypeID=i.itemTypeID "
             "WHERE it.typeName NOT IN ('attachment', 'note', 'annotation') "
             "AND i.itemID NOT IN (SELECT itemID FROM deletedItems) "
-            "ORDER BY i.key"
-        ).fetchall()
-        items: list[dict[str, Any]] = []
+        )
+        params: list[Any] = []
+        if lib_id is not None:
+            sql += "AND i.libraryID = ? "
+            params.append(lib_id)
+
         flt = (args.collection or "").strip().lower()
+        rows: list[sqlite3.Row] = []
+        if flt:
+            matched_cids = [
+                cid
+                for cid, info in col_tree.items()
+                if flt in (info["key"].lower(), info["name"].lower(), info["path"].lower())
+            ]
+            if matched_cids:
+                ph = ",".join("?" for _ in matched_cids)
+                sql += f"AND i.itemID IN (SELECT DISTINCT itemID FROM collectionItems WHERE collectionID IN ({ph})) "
+                params.extend(matched_cids)
+                sql += "ORDER BY i.key"
+                rows = db.execute(sql, params).fetchall()
+        else:
+            sql += "ORDER BY i.key"
+            rows = db.execute(sql, params).fetchall()
+
+        if args.limit and args.limit > 0:
+            rows = rows[: args.limit]
+
+        items: list[dict[str, Any]] = []
         for r in rows:
             rec = fetch_item_record(db, data_dir, r["itemID"], r["key"], r["typeName"], col_tree)
-            if flt:
-                col_tokens = {
-                    c["key"].lower() for c in rec["collections"]
-                } | {
-                    c["name"].lower() for c in rec["collections"]
-                } | {
-                    c["path"].lower() for c in rec["collections"]
-                }
-                if flt not in col_tokens:
-                    continue
             items.append(
                 {
                     "zotero_key": rec["zotero_key"],
@@ -797,14 +869,22 @@ def cmd_list(args: argparse.Namespace) -> None:
     )
 
 
-def fetch_regular_item_row(db: sqlite3.Connection, key_u: str) -> sqlite3.Row:
+def fetch_regular_item_row(
+    db: sqlite3.Connection,
+    key_u: str,
+    library_id: int | None = None,
+) -> sqlite3.Row:
     """Fetch a non-deleted regular parent item row; reject attachments/notes/annotations with a clear error."""
-    row = db.execute(
+    sql = (
         "SELECT i.itemID, i.key, it.typeName FROM items i "
         "JOIN itemTypes it ON it.itemTypeID=i.itemTypeID "
-        "WHERE i.key=? AND i.itemID NOT IN (SELECT itemID FROM deletedItems)",
-        (key_u,),
-    ).fetchone()
+        "WHERE i.key=? AND i.itemID NOT IN (SELECT itemID FROM deletedItems)"
+    )
+    params: list[Any] = [key_u]
+    if library_id is not None:
+        sql += " AND i.libraryID = ?"
+        params.append(library_id)
+    row = db.execute(sql, params).fetchone()
     if not row:
         raise LookupError(f"Zotero item not found (or deleted): {key_u}")
     if row["typeName"] in ("attachment", "note", "annotation"):
@@ -849,9 +929,10 @@ def cmd_classify(args: argparse.Namespace) -> None:
         if data_dir is None:
             raise SystemExit("Error: zotero.sqlite not found; pass --data-dir or --input.")
         with open_zotero_ro(data_dir) as (db, _):
-            col_tree = build_collection_tree(db)
+            lib_id = get_user_library_id(db)
+            col_tree = build_collection_tree(db, library_id=lib_id)
             try:
-                row = fetch_regular_item_row(db, args.key.strip().upper())
+                row = fetch_regular_item_row(db, args.key.strip().upper(), library_id=lib_id)
             except (LookupError, ValueError) as exc:
                 print(json.dumps({"status": "error", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
                 raise SystemExit(1)
@@ -944,9 +1025,10 @@ def cmd_verify_collection(args: argparse.Namespace) -> None:
         raise SystemExit(f"Error: Invalid Zotero key {args.key!r}")
 
     with open_zotero_ro(data_dir) as (db, access_mode):
-        col_tree = build_collection_tree(db)
+        lib_id = get_user_library_id(db)
+        col_tree = build_collection_tree(db, library_id=lib_id)
         try:
-            row = fetch_regular_item_row(db, key_u)
+            row = fetch_regular_item_row(db, key_u, library_id=lib_id)
         except (LookupError, ValueError) as exc:
             print(
                 json.dumps(
@@ -1002,8 +1084,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--out", help="Optional path to write JSON output.")
     p_fetch.set_defaults(func=cmd_fetch)
 
-    p_list = sub.add_parser("list", help="List all non-deleted regular Zotero items.")
+    p_list = sub.add_parser("list", help="List non-deleted regular Zotero items in the user library.")
     p_list.add_argument("--collection", help="Optional filter by collection key, name, or path.")
+    p_list.add_argument("--limit", type=int, default=0, help="Optional max items to return (0 = all).")
     p_list.set_defaults(func=cmd_list)
 
     p_cls = sub.add_parser("classify", help="Suggest dual-dimension classification (Research Direction x Material Nature).")

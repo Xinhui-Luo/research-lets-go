@@ -10,7 +10,7 @@ Why this script saves 60%-85% tokens (and why heavy ~1GB LibreOffice is NOT need
     token consumption dramatically while giving deterministic `[p.X]` page citations.
 
 Zero mandatory dependencies: auto-selects best installed backend:
-  1. PyMuPDF (`fitz`)     — fast layout-sorted text + selective PNG rendering (Windows/macOS/Linux)
+  1. PyMuPDF (`fitz`)     — fast natural-order text + selective PNG rendering (Windows/macOS/Linux)
   2. Poppler (`pdftotext` / `pdftoppm`) — fast native CLI text + PNG rendering
   3. `pypdf` / `pdfplumber` — pure-Python text fallback
 
@@ -37,22 +37,44 @@ SECTION_HEADING_RE = re.compile(
     r"^\s*(?:(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+)[A-Z][A-Za-z0-9 ,:/()\-]{2,90}|"
     r"(?:Abstract|Introduction|Related\s+Work|Background|Preliminaries|Methodology|Method|Methods|"
     r"Experiments?|Experimental\s+Results?|Evaluation|Ablation(?:\s+Study)?|Discussion|Limitations?|"
-    r"Conclusions?(?:\s+and\s+Future\s+Work)?|Appendix(?:\s+[A-Z0-9][.:]?(?:\s+[A-Za-z0-9 \-]{2,70})?)?|"
+    r"Conclusions?(?:\s+and\s+Future\s+Work)?|Appendix(?:\s+[A-Z0-9](?:\.\d+)?)?(?:[:.\-]?\s+[A-Za-z0-9 ,:()&/.'\-]{2,80})?|"
     r"References|Bibliography))\s*$"
 )
 CAPTION_RE = re.compile(
     r"^\s*((?:Fig(?:ure)?\.?|Table|Tab\.?|Algorithm|Alg\.?)\s*[A-Z]?\d+(?:\.\d+)?(?:[.:]\s+|\s+(?!(?:illustrates?|shows?|presents?|compares?|lists?|depicts?|demonstrates?|summarizes?|reports?|indicates?|provides?|gives?|is|are|was|were|can|also|and|in|of|to)\b)[A-Z]).{6,220})"
 )
 REF_HEADING_RE = re.compile(
-    r"^\s*(?:\d+\.?\s+)?(?:references|bibliography|参考文献)\s*$",
+    r"^\s*(?:(?:\d+|[IVX]+)\.?\s+)?"
+    r"(?:r ?e ?f ?e ?r ?e ?n ?c ?e ?s|b ?i ?b ?l ?i ?o ?g ?r ?a ?p ?h ?y|参考文献)\s*$",
     re.IGNORECASE,
 )
 APPENDIX_HEADING_RE = re.compile(
-    r"^\s*(?:appendix(?:\s+[A-Z0-9][.:]?(?:\s+[A-Za-z0-9 \-]{2,70})?)?$|supplementary\s+material|附录)",
+    r"^\s*(?:"
+    r"appendi(?:x|ces)(?:(?:\s+[A-Z0-9](?:\.\d+)?)?(?:\s*[:.\-\u2013\u2014]\s*|\s+)[A-Za-z0-9 ,:()&/.'\-\u2013\u2014]{1,90}|\s+[A-Z0-9](?:\.\d+)?\.?)?"
+    r"|supplementary\s+(?:material|materials|information|appendix|results|methods)(?:[\s:.\-\u2013\u2014].{0,90})?"
+    r"|附录(?:[\s:：A-Z0-9一二三四五六七八九十].{0,80})?"
+    r")\s*$",
     re.IGNORECASE,
 )
+LETTERED_APPENDIX_HEADING_RE = re.compile(
+    r"^\s*([A-F](?:\.\d+)?)[.:]?\s+([A-Z][A-Za-z0-9 ,:()&/.'\-\u2013\u2014]{3,80})\s*$"
+)
+_CITATION_TEXT_RE = re.compile(
+    r"(?:\bet\s+al\.?\b"
+    r"|\b(?:19|20)\d{2}[a-z]?\b"
+    r"|\b(?:pp\.|vol\.|no\.|proc\.|conf\.|trans\.|arxiv|doi:|https?://|isbn|issn)\b"
+    r"|[\"“”])",
+    re.IGNORECASE,
+)
+_CITATION_INITIAL_RE = re.compile(r"(?:^|[\s,(])[A-Z]\.(?:\s|$)")
+_CITATION_MID_SENTENCE_RE = re.compile(r"\.\s+[A-Z]")
 CONCLUSION_HEADING_RE = re.compile(
-    r"^\s*(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+)?(?:conclusions?(?:\s+and\s+future\s+work)?|concluding\s+remarks|discussion\s+and\s+conclusion|结论|总结与展望)\b",
+    r"^\s*(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+|第[一二三四五六七八九十]+章\s*)?"
+    r"(?:conclusions?(?:\s*(?:&|and)\s*(?:future\s+work|discussion|limitations?|outlook))?"
+    r"|concluding\s+remarks"
+    r"|discussion\s*(?:&|and)\s*conclusions?"
+    r"|summary\s*(?:&|and)\s*conclusions?"
+    r"|结论(?:与展望)?|总结与展望|结语)\s*$",
     re.IGNORECASE,
 )
 
@@ -93,6 +115,7 @@ def detect_backends() -> dict[str, Any]:
             mods[mod] = False
     bins = {
         "pdftotext": shutil.which("pdftotext") or "",
+        "pdfinfo": shutil.which("pdfinfo") or "",
         "pdftoppm": shutil.which("pdftoppm") or "",
         "mineru": shutil.which("mineru") or "",
     }
@@ -178,7 +201,8 @@ def extract_all_pages(pdf_path: Path, preferred_backend: str = "auto") -> tuple[
 
         with fitz.open(str(pdf_path)) as doc:
             for idx, page in enumerate(doc, start=1):
-                pages.append((idx, clean_page_text(page.get_text("text", sort=True))))
+                # Use default sort=False to preserve natural PDF block/column reading order in 2-column papers
+                pages.append((idx, clean_page_text(page.get_text("text"))))
         return "pymupdf", pages
 
     if backend == "pdftotext":
@@ -216,6 +240,31 @@ def extract_all_pages(pdf_path: Path, preferred_backend: str = "auto") -> tuple[
     raise SystemExit(f"Error: Unsupported backend {backend!r}")
 
 
+def _is_appendix_resume_heading(line: str) -> bool:
+    """Return True if `line` starts an Appendix / Supplementary section after References."""
+    s = line.strip()
+    if not s or len(s) > 120:
+        return False
+    if APPENDIX_HEADING_RE.match(s):
+        if s[0].islower() and _CITATION_TEXT_RE.search(s):
+            return False
+        if re.search(r"\b(?:et\s+al\.?|pp\.|vol\.|proc\.|doi:|https?://)\b", s, re.IGNORECASE):
+            return False
+        return True
+    m_let = LETTERED_APPENDIX_HEADING_RE.match(s)
+    if m_let:
+        title_part = m_let.group(2).strip()
+        if (
+            title_part.endswith((",", ";", "."))
+            or _CITATION_MID_SENTENCE_RE.search(title_part)
+            or _CITATION_TEXT_RE.search(title_part)
+            or _CITATION_INITIAL_RE.search(title_part)
+        ):
+            return False
+        return True
+    return False
+
+
 def strip_references_from_pages(
     pages: list[tuple[int, str]],
 ) -> tuple[list[tuple[int, str]], dict[str, Any]]:
@@ -223,7 +272,7 @@ def strip_references_from_pages(
     if not pages:
         return [], {"stripped": False, "references_start_page": None, "appendix_resumed_page": None}
 
-    min_ref_page = max(2, int(len(pages) * 0.40))
+    min_ref_page = min(max(2, int(len(pages) * 0.20)), 5)
     in_references = False
     ref_start_page: int | None = None
     appendix_resumed_page: int | None = None
@@ -236,12 +285,14 @@ def strip_references_from_pages(
             stripped_ln = ln.strip()
             if not in_references and pnum >= min_ref_page and REF_HEADING_RE.match(stripped_ln):
                 in_references = True
-                ref_start_page = pnum
+                if ref_start_page is None:
+                    ref_start_page = pnum
                 kept_lines.append("[References bibliography omitted via --strip-references to save tokens]")
                 continue
-            if in_references and APPENDIX_HEADING_RE.match(stripped_ln):
+            if in_references and _is_appendix_resume_heading(stripped_ln):
                 in_references = False
-                appendix_resumed_page = pnum
+                if appendix_resumed_page is None:
+                    appendix_resumed_page = pnum
                 kept_lines.append(ln)
                 continue
             if not in_references:
@@ -347,6 +398,71 @@ def build_brief_slice(pages: list[tuple[int, str]], max_chars: int = 12000) -> d
     }
 
 
+def _write_out_file(out_arg: str | None, content: str) -> None:
+    """Write output file, automatically creating missing parent directories."""
+    if not out_arg:
+        return
+    out_path = Path(out_arg).expanduser()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+
+
+def get_pdf_page_count(pdf_path: Path) -> int:
+    """Return exact PDF page count without full text extraction (works on scanned image-only PDFs)."""
+    if not pdf_path.exists():
+        raise SystemExit(f"Error: PDF file not found: {pdf_path}")
+
+    backends = detect_backends()
+    if backends["python_modules"]["fitz"]:
+        import fitz  # type: ignore
+
+        with fitz.open(str(pdf_path)) as doc:
+            return len(doc)
+
+    pdfinfo_bin = backends["cli_binaries"].get("pdfinfo") or shutil.which("pdfinfo")
+    if pdfinfo_bin:
+        proc = subprocess.run(
+            [pdfinfo_bin, str(pdf_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
+        m = re.search(r"^Pages:\s*(\d+)\s*$", proc.stdout, flags=re.MULTILINE)
+        if m:
+            return int(m.group(1))
+
+    if backends["python_modules"]["pypdf"]:
+        import pypdf  # type: ignore
+
+        return len(pypdf.PdfReader(str(pdf_path)).pages)
+
+    if backends["python_modules"]["pdfplumber"]:
+        import pdfplumber  # type: ignore
+
+        with pdfplumber.open(str(pdf_path)) as pdf:
+            return len(pdf.pages)
+
+    if backends["cli_binaries"].get("pdftotext"):
+        proc = subprocess.run(
+            ["pdftotext", "-enc", "UTF-8", str(pdf_path), "-"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
+        ff_count = proc.stdout.count("\f")
+        if ff_count > 0:
+            return ff_count
+
+    raise SystemExit(
+        "Error: Unable to determine PDF page count. Install `pymupdf` (`python scripts/install.py --with-pdf-tools`), "
+        "Poppler (`pdfinfo`), or `pypdf`."
+    )
+
+
 def render_pages_to_png(
     pdf_path: Path,
     pages: list[int],
@@ -402,16 +518,14 @@ def cmd_outline(args: argparse.Namespace) -> None:
     info = extract_outline_info(pages)
     payload = {"status": "ok", "pdf": str(Path(args.pdf).expanduser().resolve()), "backend": backend, **info}
     out_str = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(out_str + "\n", encoding="utf-8")
+    _write_out_file(args.out, out_str + "\n")
     print(out_str)
 
 
 def cmd_brief(args: argparse.Namespace) -> None:
     backend, pages = extract_all_pages(Path(args.pdf).expanduser().resolve(), args.backend)
     brief_data = build_brief_slice(pages, max_chars=args.max_chars)
-    if args.out:
-        Path(args.out).expanduser().write_text(brief_data["text"] + "\n", encoding="utf-8")
+    _write_out_file(args.out, brief_data["text"] + "\n")
     if args.json:
         payload = {"status": "ok", "pdf": str(Path(args.pdf).expanduser().resolve()), "backend": backend, **brief_data}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -437,8 +551,7 @@ def cmd_text(args: argparse.Namespace) -> None:
 
     combined = "\n\n".join(f"=== [p.{p}] ===\n{t}" for p, t in filtered if t)
     saved_pct = round(max(0.0, (1.0 - len(combined) / max(1, raw_chars)) * 100.0), 1)
-    if args.out:
-        Path(args.out).expanduser().write_text(combined + "\n", encoding="utf-8")
+    _write_out_file(args.out, combined + "\n")
 
     if args.json:
         payload = {
@@ -460,8 +573,8 @@ def cmd_text(args: argparse.Namespace) -> None:
 
 def cmd_render(args: argparse.Namespace) -> None:
     pdf_path = Path(args.pdf).expanduser().resolve()
-    _, pages = extract_all_pages(pdf_path, "auto")
-    selected = parse_page_spec(args.pages, len(pages))
+    total_pages = get_pdf_page_count(pdf_path)
+    selected = parse_page_spec(args.pages, total_pages)
     if not selected:
         raise SystemExit("Error: No valid pages selected to render.")
     if len(selected) > 6 and not args.allow_many:

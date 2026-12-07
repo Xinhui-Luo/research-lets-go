@@ -2,13 +2,17 @@
 
 Antigravity 原生支持 `SKILL.md` 开放标准与渐进式加载（Progressive Disclosure），直接软链指向根目录的 `research-lets-go` 即可使用。
 
-## 一键安装
+## 一键安装（Windows / macOS / Linux 全支持）
 
 ```bash
-# 全局生效（推荐，在仓库根目录运行）
-bash ./scripts/install.sh --target antigravity --scope global
+# 推荐：跨平台 Python 安装器（Windows 免管理员权限自动创建目录联接；加 --with-pdf-tools 可顺手装轻量 pymupdf）
+python scripts/install.py --target antigravity --scope global
 
-# 项目级生效（写入目标仓库 .agents/skills/research-lets-go）
+# Windows PowerShell 包装脚本：
+# powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target antigravity --scope global
+
+# macOS / Linux 亦支持 Bash 软链脚本（全局 / 项目级）：
+bash ./scripts/install.sh --target antigravity --scope global
 bash ./scripts/install.sh --target antigravity --scope project --project-dir /path/to/your-project
 ```
 

@@ -119,7 +119,7 @@ flowchart LR
   - **Stage 3 · 组会准备与模拟导师一对一过招**：生成折叠自测问答 `_AdvisorQA.md`，支持 4 种真实导师心态单题追问（每次 1 题）与复盘归档。
   - **Stage 4 · 跨论文找 Gap、立题 MVP 与每日科研管家**：跨多篇已读 `.md` 织横向对比矩阵 → `E0` 最小量级估算与 2–3 天证伪探针 → F1–F10 止损审查；收工前一句指令把当天工作对话压成 `YYYY-MM-DD 主题.md`，周末一键汇总周报草稿。
 - **轻重分离的真多智能体并发编排 ＋ 单一真源跨端同步**：
-  - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**），章节标题清爽不堆装饰 Emoji；
+  - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🥫 午餐肉**），章节标题清爽不堆装饰 Emoji；
   - **真并行 Subagent 扇出（UI 可见）＋ 国产主力底座专项校准**：在 **DeepSeek Harness (`dsh` 原生 `subagent`)、Kimi Code（`Agent` + `rlg-*` 禁写子代理）、ZCode（`.zcode/agents/rlg-*`）、OpenAI Codex（`spawn_agent` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*`）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；同时内置针对 DeepSeek、Kimi、智谱 GLM 的**防 `<think>` 掏空正文、防长文审稿温和化、防 `_Brief` 列表碎片化、防基金申报书公文套话及 Heredoc 零转义写盘**校准（`build_chatgpt_pack.py --check` CI 强制零漂移校验，仅 13 份核心知识文件）。
 
 ---
@@ -196,19 +196,24 @@ research-lets-go/
 │   ├── agents-roster.md               # 8 人科研出发团花名册与阶段路由表
 │   ├── reading-workflow.md            # 速览 / 精读 / 组会准备 / 完整三件套内容规范（含仅摘要护栏）
 │   ├── obsidian-format.md             # Obsidian 目录结构、DOI/arXiv 身份与严格 YAML Schema 规范
+│   ├── zotero-mineru-workflow.md      # 可选本地 Zotero 只读 SSOT、双维精细分类、官方 JS 集合同步与 MinerU 原文归档规范
 │   └── advisor-qa-playbook.md         # 9 类质疑、4 种提问风格、组会演练与研究设想评估手册
 ├── scripts/
 │   ├── search_papers.py               # 零依赖四源检索/单篇定位/术语探针/引文滚雪球/去重/知网与WOS检索式导出
 │   ├── extract_pdf.py                 # 轻量省 Token PDF 预处理（outline/brief/去参考文献保附录/按页出图）
+│   ├── zotero_bridge.py               # 可选只读 Zotero 身份桥接与双维分类（锁库快照兜底、个人库限定、官方 JS 集合同步与核验）
+│   ├── mineru_archive.py              # 可选 MinerU 生产级原文转换与 PDF/原文/图片/译文归档（SHA-256 核验与断链体检）
 │   ├── init_obsidian_vault.py         # 初始化 Obsidian 一中枢三核心库、各目录 README 与原生 Bases 看板
-│   ├── save_to_obsidian.py            # 严校 YAML 与文风结构门禁、DOI/arXiv 防撞、日结/周复盘/只读体检
+│   ├── save_to_obsidian.py            # 严校 YAML 与文风结构门禁、Zotero/DOI/arXiv 防撞、日结/周复盘/只读体检
 │   ├── install.py                     # Windows / macOS / Linux 跨平台安装器（Windows 免管理员目录联接 + 可选轻量 PDF 依赖）
 │   ├── install.ps1                    # Windows PowerShell 快捷安装包装脚本
 │   ├── install.sh                     # macOS / Linux Bash 一键软链脚本
 │   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT / DeepSeek 专属提示词与知识库包
+├── extras/
+│   └── paper-console/                 # 可选 Obsidian DataviewJS 交互式论文控制台（自适应双维/扁平库）
 ├── tests/
-│   └── run_regression.py              # 跨平台 13 组离线回归测试（支持 --list / --group / --filter 独立单跑）
-├── adapters/                          # Antigravity / Claude Code / GPT 平台适配说明与打包产物
+│   └── run_regression.py              # 跨平台离线回归测试（支持 --list / --group / --filter 独立单跑）
+├── adapters/                          # DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / GPT 平台适配说明与打包产物
 ├── obsidian.config.example.json       # Obsidian 路径与自定义目录映射配置模板
 ├── CONTRIBUTING.md                    # 贡献指南
 ├── CHANGELOG.md                       # 版本变更日志

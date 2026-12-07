@@ -6,7 +6,7 @@
   - 01_AI_Papers/  (Core Library 1 — Literature: README guide, Notes/<Stem>/, Domain MOCs, Concepts)
   - 02_My_Ideas/   (Core Library 2 — Original Ideas: README guide, Inbox, Sparks, Questions)
   - 03_Daily_Logs/ (Core Library 3 — Daily Progress: README guide, `YYYY-MM-DD 主题.md` & `YYYY-Wxx` reviews)
-  - 99_Templates/  (Manual Templates: README guide + 4 zero-plugin core `{{date}}` templates)
+  - 99_Templates/  (Manual Templates: README guide + 6 zero-plugin core `{{date}}` templates)
 
 Safe and idempotent:
   - Never overwrites existing files unless --force is passed.
@@ -321,7 +321,7 @@ tags:
 # 科研-现在就出发 · 一区冲刺工作台
 
 > [!tip] 开箱大吉：祝早日定题、实验全绿、篇篇中一区 / 顶会 Oral！
-> 这是一套**零第三方插件即可开箱运行**的「一中枢 · 三核心库」科研工作台，配套 Agent Skill **`research-lets-go`（科研-现在就出发）** 使用（兼容 Antigravity、Claude Code、Codex CLI 与 ChatGPT）。
+> 这是一套**零第三方插件即可开箱运行**的「一中枢 · 三核心库」科研工作台，配套 Agent Skill **`research-lets-go`（科研-现在就出发）** 使用（兼容 DeepSeek Harness、Kimi Code、ZCode、Antigravity、Claude Code、Codex CLI 与 ChatGPT）。
 > 它把科研前半程最卡人的四件事彻底串成闭环：**找准文献 → 看清证据与归因 → 扛住导师组会追问 → 把每天的推进和闪念酿成自己的顶刊立题**。
 
 > [!example] 第一次用？按这「3 步冷启动」5 分钟跑顺（不用先背全部功能）
@@ -346,7 +346,7 @@ tags:
 | **核心库一 · 他山之石**<br/>（别人做了什么） | `01_AI_Papers/` | 领域知识地图（含 Stage 1 待读候选队列）、单篇论文速览/精读/组会问答包、核心概念卡 | [[README_论文阅读库指南]]<br/>模板：[[Domain_MOC_Template]] |
 | **核心库二 · 原创主权**<br/>（我可以做什么） | `02_My_Ideas/` | 一句话零负担闪念（`Inbox`）、带先例排雷与 `E0` 量级估算的立题卡（`Sparks`）、待问导师困惑（`Questions`） | [[README_我的想法库指南]]<br/>模板：[[Idea_Spark_Template]] · [[Research_Question_Template]] |
 | **核心库三 · 每日脚印**<br/>（我今天推进了什么） | `{folders['daily_logs']}/` | 对话即归档的 `YYYY-MM-DD 主题.md` 日结三问 ＋ 周末自动汇总的 `YYYY-Wxx 周复盘与周报草稿.md` | [[README_每日工作与周复盘指南]]<br/>模板：[[Daily_Work_Log_Template]] |
-| **手动模板工具箱** | `{folders['templates']}/` | 供你在 Obsidian 内手动新建卡片时一键套用的 4 份原生模板（AI 自动脚本不依赖此目录） | [[README_模板使用指南]] |
+| **手动模板工具箱** | `{folders['templates']}/` | 供你在 Obsidian 内手动新建卡片时一键套用的 6 份原生模板（AI 自动脚本不依赖此目录） | [[README_模板使用指南]] |
 
 ---
 
@@ -369,7 +369,7 @@ tags:
 | **🦊 小狐狸** | 概念映射与答辩策略官 · 同构解析与应答组织 | 提炼陌生机制输入输出定义、建立前置学科同构映射、解析组会提问意图与应答结构 |
 | **🎭 显眼包** | 立题拓展与反例分析师 · 五维差距定位 | 拆解组合设想核查先例、开展五维基线诊断、设计 `E0` 量级估算与 2–3 天最小证伪实验 |
 | **🐋 鲸鱼** | 概念辨析与答辩避坑官 · 误区预警 | 界定跨学科类比适用边界、辨析同名异义术语、提示组会汇报中的常见失当表述 |
-| **🐰 纯良小白兔** | 前置知识核查官 · 跨专业阅读衔接 | 识别正文中省略的前置假设与阅读断层、梳理最小前置知识清单、归档待请教问题 |
+| **🥫 午餐肉** | 前置知识核查官 · 跨专业阅读衔接 | 识别正文中省略的前置假设与阅读断层、梳理最小前置知识清单、归档待请教问题 |
 
 ---
 
@@ -568,7 +568,7 @@ tags:
 本目录存放 **6 份纯原生 Obsidian 模板**（仅使用 Obsidian 官方自带的 `{{{{date}}}}` 日期变量，无需安装 Templater 等任何第三方社区插件）。
 
 > [!info] 和 AI 自动落盘是什么关系？
-> 当你在 Antigravity / Claude Code / Codex 里让 `research-lets-go` 帮你保存论文、记日结或存立题卡时，脚本会自动生成并严格校验 YAML 属性，**完全不依赖本目录**。
+> 当你在 DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex 里让 `research-lets-go` 帮你保存论文、记日结或存立题卡时，脚本会自动生成并严格校验 YAML 属性，**完全不依赖本目录**。
 > 本目录专门留给你**平时不打开 AI、想自己在 Obsidian 里随手新建结构化卡片**时一键套用。
 
 ---

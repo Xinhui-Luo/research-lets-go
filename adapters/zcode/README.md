@@ -8,16 +8,22 @@
 
 ZCode 原生扫描个人级 `~/.zcode/skills/<skill-name>/SKILL.md` 与项目级 `<repo-root>/.zcode/skills/<skill-name>/SKILL.md`，并通过 `~/.zcode/agents/<name>.md`（对应界面 **Settings → Subagents**）管理隔离上下文的并行子智能体。
 
-### 1. 一键软链安装 Skill 与 4 位 ZCode 子智能体
+### 1. 一键安装 Skill 与 4 位 ZCode 子智能体（Windows / macOS / Linux 全支持）
 
 在克隆下来的仓库根目录运行：
 
 ```bash
-# 全局安装到 ZCode（自动软链技能至 ~/.zcode/skills/research-lets-go，并注册 4 位 rlg-* 专属子智能体至 ~/.zcode/agents/）
+# 推荐：跨平台 Python 安装器（Windows 免管理员权限自动建目录联接与硬链；加 --with-pdf-tools 可装轻量 pymupdf）
+python scripts/install.py --target zcode --scope global
+
+# Windows PowerShell 包装脚本：
+# powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target zcode --scope global
+
+# macOS / Linux 亦支持 Bash 软链脚本（自动软链至 ~/.zcode/skills/research-lets-go 并注册 4 位 rlg-* 子智能体）
 bash ./scripts/install.sh --target zcode --scope global
 
-# 若仅需在单个项目仓库内作为团队规范生效：
-bash ./scripts/install.sh --target zcode --scope project --project-dir /path/to/your-project
+# 若仅需在单个项目仓库内作为团队规范生效（install.py 与 install.sh 参数一致）：
+python scripts/install.py --target zcode --scope project --project-dir /path/to/your-project
 ```
 
 绑定并初始化本地 Obsidian 知识库（若尚未执行）：
