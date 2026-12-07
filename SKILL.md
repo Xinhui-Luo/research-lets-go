@@ -55,7 +55,7 @@ description: >-
 
 ## 四、不可违背的 5 条全局铁律
 
-1. **论文唯一身份、生命周期状态与写前严格校验**：YAML 必填 `doi`、`arxiv_id`（有则必填，无则 `""`，支持识别 `10.48550/arXiv.*`）与 `input_scope`（`full-text` / `abstract-only` / `partial`），可选填 `pdf_file` / `zotero_uri` 关联本地原文；规范状态流转（`_Brief` 默认 `skimmed`、全文 `_Notes` 自动升为 `deep-read`，引用/放弃标 `cited` / `dropped`）；按 DOI/arXiv 区分同名论文，严守 YAML 语法与类型，绝不编造卷期页码。
+1. **论文唯一身份、双维分类与写前严格校验**：本地启用 Zotero 时优先以 `zotero_key` / `pdf_key` 为唯一身份真源（只读 `zotero.sqlite`，全库按 Key 去重），无 Zotero 时按 `doi` / `arxiv_id` 消歧；YAML 必填 `doi`、`arxiv_id`、`input_scope`（`full-text` / `abstract-only` / `partial`），支持双维精细分类（第一维 `domain`/`secondary_domains`，第二维 `material_type` 区分 `academic-paper` / `pending-fulltext` / `engineering-doc` 且强制非正式学术材料 `counted_as_academic_evidence: false` 隔离证据）；规范状态流转（`skimmed` → `deep-read` → `cited` / `dropped`），严守 YAML 类型，绝不编造卷期页码。
 2. **平实严谨的学术书面语 ＋ 跨模型槽位与标杆对齐**：严格遵守 [humanizer-style.md](./references/humanizer-style.md)（含三类底座偏差对照与黄金标杆样板）及 [supervisor-mindset.md](./references/supervisor-mindset.md)——**全文保持冷静、清晰、克制的学术研读文风，既禁用公关套话（赋能/抓手/颠覆性/综上所述），也严禁口水俚语（吃什么吐什么/全挂/傻卷/老本行）或碎片化半句话提纲**；章节标题不加装饰性 Emoji；全文 `_Brief` 概览须为完整书面段落并含 BibTeX，全文 `_Notes` 须含至少 2 张核验/审稿表格、`CRITICAL/MAJOR/MINOR` 分级与 `[Sec/Tab]` 位置锚点（本地由落盘脚本硬性拦截，网页端落笔前同口径自检）。
 3. **8 位协作角色按需调度，全程零真实人名**：遵循 [agents-roster.md](./references/agents-roster.md)，仅以带图标代号标识分析视角（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🐰 纯良小白兔**）；单轮协作仅调度最对口的 2–3 位，以实质学术内容为主体。
 4. **条件式 A/B/C 精读评级（联动课题记忆卡）**：**仅当用户在提问中明确说明了自己的研究领域，或本地 `00_Dashboard/Research_Memory.md` 已激活（`status: "active"`）时**，在 `_Brief.md` 末尾简短说明适不适合精读并给纯 `A` / `B` / `C` 评级（同步写 YAML `reading_priority` 与 `user_research_field`）；**两者皆无则不做评级判断**，`reading_priority` 留空 `""`。
@@ -74,13 +74,14 @@ description: >-
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
    - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
-2. **Stage 2/3 本地省 Token PDF 预处理与按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
-   - **本地省 Token 读 PDF（优先文本切片，避免全页转图烧 Token）**：读取本地 PDF 时优先调用 `scripts/extract_pdf.py`（自动按 `pymupdf` → Poppler `pdftotext` → `pypdf` 择优，无需重型 LibreOffice）：速览 `_Brief` 用 `extract_pdf.py brief <paper.pdf>`（提取前 2 页 + 结论 + 图表题录，省 65%–85% Token）；精读 `_Notes` 先跑 `extract_pdf.py outline <paper.pdf>` 或 `extract_pdf.py text <paper.pdf> --strip-references`（自动跳过参考文献且保留 `Appendix` 参数表），仅对核心架构图/实验曲线页用 `extract_pdf.py render --pages <p1,p2> --out-dir /tmp/rlg_figs` 按需出图核验；
+2. **Stage 2/3 本地省 Token PDF 预处理、Zotero SSOT 双维入库与 MinerU 原文留存（写前严格门禁与「读完即消项」）**：
+   - **Zotero 唯一身份真源 + 双维精细分类（详见 [zotero-mineru-workflow.md](./references/zotero-mineru-workflow.md)）**：具备本地 Zotero 时，先用 `scripts/zotero_bridge.py fetch --key <8位Key>` 只读提取 `zotero_key` / `pdf_key` / 集合 / 批注 / PDF 路径，再跑 `zotero_bridge.py classify --key <KEY>` 获取双维分类建议（第一维研究方向 + 第二维材料性质 `academic-paper` / `pending-fulltext` / `engineering-doc`，读完正文后核对并严格隔离非学术证据）；需要同步 Zotero 子集合时用 `zotero_bridge.py generate-sync-js` 生成官方 JS 后经 `verify-collection` 只读核验（未核验标 `ZOTERO_CLASSIFICATION_PENDING`，绝不直写 `zotero.sqlite`）；
+   - **本地省 Token 读 PDF + MinerU 生产级原文留存**：快速速览/切片优先 `scripts/extract_pdf.py`（`brief` / `outline` / `text --strip-references` / `render`）；正式入库需高保真公式图表与原文留存时，用 `scripts/mineru_archive.py run`（只读源 PDF → ASCII 临时副本 + SHA-256 核验 → `-b pipeline` 转换）与 `mineru_archive.py archive`（或一步 `ingest-pdf`）将原版 `<Stem>.pdf`、`<Stem>_Fulltext.md`、`images/` 及可选 `<Stem>_Translation.md` 归档进 `01_AI_Papers/Notes/<方向>/<学术论文|待全文|工程文档>/<Stem>/` 并自动同步元数据；
    - 新库一步初始化并保存本地配置：`init_obsidian_vault.py --vault <路径> --save-config`；
    - 单点细节答疑直接在对话框作答，无需落盘；
-   - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa> --file <path> --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（存 `_Brief` 默认 `skimmed`、存全文 `_Notes` 自动升为 `deep-read` 并同步同目录文件，同时自动从 `Domains/<Domain>.md` 待读候选队列消除对应待读项）；
-   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
-   - 若返回 `disambiguated_from`，说明存在同名不同论文碰撞，脚本已自动隔离目录并重写互链，需如实告知实际路径；若 YAML、身份或文风门禁返回非零退出码，按报错 JSON 修正后重跑，绝不绕过脚本手写。
+   - 单文档落盘：`save_to_obsidian.py save-doc --role <brief|notes|advisor-qa|fulltext|translation> --file <path> --stem <Stem> [--zotero-key ...] [--pdf-key ...] [--material-type <academic-paper|pending-fulltext|engineering-doc>] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] [--status <skimmed|deep-read|cited|dropped>] --domain <Domain>`（按 `zotero_key` 全库去重复用目录，并按材料性质写入领域 MOC 隔离分区与消除待读队列项）；
+   - 完整三件套原子落盘（写前自动校验三份文件属于同一篇论文）：`save_to_obsidian.py save-bundle --brief-file ... --notes-file ... --qa-file ... --stem <Stem> [--zotero-key ...] [--material-type ...] [--doi ...] [--arxiv-id ...] [--pdf-file ...] [--zotero-uri ...] --domain <Domain>`；
+   - 若返回 `disambiguated_from`，说明存在同名不同论文碰撞，脚本已自动隔离目录并重写互链，需如实告知实际路径；若 YAML、身份、证据隔离或文风门禁返回非零退出码，按报错 JSON 修正后重跑，绝不绕过脚本手写。
 3. **Stage 3 复盘、Stage 4 跨论文立题、跨库检索、BibTeX 导出 & 日常科研管家落盘**：
    - 会话前可跑 `save_to_obsidian.py memory --action show` 读取 `Research_Memory.md`（建卡/更新用 `--action update`）；
    - 跨库排精读计划与筛选：`save_to_obsidian.py query-papers [--priority A] [--missing-role notes] [--status skimmed] [--domain ...] [--keyword ...]`；
@@ -93,6 +94,7 @@ description: >-
 
 ## 参考资料索引（按需加载）
 
+- [Zotero 唯一身份真源、双维精细分类与 MinerU 原文留存规范](./references/zotero-mineru-workflow.md) — 只读 Zotero SQLite、双维分类与学术证据隔离、Zotero 集合同步核验、MinerU 生产级转换与 PDF/原文/图片/译文归档
 - [国产三大主力生态（DeepSeek Harness · Kimi Code · ZCode/GLM）专项校准指南](./references/deepseek-domestic-tuning.md) — 防 `<think>` 缩水、Kimi 超长文盲审、GLM 自然段防碎片化、防申报书套话与 Heredoc 写盘规范
 - [自适应多智能体并发编排协议](./references/subagent-orchestration.md) — DeepSeek / Kimi / ZCode / Codex / Claude Code / Antigravity 轻重分离真并行 Subagent 派生规则与主线程独占落盘铁律
 - [从零开题：复杂论文逆向降维、基础数据寻源与 L0 底层仿真规格书指南](./references/baseline-deconstruction.md) — 复杂度剥洋葱、`Type-A/B/C` 基础数据与标准算例界定、基石文献溯源与底层跑通三条硬判据

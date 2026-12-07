@@ -66,7 +66,94 @@ def make_paper_dashboard_base(folders: dict[str, str]) -> str:
         - file.inFolder("{concepts_dir}")
 views:
   - type: table
-    name: All Papers (Brief & Citations)
+    name: All Notes (全部文献与资料)
+    filters:
+      and:
+        - doc_role == "notes"
+    order:
+      - file.name
+      - title
+      - year
+      - domain
+      - material_type
+      - zotero_key
+      - status
+      - pdf_file
+      - fulltext_file
+      - translation_file
+      - zotero_uri
+      - date_read
+  - type: table
+    name: Academic Papers (学术论文精读)
+    filters:
+      and:
+        - doc_role == "notes"
+        - material_type != "engineering-doc"
+        - material_type != "pending-fulltext"
+    order:
+      - file.name
+      - title
+      - year
+      - domain
+      - zotero_key
+      - reviewer_decision
+      - status
+      - rating
+      - pdf_file
+      - fulltext_file
+      - translation_file
+      - brief_link
+      - qa_link
+  - type: table
+    name: Pending Fulltext (待全文)
+    filters:
+      and:
+        - doc_role == "notes"
+        - material_type == "pending-fulltext"
+    order:
+      - file.name
+      - title
+      - year
+      - domain
+      - zotero_key
+      - zotero_uri
+      - status
+      - date_read
+  - type: table
+    name: Engineering Docs (工程文档)
+    filters:
+      and:
+        - doc_role == "notes"
+        - material_type == "engineering-doc"
+    order:
+      - file.name
+      - title
+      - year
+      - domain
+      - zotero_key
+      - pdf_file
+      - fulltext_file
+      - translation_file
+      - zotero_uri
+      - date_read
+  - type: table
+    name: Fulltext & Translations (原文与译文)
+    filters:
+      or:
+        - doc_role == "fulltext"
+        - doc_role == "translation"
+    order:
+      - file.name
+      - doc_role
+      - material_type
+      - domain
+      - zotero_key
+      - translation_status
+      - mineru_status
+      - pdf_file
+      - notes_link
+  - type: table
+    name: Brief & Citations (速览卡片)
     filters:
       and:
         - doc_role == "brief"
@@ -83,20 +170,6 @@ views:
       - notes_link
       - qa_link
       - date_read
-  - type: table
-    name: Deep Notes & Peer Review
-    filters:
-      and:
-        - doc_role == "notes"
-    order:
-      - file.name
-      - year
-      - domain
-      - reviewer_decision
-      - status
-      - rating
-      - brief_link
-      - qa_link
   - type: table
     name: Advisor Q&A Prep
     filters:
@@ -328,11 +401,13 @@ tags:
    - 每个研究方向自动维护一张 `<Domain>.md` 地图，内含上下两张表：
      - **上方「核心论文演进表」**：你已经速览或精读过的论文，自动挂齐 `简介 · 精读 · 导师QA` 双链入口与审稿定性；
      - **下方「待读候选文献队列」**：Stage 1 找文献时通过四源 API 验真入队的待读清单（绝不在 `Notes/` 里建未读空壳文件污染看板）。
-2. **`{folders['ai_notes']}/<YYYY-FirstAuthor-ShortTitle>/`（单篇论文文件夹）**
-   - 每篇读过的论文独占一个子文件夹，**按需生成 1–3 份互链笔记**（不强塞全套）：
-     - `<Stem>_Brief.md`：1 分钟概览 ＋ 🦊 老狐狸一眼定性 ＋ 条件式 A/B/C 评级 ＋ 规范引用（BibTeX / 国标 / IEEE / APA）；
-     - `<Stem>_Notes.md`：以「贡献 → 方法 → 证据」三联溯源与归因审计为核心的方法拆解、`CRITICAL/MAJOR/MINOR` 模拟审稿与五维立题启发；
-     - `<Stem>_AdvisorQA.md`：9 类学术质询折叠自测框 ＋ 递进追问预演 ＋ 组会临场应对策略。
+2. **`{folders['ai_notes']}/<研究方向>/<学术论文|待全文|工程文档>/<Stem>/`（双维精细分类 ＋ 单篇完整证据包）**
+   - **第一维（研究方向）× 第二维（材料性质）严格隔离**：学术论文（正式证据，`counted_as_academic_evidence: true`）、待全文学术题录（`pending-fulltext`，不计入正式证据）、工程文档（`engineering-doc`，数据手册/机构测试报告/专利/官方文档，不计入学术论文数）；未启用双维参数时兼容传统 `Notes/<Stem>/` 扁平目录。
+   - **单篇独占一个自包含证据包**（按需生成互链笔记 ＋ MinerU 原文留存）：
+     - `<Stem>_Brief.md`：1 分钟概览 ＋ 🦊 老狐狸一眼定性 ＋ 条件式 A/B/C 评级 ＋ 规范引用；
+     - `<Stem>_Notes.md`：以「贡献 → 方法 → 证据」三联溯源与归因审计为核心的精读（或工程资料/待全文分析）；
+     - `<Stem>_AdvisorQA.md`：9 类学术质询折叠自测框 ＋ 组会汇报骨架；
+     - `<Stem>.pdf` ＋ `<Stem>_Fulltext.md` ＋ `images/` ＋ `<Stem>_Translation.md`：通过 `scripts/mineru_archive.py` 留存的原版 PDF（SHA-256 校验）、MinerU 原文全文与图片资源、以及完整中文译文（不替代原 PDF 作为精确引文最终证据）。
 3. **`{folders['ai_concepts']}/`（跨专业悬停术语词典 · ScholarPhi 风格概念卡）**
    - 当在 `Research_Memory.md` 中填写了 `prior_background`（前置学科背景）或在对话中说明跨专业阅读需求时，每篇论文精选 **2–4 个高频核心领域概念**存入本目录，并在论文笔记正文中自动添加 `[[双链]]`；
    - **原生鼠标悬停查阅（零插件）**：在 Obsidian 阅读笔记时，将鼠标悬停于链接词条即可在浮窗内查看**「核心机制输入输出界定 ＋ 前置学科同构映射 ＋ 类比适用边界与同名异义辨析」**（基础常识词与单篇局部符号不单独建卡）。
@@ -342,7 +417,7 @@ tags:
 ## 二、安全护栏与手写保护规则（放心记自己的心得）
 
 - **手写笔记区永不丢失**：每篇 `_Notes.md`、`_AdvisorQA.md` 和领域地图底部都有一行 `<!-- USER-NOTES-START -->`。你在这行下面手写的任何批注、吐槽和复盘，AI 重新生成或升级笔记时都会**原封不动保留**。
-- **同名论文自动防撞**：脚本按 DOI / arXiv ID 识别论文唯一身份。就算两篇不同论文碰巧同年同姓同简称，也会自动加 `-arxiv-<ID>` 或 `-doi-<hash>` 分开存放，绝不覆盖正文、绝不串用手写笔记。
+- **Zotero 唯一身份真源与同名防撞**：当配置本地 Zotero 时，脚本优先以 `zotero_key`（父条目 8 位 Key）与 `pdf_key` 作为唯一身份真源（只读 `zotero.sqlite`，绝不直写数据库或原 PDF），全库按 `zotero_key` 自动去重复用目录；无 Zotero 时按 DOI / arXiv ID 防撞消歧。
 - **仅摘要输入暂缓审稿**：如果只喂了摘要没给全文，笔记会自动标为 `input_scope: "abstract-only"`，只列待核查清单，绝不瞎打审稿分。
 
 ---
@@ -767,6 +842,18 @@ tags:
 | 年份 | 论文文档入口 | 一句话核心定位 | 模拟审稿结论 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
 <!-- PAPER-TABLE-END -->
+
+## 待全文学术题录（不计入正式论文证据）
+
+| 年份 | 题录入口 | Zotero Key | 摘要线索与待查重点 | 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+<!-- PENDING-TABLE-END -->
+
+## 工程文档与实测参考（与学术论文证据隔离）
+
+| 年份 | 工程文档入口 | Zotero Key | 核心定位与证据边界 | 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+<!-- ENGINEERING-TABLE-END -->
 
 ## 待读候选文献队列（科研-现在就出发 自动维护）
 

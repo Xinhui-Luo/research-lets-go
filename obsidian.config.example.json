@@ -10,5 +10,29 @@
     "idea_questions": "02_My_Ideas/Questions",
     "daily_logs": "03_Daily_Logs",
     "templates": "99_Templates"
+  },
+  "zotero": {
+    "data_dir": "",
+    "parent_collection": "",
+    "parent_collection_key": "",
+    "collection_map": {}
+  },
+  "mineru": {
+    "executable": "",
+    "staging_root": "",
+    "backend": "pipeline",
+    "method": "auto",
+    "lang": "ch",
+    "timeout_sec": 3600,
+    "env": {
+      "MINERU_MODEL_SOURCE": "modelscope",
+      "OMP_NUM_THREADS": "4",
+      "MKL_NUM_THREADS": "4"
+    }
+  },
+  "classification": {
+    "fallback_domain": "待分类",
+    "enable_material_subfolders": true,
+    "rules_file": ""
   }
 }

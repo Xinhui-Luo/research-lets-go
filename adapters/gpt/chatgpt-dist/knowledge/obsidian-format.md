@@ -20,11 +20,15 @@
 │   ├── README_论文阅读库指南.md        # 本库存放规则、阅读动线与模板/看板说明
 │   ├── Domains/                      # 领域地图 MOC（上方已读核心演进表 ＋ 下方待读候选队列）
 │   ├── Concepts/                     # 按需沉淀的核心概念词卡
-│   └── Notes/                        # 每篇论文一个小包，按需存放 1–3 个独立 md：
-│       └── 2025-Smith-Demo/
+│   └── Notes/                        # 兼容扁平 Notes/<Stem>/ 或启用双维分类 Notes/<研究方向>/<学术论文|待全文|工程文档>/<Stem>/
+│       └── <研究方向>/学术论文/2025-Smith-Demo/
 │           ├── 2025-Smith-Demo_Brief.md      # 1 分钟论文简介 + 规范引用
-│           ├── 2025-Smith-Demo_Notes.md      # 0-10 节深度精读 + 8 维模拟审稿审核
-│           └── 2025-Smith-Demo_AdvisorQA.md  # 导师关键提问 + 潜台词解码 + 救场攻略
+│           ├── 2025-Smith-Demo_Notes.md      # 深度精读 + 归因审计 + 模拟审稿
+│           ├── 2025-Smith-Demo_AdvisorQA.md  # 导师关键提问 + 潜台词解码 + 救场攻略
+│           ├── 2025-Smith-Demo_Fulltext.md   # MinerU 留存原文全文（doc_role: fulltext）
+│           ├── 2025-Smith-Demo_Translation.md # 可选中文全文译文（doc_role: translation）
+│           ├── 2025-Smith-Demo.pdf           # 原版 PDF 留存副本（SHA-256 核验）
+│           └── images/                       # MinerU 提取插图资源（相对路径 images/... 引用）
 ├── 02_My_Ideas/                      # 【核心库 2：我的想法库 — 我可以做什么（人类主权区）】
 │   ├── README_我的想法库指南.md        # 闪念快记 vs 立题深挖用法与模板指引
 │   ├── Inbox/                        # 一句话零负担闪念速记
@@ -47,7 +51,9 @@
 
 `save_to_obsidian.py` 在写任何文件前执行**零依赖严格 YAML 语法与类型校验**（拒绝未闭合引号、Tab 缩进、未加引号的 `: `、重复键、字符串形式的 `year`/`rating`、非法日期以及「仅摘要却带录用评级」）；**任一错误直接中止且零文件落盘**。
 
-同时，所有论文文件通过 **`doi`**、**`arxiv_id`**（比较时自动忽略 `v1/v2` 版本号）及规范化标题识别唯一身份：**两篇不同论文即便 `<Stem>` 同名，脚本也会自动追加 `-arxiv-<ID>` 或 `-doi-<hash>` 后缀并重写内部互链，绝不覆盖原正文，绝不串用另一篇论文的 `<!-- USER-NOTES-START -->` 手写保护区。**
+同时，当配置本地 Zotero 时，脚本优先以 **`zotero_key`**（父条目 8 位 Key）与 **`pdf_key`** 作为唯一身份真源（全库按 `zotero_key` 去重复用目录）；无 Zotero 时按 **`doi`**、**`arxiv_id`**（忽略 `v1/v2`）及规范化标题识别唯一身份：**两篇不同论文即便 `<Stem>` 同名，脚本也会自动追加 `-zotero-<KEY>` / `-arxiv-<ID>` / `-doi-<hash>` 后缀并重写内部互链，绝不覆盖原正文，绝不串用另一篇论文的 `<!-- USER-NOTES-START -->` 手写保护区。**
+
+双维分类与 MinerU 留存扩展字段（兼容原有字段，详见 [zotero-mineru-workflow.md](./zotero-mineru-workflow.md)）：`zotero_key`、`pdf_key`、`zotero_pdf_uri`、`zotero_collection`、`zotero_sync_status`、`material_type`（`academic-paper` | `pending-fulltext` | `engineering-doc`）、`counted_as_academic_evidence`（非学术论文强门禁为 `false`）、`secondary_domains`、`classification_basis`、`fulltext_file`、`translation_file`、`translation_status`、`source_pdf_sha256`、`source_fulltext_sha256`、`mineru_status`。
 
 ### 1. `<Stem>_Brief.md`（速览：1 分钟简介 + 导师定性 + 引用）
 ```yaml

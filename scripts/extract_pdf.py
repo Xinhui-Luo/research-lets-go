@@ -66,9 +66,26 @@ def _ensure_utf8_stdio() -> None:
                 pass
 
 
+def _import_pymupdf() -> Any:
+    """Import PyMuPDF without triggering deprecated `fitz` stdout warnings on newer releases."""
+    try:
+        import pymupdf  # type: ignore
+
+        return pymupdf
+    except ImportError:
+        import fitz  # type: ignore
+
+        return fitz
+
+
 def detect_backends() -> dict[str, Any]:
     mods: dict[str, bool] = {}
-    for mod in ("fitz", "pypdf", "pdfplumber"):
+    try:
+        _import_pymupdf()
+        mods["fitz"] = True
+    except ImportError:
+        mods["fitz"] = False
+    for mod in ("pypdf", "pdfplumber"):
         try:
             __import__(mod)
             mods[mod] = True
@@ -77,6 +94,7 @@ def detect_backends() -> dict[str, Any]:
     bins = {
         "pdftotext": shutil.which("pdftotext") or "",
         "pdftoppm": shutil.which("pdftoppm") or "",
+        "mineru": shutil.which("mineru") or "",
     }
     if mods["fitz"]:
         text_backend = "pymupdf"
@@ -156,7 +174,7 @@ def extract_all_pages(pdf_path: Path, preferred_backend: str = "auto") -> tuple[
 
     pages: list[tuple[int, str]] = []
     if backend == "pymupdf":
-        import fitz  # type: ignore
+        fitz = _import_pymupdf()
 
         with fitz.open(str(pdf_path)) as doc:
             for idx, page in enumerate(doc, start=1):
@@ -348,7 +366,7 @@ def render_pages_to_png(
     written: list[str] = []
 
     if backend == "pymupdf":
-        import fitz  # type: ignore
+        fitz = _import_pymupdf()
 
         with fitz.open(str(pdf_path)) as doc:
             for pnum in pages:

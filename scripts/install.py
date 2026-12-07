@@ -312,7 +312,16 @@ def collect_target_plan(
 def detect_pdf_environment() -> dict[str, Any]:
     """Detect lightweight local PDF text/render backends (no heavy 1GB LibreOffice needed)."""
     py_mods: dict[str, bool] = {}
-    for mod in ("fitz", "pypdf", "pdfplumber"):
+    try:
+        __import__("pymupdf")
+        py_mods["fitz"] = True
+    except ImportError:
+        try:
+            __import__("fitz")
+            py_mods["fitz"] = True
+        except ImportError:
+            py_mods["fitz"] = False
+    for mod in ("pypdf", "pdfplumber"):
         try:
             __import__(mod)
             py_mods[mod] = True

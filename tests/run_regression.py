@@ -1161,6 +1161,544 @@ def test_12_pdf_extractor_offline() -> None:
     assert br["est_tokens_saved_pct"] > 20.0, br
 
 
+# ---------------------------------------------------------------------------
+# Group 13: Zotero SSOT Identity Bridge, Dual-Dimension Classification & Evidence Isolation
+# ---------------------------------------------------------------------------
+
+def _create_synthetic_zotero_dir(base_dir: pathlib.Path) -> pathlib.Path:
+    import sqlite3
+
+    zdir = base_dir / "MockZotero"
+    zdir.mkdir(parents=True, exist_ok=True)
+    pdf_dir = zdir / "storage" / "PDFKEY01"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    (pdf_dir / "paper.pdf").write_bytes(b"%PDF-1.4\n%Mock academic paper content\n%%EOF\n")
+
+    db = sqlite3.connect(str(zdir / "zotero.sqlite"))
+    db.executescript(
+        """
+        CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
+        CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INTEGER, key TEXT);
+        CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
+        CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
+        CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value TEXT);
+        CREATE TABLE itemData (itemID INTEGER, fieldID INTEGER, valueID INTEGER);
+        CREATE TABLE creatorTypes (creatorTypeID INTEGER PRIMARY KEY, creatorType TEXT);
+        CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT);
+        CREATE TABLE itemCreators (itemID INTEGER, creatorID INTEGER, creatorTypeID INTEGER, orderIndex INTEGER);
+        CREATE TABLE collections (collectionID INTEGER PRIMARY KEY, collectionName TEXT, parentCollectionID INTEGER, key TEXT);
+        CREATE TABLE collectionItems (collectionID INTEGER, itemID INTEGER);
+        CREATE TABLE itemAttachments (itemID INTEGER PRIMARY KEY, parentItemID INTEGER, contentType TEXT, path TEXT);
+        CREATE TABLE tags (tagID INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE itemTags (itemID INTEGER, tagID INTEGER);
+        CREATE TABLE itemAnnotations (itemID INTEGER PRIMARY KEY, parentItemID INTEGER, type TEXT, authorName TEXT, comment TEXT, text TEXT, pageLabel TEXT);
+        CREATE TABLE itemNotes (itemID INTEGER PRIMARY KEY, parentItemID INTEGER, note TEXT);
+
+        INSERT INTO itemTypes VALUES (1, 'journalArticle'), (2, 'report'), (3, 'attachment'), (4, 'conferencePaper');
+        INSERT INTO fields VALUES (1, 'title'), (2, 'date'), (3, 'DOI'), (4, 'publicationTitle'), (5, 'language'), (6, 'abstractNote'), (7, 'url');
+        INSERT INTO creatorTypes VALUES (1, 'author');
+        INSERT INTO creators VALUES (1, 'Alice', 'Chen'), (2, 'Jane', 'Doe');
+
+        INSERT INTO collections VALUES (1, 'ResearchPapers', NULL, 'PARCOL01');
+        INSERT INTO collections VALUES (2, 'On-Orbit-Servicing', 1, 'DOMCOL01');
+        INSERT INTO collections VALUES (3, 'Multi-Agent-Control', 1, 'DOMCOL02');
+
+        -- Item 1: Academic paper with PDF attachment in DOMCOL01
+        INSERT INTO items VALUES (10, 1, 'ZOTKEY01');
+        INSERT INTO items VALUES (11, 3, 'PDFKEY01');
+        INSERT INTO itemAttachments VALUES (11, 10, 'application/pdf', 'storage:paper.pdf');
+        INSERT INTO itemDataValues VALUES
+            (1, 'Demo-Control: Adaptive Fault Detection for Autonomous Satellites'),
+            (2, '2026-06-19'),
+            (3, '10.1000/demo.2026.001'),
+            (4, 'Electronics'),
+            (5, 'en'),
+            (6, 'On-orbit servicing and proximity fault detection for autonomous spacecraft.');
+        INSERT INTO itemData VALUES (10, 1, 1), (10, 2, 2), (10, 3, 3), (10, 4, 4), (10, 5, 5), (10, 6, 6);
+        INSERT INTO itemCreators VALUES (10, 1, 1, 0);
+        INSERT INTO collectionItems VALUES (1, 10), (2, 10);
+
+        -- Item 2: Engineering report without PDF yet (in parent collection only -> pending sync to child)
+        INSERT INTO items VALUES (20, 2, 'ENGKEY02');
+        INSERT INTO itemDataValues VALUES
+            (21, 'Bench Testing Report of Embedded Compute Module'),
+            (22, '2019-07-22'),
+            (23, 'NASA NTRS'),
+            (24, 'On-orbit servicing thermal and power cycle bench test report.');
+        INSERT INTO itemData VALUES (20, 1, 21), (20, 2, 22), (20, 4, 23), (20, 6, 24);
+        INSERT INTO itemCreators VALUES (20, 2, 1, 0);
+        INSERT INTO collectionItems VALUES (1, 20);
+
+        -- Item 3: Pending-fulltext conference paper (no PDF attachment)
+        INSERT INTO items VALUES (30, 4, 'PNDKEY03');
+        INSERT INTO itemDataValues VALUES
+            (31, 'Proximity Guidance with Vision Transformer Attention'),
+            (32, '2026-09-15'),
+            (33, 'On-orbit servicing proximity guidance in edge AI controllers.');
+        INSERT INTO itemData VALUES (30, 1, 31), (30, 2, 32), (30, 6, 33);
+        INSERT INTO collectionItems VALUES (1, 30), (2, 30);
+
+        -- Item 4: Deleted item (must be excluded!)
+        INSERT INTO items VALUES (40, 1, 'DELKEY99');
+        INSERT INTO deletedItems VALUES (40);
+        """
+    )
+    db.commit()
+    db.close()
+    return zdir
+
+
+def test_13_zotero_ssot_and_classification() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        vault = init_test_vault(tmp_path)
+        zdir = _create_synthetic_zotero_dir(tmp_path)
+
+        rules_file = vault / "00_Dashboard" / "classification-rules.json"
+        rules_file.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "fallback": "待分类",
+                    "categories": [
+                        {"name": "On-Orbit-Servicing", "patterns": ["on-orbit servicing", "proximity", "spacecraft", "fault detection"]},
+                        {"name": "Multi-Agent-Control", "patterns": ["multi-agent", "cooperative control"]},
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        # 1. Read-only Zotero bridge check, fetch, list (excludes deleted item)
+        chk = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "check"])
+        assert chk["ready"] is True and chk["regular_item_count"] == 3, chk
+
+        fetched = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "fetch", "--key", "ZOTKEY01"])
+        assert fetched["zotero_key"] == "ZOTKEY01" and fetched["pdf_key"] == "PDFKEY01", fetched
+        assert fetched["pdf_path"] and pathlib.Path(fetched["pdf_path"]).is_file()
+        assert "ResearchPapers/On-Orbit-Servicing" in fetched["collection_paths"]
+
+        listed = run_json_cmd([PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "list", "--collection", "DOMCOL01"])
+        assert listed["count"] == 2 and {i["zotero_key"] for i in listed["items"]} == {"ZOTKEY01", "PNDKEY03"}
+
+        # 2. Dual-dimension classification across all 3 material natures
+        c_acad = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+            "classify", "--key", "ZOTKEY01", "--rules", str(rules_file), "--vault", str(vault),
+        ])
+        assert c_acad["dimension_1_domain"]["primary_domain"] == "On-Orbit-Servicing"
+        assert c_acad["dimension_2_material"]["material_type"] == "academic-paper"
+        assert c_acad["dimension_2_material"]["counted_as_academic_evidence"] is True
+
+        c_eng = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+            "classify", "--key", "ENGKEY02", "--rules", str(rules_file), "--vault", str(vault),
+        ])
+        assert c_eng["dimension_2_material"]["material_type"] == "engineering-doc"
+        assert c_eng["dimension_2_material"]["counted_as_academic_evidence"] is False
+
+        c_pnd = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+            "classify", "--key", "PNDKEY03", "--rules", str(rules_file), "--vault", str(vault),
+        ])
+        assert c_pnd["dimension_2_material"]["material_type"] == "pending-fulltext"
+        assert c_pnd["dimension_2_material"]["counted_as_academic_evidence"] is False
+
+        # 3. Zotero sync JS generation & read-only collection verification
+        js_out = tmp_path / "sync.js"
+        js_res = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "generate-sync-js",
+            "--parent-name", "ResearchPapers", "--parent-key", "PARCOL01",
+            "--item", "ENGKEY02:On-Orbit-Servicing", "--out", str(js_out),
+        ])
+        assert js_res["status"] == "ok" and "ENGKEY02" in js_out.read_text(encoding="utf-8")
+
+        ver_ok = run_json_cmd([
+            PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+            "verify-collection", "--key", "ZOTKEY01", "--expected", "DOMCOL01", "--strict",
+        ])
+        assert ver_ok["sync_status"] == "verified"
+
+        ver_pnd = run_json_cmd(
+            [
+                PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir),
+                "verify-collection", "--key", "ENGKEY02", "--expected", "DOMCOL01", "--strict",
+            ],
+            expect_ok=False,
+        )
+        assert ver_pnd is not None
+
+        # Passing a PDF attachment key instead of parent key MUST fail with parent hint
+        att_cls_err = run_json_cmd(
+            [PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "classify", "--key", "PDFKEY01"],
+            expect_ok=False,
+        )
+        assert "attachment" in att_cls_err and "ZOTKEY01" in att_cls_err, att_cls_err
+        att_ver_err = run_json_cmd(
+            [PY, "scripts/zotero_bridge.py", "--data-dir", str(zdir), "verify-collection", "--key", "PDFKEY01", "--expected", "DOMCOL01"],
+            expect_ok=False,
+        )
+        assert "attachment" in att_ver_err and "ZOTKEY01" in att_ver_err, att_ver_err
+
+        # 4. Evidence isolation hard guardrail: engineering-doc with counted_as_academic_evidence: true MUST fail
+        #    (both when declared in YAML AND when overridden via CLI --material-type)
+        bad_eng = tmp_path / "bad_eng.md"
+        bad_eng.write_text(
+            "---\ntitle: \"Bad Engineering\"\npaper_id: \"2019-Bad-Eng\"\ndoc_role: \"notes\"\n"
+            "material_type: \"engineering-doc\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"ENGKEY02\"\nyear: 2019\ndate_read: 2026-12-01\n---\n# Bad\n",
+            encoding="utf-8",
+        )
+        err_iso = run_json_cmd(
+            [PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint", "save-doc", "--role", "notes", "--file", str(bad_eng), "--domain", "On-Orbit-Servicing"],
+            expect_ok=False,
+        )
+        assert "Evidence isolation guardrail violated" in err_iso, err_iso
+
+        bad_eng_cli = tmp_path / "bad_eng_cli.md"
+        bad_eng_cli.write_text(
+            "---\ntitle: \"Bad Engineering CLI\"\npaper_id: \"2019-Bad-Eng-CLI\"\ndoc_role: \"notes\"\n"
+            "counted_as_academic_evidence: true\n"
+            "zotero_key: \"ENGKEY99\"\nyear: 2019\ndate_read: 2026-12-01\n---\n# Bad CLI\n",
+            encoding="utf-8",
+        )
+        err_iso_cli = run_json_cmd(
+            [
+                PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+                "save-doc", "--role", "notes", "--file", str(bad_eng_cli),
+                "--domain", "On-Orbit-Servicing", "--material-type", "engineering-doc",
+            ],
+            expect_ok=False,
+        )
+        assert "Evidence isolation guardrail violated" in err_iso_cli, err_iso_cli
+
+        # 5. Save academic paper, pending-fulltext, and engineering-doc into dual-dimension folders
+        acad_md = tmp_path / "acad.md"
+        acad_md.write_text(
+            "---\ntitle: \"DemoControl Paper\"\npaper_id: \"2026-Chen-DemoControl\"\ndoc_role: \"notes\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"ZOTKEY01\"\npdf_key: \"PDFKEY01\"\ndoi: \"10.1000/demo.2026.001\"\n"
+            "input_scope: \"full-text\"\nyear: 2026\ndomain: \"[[On-Orbit-Servicing]]\"\n"
+            "status: \"deep-read\"\ndate_read: 2026-12-01\n---\n# DemoControl\n\n<!-- USER-NOTES-START -->\n- KEEP_ZOT1\n",
+            encoding="utf-8",
+        )
+        r_acad = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(acad_md), "--stem", "2026-Chen-DemoControl",
+            "--domain", "On-Orbit-Servicing", "--material-type", "academic-paper",
+        ])
+        assert "On-Orbit-Servicing" in r_acad["paper_dir"] and "学术论文" in r_acad["paper_dir"], r_acad
+
+        # Same zotero_key with different requested stem MUST reuse canonical folder (vault-wide dedup!)
+        r_acad_dup = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(acad_md), "--stem", "2026-Different-Stem",
+            "--domain", "On-Orbit-Servicing", "--material-type", "academic-paper",
+        ])
+        assert r_acad_dup["paper_dir"] == r_acad["paper_dir"] and r_acad_dup["stem"] == "2026-Chen-DemoControl", r_acad_dup
+        assert r_acad_dup["preserved_user_notes"] is True
+
+        # Different zotero_key with SAME stem MUST disambiguate cleanly (-zotero-<KEY>)
+        diff_zk_md = tmp_path / "diff_zk.md"
+        diff_zk_md.write_text(
+            "---\ntitle: \"DemoControl Paper\"\npaper_id: \"2026-Chen-DemoControl\"\ndoc_role: \"notes\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"OTHRKEY9\"\ninput_scope: \"full-text\"\nyear: 2026\ndomain: \"[[On-Orbit-Servicing]]\"\n"
+            "status: \"deep-read\"\ndate_read: 2026-12-01\n---\n# Other\n",
+            encoding="utf-8",
+        )
+        r_diff = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(diff_zk_md), "--stem", "2026-Chen-DemoControl",
+            "--domain", "On-Orbit-Servicing", "--material-type", "academic-paper",
+        ])
+        assert r_diff["stem"] == "2026-Chen-DemoControl-zotero-OTHRKEY9", r_diff
+        assert "KEEP_ZOT1" not in pathlib.Path(r_diff["file"]).read_text(encoding="utf-8")
+
+        pnd_md = tmp_path / "pnd.md"
+        pnd_md.write_text(
+            "---\ntitle: \"Pending ViT Radiation\"\npaper_id: \"2026-Pending-ViT\"\ndoc_role: \"notes\"\n"
+            "material_type: \"pending-fulltext\"\ncounted_as_academic_evidence: false\n"
+            "zotero_key: \"PNDKEY03\"\ninput_scope: \"abstract-only\"\n"
+            "reviewer_decision: \"Deferred (Abstract-Only)\"\nyear: 2026\ndomain: \"[[On-Orbit-Servicing]]\"\n"
+            "status: \"skimmed\"\ndate_read: 2026-12-01\n---\n# Pending\n\n摘要线索待全文核查。\n" + ("待核查内容说明。" * 35),
+            encoding="utf-8",
+        )
+        r_pnd = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault),
+            "save-doc", "--role", "notes", "--file", str(pnd_md), "--stem", "2026-Pending-ViT",
+            "--domain", "On-Orbit-Servicing", "--material-type", "pending-fulltext",
+        ])
+        assert "待全文" in r_pnd["paper_dir"], r_pnd
+
+        eng_md = tmp_path / "eng.md"
+        eng_md.write_text(
+            "---\ntitle: \"TX2 Proton Test Report\"\npaper_id: \"2019-NASA-TX2\"\ndoc_role: \"notes\"\n"
+            "material_type: \"engineering-doc\"\ncounted_as_academic_evidence: false\n"
+            "zotero_key: \"ENGKEY02\"\ninput_scope: \"full-text\"\nyear: 2019\ndomain: \"[[On-Orbit-Servicing]]\"\n"
+            "status: \"deep-read\"\ndate_read: 2026-12-01\n---\n# TX2 Report\n\n" + ("工程测试台架记录与断电恢复边界说明。" * 20),
+            encoding="utf-8",
+        )
+        r_eng = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault),
+            "save-doc", "--role", "notes", "--file", str(eng_md), "--stem", "2019-NASA-TX2",
+            "--domain", "On-Orbit-Servicing", "--material-type", "engineering-doc",
+        ])
+        assert "工程文档" in r_eng["paper_dir"], r_eng
+
+        # 6. Verify MOC isolation & list-domain / query-papers filtering
+        moc_txt = (vault / "01_AI_Papers/Domains/On-Orbit-Servicing.md").read_text(encoding="utf-8")
+        sec_paper = moc_txt.split("## 待全文学术题录")[0]
+        assert "2026-Chen-DemoControl_Notes" in sec_paper
+        assert "2026-Pending-ViT_Notes" not in sec_paper
+        assert "2019-NASA-TX2_Notes" not in sec_paper
+        assert "2026-Pending-ViT_Notes" in moc_txt and "2019-NASA-TX2_Notes" in moc_txt
+
+        ld_all = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "list-domain", "--domain", "On-Orbit-Servicing"])
+        assert ld_all["evidence_breakdown"] == {"academic_paper": 2, "pending_fulltext": 1, "engineering_doc": 1}, ld_all
+        ld_acad = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "list-domain", "--domain", "On-Orbit-Servicing", "--academic-only"])
+        assert ld_acad["paper_count"] == 2 and all(p["counted_as_academic_evidence"] for p in ld_acad["papers"])
+
+        qp_zk = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "query-papers", "--zotero-key", "ENGKEY02"])
+        assert qp_zk["matched_count"] == 1 and qp_zk["papers"][0]["material_type"] == "engineering-doc"
+
+        # 7. Promoting pending-fulltext -> academic-paper MUST move MOC row out of Pending table into Core table
+        pnd_promoted = tmp_path / "pnd_promoted.md"
+        pnd_promoted.write_text(
+            "---\ntitle: \"Pending ViT Radiation\"\npaper_id: \"2026-Pending-ViT\"\ndoc_role: \"notes\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"PNDKEY03\"\ninput_scope: \"full-text\"\n"
+            "reviewer_decision: \"Weak Accept\"\nyear: 2026\ndomain: \"[[On-Orbit-Servicing]]\"\n"
+            "status: \"deep-read\"\ndate_read: 2026-12-02\n---\n# Promoted Full Paper\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(pnd_promoted), "--stem", "2026-Pending-ViT",
+            "--domain", "On-Orbit-Servicing", "--material-type", "academic-paper",
+            "--moc-summary", "PromotedAcademicSummary",
+        ])
+        moc_promoted = (vault / "01_AI_Papers/Domains/On-Orbit-Servicing.md").read_text(encoding="utf-8")
+        sec_core, sec_rest = moc_promoted.split("## 待全文学术题录", 1)
+        sec_pending = sec_rest.split("## 工程文档与实测参考", 1)[0]
+        assert "2026-Pending-ViT_Notes" in sec_core and "PromotedAcademicSummary" in sec_core, moc_promoted
+        assert "2026-Pending-ViT_Notes" not in sec_pending, moc_promoted
+
+        # 8. export-bib supports --academic-only
+        bib_res = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "export-bib", "--academic-only"])
+        assert bib_res["status"] == "ok" and bib_res["matched_papers"] == 3, bib_res
+
+
+# ---------------------------------------------------------------------------
+# Group 14: MinerU PDF Processing, Artifact Archival, SHA-256 & Vault Health Lint
+# ---------------------------------------------------------------------------
+
+def test_14_mineru_archive_and_artifacts() -> None:
+    import mineru_archive as ma
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        vault = init_test_vault(tmp_path)
+
+        # 1. `mineru_archive.py check` returns valid JSON
+        chk = run_json_cmd([PY, "scripts/mineru_archive.py", "check"])
+        assert chk["status"] == "ok" and "ready" in chk
+
+        # 2. Mock MinerU runner test (guarded read-only source + SHA-256 + staging logs)
+        src_pdf = tmp_path / "测试中文名论文.pdf"
+        src_pdf.write_bytes(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+        orig_sha = ma.sha256_file(src_pdf)
+
+        mock_mineru_py = tmp_path / "mock_mineru.py"
+        mock_mineru_py.write_text(
+            "import sys, pathlib\n"
+            "args = sys.argv[1:]\n"
+            "out = pathlib.Path(args[args.index('-o') + 1]) / 'input' / 'auto'\n"
+            "(out / 'images').mkdir(parents=True, exist_ok=True)\n"
+            "(out / 'images' / 'fig1.png').write_bytes(b'\\x89PNG\\r\\n\\x1a\\nMOCKIMG')\n"
+            "(out / 'input.md').write_text('# Extracted Paper\\n\\n![](images/fig1.png)\\n\\nBody text.\\n', encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        if os.name == "nt":
+            mock_exe = tmp_path / "mock_mineru.cmd"
+            mock_exe.write_text(f'@echo off\n"{PY}" "{mock_mineru_py}" %*\n', encoding="utf-8")
+        else:
+            mock_exe = tmp_path / "mock_mineru.sh"
+            mock_exe.write_text(f"#!/bin/sh\nexec '{PY}' '{mock_mineru_py}' \"$@\"\n", encoding="utf-8")
+            mock_exe.chmod(0o755)
+
+        staging_out = tmp_path / "staging_run_1"
+        run_res = run_json_cmd([
+            PY, "scripts/mineru_archive.py", "run",
+            "--input", str(src_pdf), "--output", str(staging_out), "--mineru", str(mock_exe),
+        ])
+        assert run_res["final_status"] == "MINERU_COMPLETED_CLEAN", run_res
+        assert run_res["source_pdf_sha256"] == orig_sha
+        assert pathlib.Path(run_res["primary_markdown"]).is_file()
+
+        # 3. Save analytical note first, then archive PDF + MinerU fulltext + images + Chinese translation
+        notes_f = tmp_path / "notes.md"
+        notes_f.write_text(
+            "---\ntitle: \"Extracted Paper — 精读\"\npaper_id: \"2026-Demo-MinerU\"\ndoc_role: \"notes\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"MNRKEY01\"\npdf_key: \"MNRPDF01\"\ninput_scope: \"full-text\"\n"
+            "year: 2026\ndomain: \"[[On-Orbit-Servicing]]\"\nstatus: \"deep-read\"\ndate_read: 2026-12-01\n---\n"
+            "# Extracted Paper\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(notes_f), "--stem", "2026-Demo-MinerU",
+            "--domain", "On-Orbit-Servicing", "--material-type", "academic-paper",
+            "--moc-summary", "UniqueMinerUSummaryCheck",
+        ])
+
+        extra_fig_dir = tmp_path / "extra_figs"
+        extra_fig_dir.mkdir()
+        (extra_fig_dir / "tr_fig.png").write_bytes(b"\x89PNG\r\n\x1a\nTRFIG")
+        trans_f = tmp_path / "trans.md"
+        trans_f.write_text(
+            "---\ntitle: \"提取论文（中文翻译）\"\n---\n# 提取论文\n\n![图1](extra_figs/tr_fig.png)\n\n正文译文内容。\n",
+            encoding="utf-8",
+        )
+
+        arch = run_json_cmd([
+            PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+            "--stem", "2026-Demo-MinerU", "--title", "Extracted Paper", "--domain", "On-Orbit-Servicing",
+            "--material-type", "academic-paper", "--year", "2026",
+            "--zotero-key", "MNRKEY01", "--pdf-key", "MNRPDF01",
+            "--pdf", str(src_pdf), "--mineru-dir", str(staging_out / "raw"),
+            "--translation-md", str(trans_f), "--extra-images-dir", str(extra_fig_dir),
+        ])
+        assert arch["status"] == "ok" and arch["source_pdf_sha256"] == orig_sha, arch
+        assert arch["copied_image_count"] == 2 and arch["translation_action"] == "written"
+        pdir = pathlib.Path(arch["paper_dir"])
+        assert (pdir / "2026-Demo-MinerU.pdf").is_file()
+        assert (pdir / "images" / "fig1.png").is_file() and (pdir / "images" / "tr_fig.png").is_file()
+        assert "![](images/fig1.png)" in (pdir / "2026-Demo-MinerU_Fulltext.md").read_text(encoding="utf-8")
+        assert "![图1](images/tr_fig.png)" in (pdir / "2026-Demo-MinerU_Translation.md").read_text(encoding="utf-8")
+
+        # Sibling _Notes.md automatically synced with pdf/fulltext/translation links & SHA-256
+        synced_notes = (pdir / "2026-Demo-MinerU_Notes.md").read_text(encoding="utf-8")
+        assert 'pdf_file: "[[2026-Demo-MinerU.pdf]]"' in synced_notes
+        assert 'fulltext_file: "[[2026-Demo-MinerU_Fulltext]]"' in synced_notes
+        assert 'translation_file: "[[2026-Demo-MinerU_Translation]]"' in synced_notes
+        assert f'source_pdf_sha256: "{orig_sha}"' in synced_notes
+
+        # Domain MOC row preserves summary cleanly when updated with Fulltext/Translation/PDF links
+        moc_after = (vault / "01_AI_Papers/Domains/On-Orbit-Servicing.md").read_text(encoding="utf-8")
+        assert "| UniqueMinerUSummaryCheck |" in moc_after, moc_after
+        assert "| 精读]] |" not in moc_after, moc_after
+
+        # Existing translation is NOT overwritten by default
+        arch2 = run_json_cmd([
+            PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+            "--stem", "2026-Demo-MinerU", "--title", "Extracted Paper", "--domain", "On-Orbit-Servicing",
+            "--material-type", "academic-paper", "--year", "2026",
+            "--zotero-key", "MNRKEY01", "--translation-md", str(trans_f),
+        ])
+        assert arch2["translation_action"] == "skipped_existing"
+        assert arch2["mineru_status"] == "MINERU_COMPLETED_CLEAN", arch2
+
+        # 3b. Incremental workflow: archive PDF+Fulltext FIRST (with URL-encoded & titled image), then Translation LATER
+        inc_notes = tmp_path / "inc_notes.md"
+        inc_notes.write_text(
+            "---\ntitle: \"Incremental Paper\"\npaper_id: \"2026-Inc-Demo\"\ndoc_role: \"notes\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"INCKEY01\"\npdf_key: \"INCPDF01\"\ninput_scope: \"full-text\"\n"
+            "year: 2026\ndomain: \"[[On-Orbit-Servicing]]\"\nstatus: \"deep-read\"\ndate_read: 2026-12-01\n"
+            "tags:\n  - migrated-from-legacy\n---\n# Incremental\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(inc_notes), "--stem", "2026-Inc-Demo",
+            "--domain", "On-Orbit-Servicing", "--material-type", "academic-paper",
+        ])
+        (tmp_path / "img dir").mkdir()
+        (tmp_path / "img dir" / "fig 1.png").write_bytes(b"\x89PNG\r\n\x1a\nSPACED")
+        (tmp_path / "fig2.png").write_bytes(b"\x89PNG\r\n\x1a\nTITLED")
+        inc_ft = tmp_path / "inc_ft.md"
+        inc_ft.write_text('# Inc\n\n![a](img%20dir/fig%201.png)\n![b](fig2.png "Fig 2 caption")\n', encoding="utf-8")
+        arch_inc1 = run_json_cmd([
+            PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+            "--stem", "2026-Inc-Demo", "--title", "Incremental Paper", "--domain", "On-Orbit-Servicing",
+            "--material-type", "academic-paper", "--year", "2026",
+            "--zotero-key", "INCKEY01", "--pdf-key", "INCPDF01",
+            "--pdf", str(src_pdf), "--fulltext-md", str(inc_ft),
+        ])
+        assert arch_inc1["copied_image_count"] == 2 and arch_inc1["mineru_status"] == "MINERU_COMPLETED_CLEAN", arch_inc1
+        inc_ft_sha = arch_inc1["source_fulltext_sha256"]
+        assert inc_ft_sha, arch_inc1
+
+        inc_tr = tmp_path / "inc_tr.md"
+        inc_tr.write_text("---\ntitle: \"增量译文\"\n---\n# 增量译文\n\n中文正文。\n", encoding="utf-8")
+        # Even if caller passes --language zh-CN, an explicit translation MUST NOT become chinese-original
+        # and MUST preserve mineru_status=MINERU_COMPLETED_CLEAN & sync back into _Fulltext.md!
+        arch_inc2 = run_json_cmd([
+            PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+            "--stem", "2026-Inc-Demo", "--title", "Incremental Paper", "--domain", "On-Orbit-Servicing",
+            "--material-type", "academic-paper", "--year", "2026", "--language", "zh-CN",
+            "--zotero-key", "INCKEY01", "--pdf-key", "INCPDF01",
+            "--translation-md", str(inc_tr),
+        ])
+        assert arch_inc2["mineru_status"] == "MINERU_COMPLETED_CLEAN", arch_inc2
+        assert arch_inc2["source_fulltext_sha256"] == inc_ft_sha, arch_inc2
+        inc_dir = pathlib.Path(arch_inc2["paper_dir"])
+        for fn in ("2026-Inc-Demo_Notes.md", "2026-Inc-Demo_Fulltext.md", "2026-Inc-Demo_Translation.md"):
+            txt = (inc_dir / fn).read_text(encoding="utf-8")
+            assert 'mineru_status: "MINERU_COMPLETED_CLEAN"' in txt, (fn, txt[:500])
+            assert 'translation_status: "draft-unproofread"' in txt, (fn, txt[:500])
+            assert f'source_fulltext_sha256: "{inc_ft_sha}"' in txt, (fn, txt[:500])
+            assert 'translation_file: "[[2026-Inc-Demo_Translation]]"' in txt, (fn, txt[:500])
+        assert "[[2026-Inc-Demo_Translation|中文译文]]" in (inc_dir / "2026-Inc-Demo_Fulltext.md").read_text(encoding="utf-8")
+
+        # 3c. Verify MinerU 3.4.5 backend names & page-range flags (-s/-e) accepted by CLI
+        staging_out_3x = tmp_path / "staging_run_3x"
+        run_res_3x = run_json_cmd([
+            PY, "scripts/mineru_archive.py", "run",
+            "--input", str(src_pdf), "--output", str(staging_out_3x),
+            "--mineru", str(mock_exe), "--backend", "vlm-engine",
+            "--start-page", "0", "--end-page", "0",
+        ])
+        assert run_res_3x["final_status"] == "MINERU_COMPLETED_CLEAN" and "-s" in run_res_3x["command"] and "-e" in run_res_3x["command"], run_res_3x
+
+        # Missing image reference MUST fail cleanly
+        bad_ft = tmp_path / "bad_ft.md"
+        bad_ft.write_text("# Broken\n\n![](images/nonexistent.jpg)\n", encoding="utf-8")
+        run_json_cmd(
+            [
+                PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+                "--stem", "2026-Broken-Img", "--domain", "On-Orbit-Servicing", "--fulltext-md", str(bad_ft),
+            ],
+            expect_ok=False,
+        )
+
+        # 4. Vault health lint: zero broken links/images/duplicates & zero false style errors on fulltext/translation
+        vs = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status"])
+        hl = vs["health_lint"]
+        assert hl["yaml_warning_count"] == 0, hl
+        assert hl["broken_wikilink_count"] == 0, hl
+        assert hl["broken_image_count"] == 0, hl
+        assert hl["duplicate_zotero_key_count"] == 0, hl
+
+        # Inject a broken image, duplicate Zotero key, AND semantic evidence-isolation violation -> vault-status MUST catch all!
+        dup_dir = vault / "01_AI_Papers/Notes/On-Orbit-Servicing/学术论文/2026-Dup-Test"
+        dup_dir.mkdir(parents=True)
+        (dup_dir / "2026-Dup-Test_Fulltext.md").write_text(
+            "---\ntitle: \"Dup\"\npaper_id: \"2026-Dup-Test\"\ndoc_role: \"fulltext\"\n"
+            "material_type: \"engineering-doc\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"MNRKEY01\"\nyear: 2026\ndate_read: 2026-12-01\n---\n![](images/missing_fig.png)\n",
+            encoding="utf-8",
+        )
+        vs2 = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status"])
+        assert vs2["health_lint"]["broken_image_count"] == 1, vs2["health_lint"]
+        assert vs2["health_lint"]["duplicate_zotero_key_count"] == 1, vs2["health_lint"]
+        assert vs2["health_lint"]["yaml_warning_count"] == 1, vs2["health_lint"]
+        assert "Evidence isolation guardrail violated" in vs2["health_lint"]["yaml_warnings"][0]["error"]
+
+
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("00_static_integrity", "Syntax, SKILL.md frontmatter, privacy lint, multi-agent configs & SSOT parity", test_00_static_integrity),
     ("01_yaml_and_atomic_bundle", "Strict pre-write YAML gate, atomic save-bundle & abstract-only guardrail", test_01_yaml_and_atomic_bundle),
@@ -1175,6 +1713,8 @@ TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("10_lifecycle_bib_query_and_config", "Lifecycle states, MOC auto-clearance, pdf/zotero, query-papers, export-bib & --save-config", test_10_lifecycle_bib_query_and_config),
     ("11_installers_cross_platform", "Cross-platform `install.py` (Windows/macOS/Linux) + POSIX `install.sh`", test_11_installers_cross_platform),
     ("12_pdf_extractor_offline", "Token-saving `extract_pdf.py` (page ranges, reference stripping w/ Appendix, brief slice)", test_12_pdf_extractor_offline),
+    ("13_zotero_ssot_and_classification", "Zotero read-only SSOT, dual-dimension classification, MOC/evidence isolation & sync JS", test_13_zotero_ssot_and_classification),
+    ("14_mineru_archive_and_artifacts", "Guarded MinerU run, PDF/fulltext/images/translation archival, SHA-256 & health lint", test_14_mineru_archive_and_artifacts),
 ]
 
 

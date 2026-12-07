@@ -36,6 +36,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 try:
     import yaml as _pyyaml  # type: ignore
@@ -45,6 +46,8 @@ except ImportError:
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 USER_MARKER = "<!-- USER-NOTES-START -->"
 MOC_TABLE_MARKER = "<!-- PAPER-TABLE-END -->"
+PENDING_TABLE_MARKER = "<!-- PENDING-TABLE-END -->"
+ENGINEERING_TABLE_MARKER = "<!-- ENGINEERING-TABLE-END -->"
 CANDIDATE_TABLE_MARKER = "<!-- CANDIDATE-TABLE-END -->"
 
 ROLE_SUFFIX = {
@@ -53,16 +56,48 @@ ROLE_SUFFIX = {
     "advisor-qa": "_AdvisorQA",
 }
 
+ARTIFACT_ROLE_SUFFIX = {
+    "fulltext": "_Fulltext",
+    "translation": "_Translation",
+}
+
+ALL_ROLE_SUFFIX = {**ROLE_SUFFIX, **ARTIFACT_ROLE_SUFFIX}
+
 ROLE_LABEL = {
     "brief": "简介",
     "notes": "精读",
     "advisor-qa": "导师QA",
+    "fulltext": "原文",
+    "translation": "译文",
 }
 
 VALID_INPUT_SCOPES = {"", "full-text", "abstract-only", "partial"}
 VALID_PRIORITIES = {"", "A", "B", "C"}
 CANONICAL_PAPER_STATUSES = {"skimmed", "deep-read", "cited", "dropped"}
 VALID_PAPER_STATUSES = {"", "unread", "skimmed", "reading", "prep", "read", "deep-read", "cited", "dropped"}
+VALID_MATERIAL_TYPES = {"", "academic-paper", "pending-fulltext", "engineering-doc"}
+MATERIAL_FOLDER_MAP = {
+    "academic-paper": "学术论文",
+    "pending-fulltext": "待全文",
+    "engineering-doc": "工程文档",
+}
+VALID_TRANSLATION_STATUSES = {
+    "",
+    "completed",
+    "draft-unproofread",
+    "chinese-original",
+    "pending",
+    "not_applicable",
+}
+VALID_ZOTERO_SYNC_STATUSES = {
+    "",
+    "verified",
+    "ZOTERO_CLASSIFICATION_PENDING",
+    "not_applicable",
+}
+ZOTERO_KEY_RE = re.compile(r"^[A-Z0-9]{8}$")
+ZOTERO_URI_KEY_RE = re.compile(r"zotero://(?:select|open-pdf)/library/items/([A-Z0-9]{8})\b", re.IGNORECASE)
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
 FORBIDDEN_ABSTRACT_VERDICT_RE = re.compile(
     r"\b(strong\s+accept|weak\s+accept|accept|borderline|major\s+revision|minor\s+revision|weak\s+reject|reject)\b",
     re.IGNORECASE,
@@ -101,11 +136,26 @@ class ValidationError(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class PaperIdentity:
+    zotero_key: str = ""
+    pdf_key: str = ""
     doi: str = ""
     arxiv_base: str = ""
     arxiv_raw: str = ""
     norm_title: str = ""
     source: str = ""
+
+
+def normalize_zotero_key(raw: str | None) -> str:
+    if not raw:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    m_uri = ZOTERO_URI_KEY_RE.search(text)
+    if m_uri:
+        return m_uri.group(1).upper()
+    up = text.upper()
+    return up if ZOTERO_KEY_RE.fullmatch(up) else ""
 
 
 def load_config(vault_override: str | None) -> tuple[Path, dict[str, str]]:
@@ -492,9 +542,9 @@ def validate_paper_frontmatter(
     if expected_role:
         if doc_role != expected_role:
             errors.append(f"Field 'doc_role' must be {expected_role!r}, got {doc_role!r}.")
-    elif doc_role not in ROLE_SUFFIX:
+    elif doc_role not in ALL_ROLE_SUFFIX:
         errors.append(
-            f"Field 'doc_role' must be one of {sorted(ROLE_SUFFIX)}, got {doc_role!r}."
+            f"Field 'doc_role' must be one of {sorted(ALL_ROLE_SUFFIX)}, got {doc_role!r}."
         )
 
     # Strict year: pure int (not bool, not str)
@@ -504,8 +554,10 @@ def validate_paper_frontmatter(
             f"Field 'year' must be an unquoted 4-digit integer (or 0 if unknown), got {year!r} ({type(year).__name__})."
         )
 
-    # Strict date_read: valid YYYY-MM-DD
+    # Strict date_read: valid YYYY-MM-DD (optional fallback to 'created' for archived fulltext/translation)
     date_read = fm.get("date_read")
+    if date_read is None and doc_role in ARTIFACT_ROLE_SUFFIX and fm.get("created") is not None:
+        date_read = fm.get("created")
     if isinstance(date_read, dt.date) and not isinstance(date_read, dt.datetime):
         pass
     elif isinstance(date_read, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", date_read):
@@ -541,7 +593,7 @@ def validate_paper_frontmatter(
                 f"(or legacy reading/prep/unread), got {st!r}."
             )
 
-    # Optional local PDF / Zotero linkage fields
+    # Optional local PDF / Zotero SSOT linkage fields
     if "pdf_file" in fm and fm["pdf_file"] is not None:
         if not isinstance(fm["pdf_file"], str):
             errors.append(f"Field 'pdf_file' must be a string path or wikilink, got {fm['pdf_file']!r}.")
@@ -551,9 +603,62 @@ def validate_paper_frontmatter(
             errors.append(
                 f"Field 'zotero_uri' must start with 'zotero://' or 'http(s)://', got {z_uri!r}."
             )
+    if "zotero_pdf_uri" in fm and fm["zotero_pdf_uri"] not in ("", None):
+        zp_uri = fm["zotero_pdf_uri"]
+        if not isinstance(zp_uri, str) or not zp_uri.startswith(("zotero://", "http://", "https://")):
+            errors.append(
+                f"Field 'zotero_pdf_uri' must start with 'zotero://' or 'http(s)://', got {zp_uri!r}."
+            )
+    if "zotero_key" in fm and fm["zotero_key"] not in ("", None):
+        zk = fm["zotero_key"]
+        if not isinstance(zk, str) or not ZOTERO_KEY_RE.fullmatch(zk.strip().upper()):
+            errors.append(f"Field 'zotero_key' must be an 8-char Zotero item key ([A-Z0-9]{{8}}), got {zk!r}.")
+    if "pdf_key" in fm and fm["pdf_key"] not in ("", None):
+        pk = fm["pdf_key"]
+        if not isinstance(pk, str) or not ZOTERO_KEY_RE.fullmatch(pk.strip().upper()):
+            errors.append(f"Field 'pdf_key' must be an 8-char Zotero PDF attachment key ([A-Z0-9]{{8}}), got {pk!r}.")
+    if "zotero_sync_status" in fm and fm["zotero_sync_status"] is not None:
+        zss = fm["zotero_sync_status"]
+        if not isinstance(zss, str) or zss not in VALID_ZOTERO_SYNC_STATUSES:
+            errors.append(
+                f"Field 'zotero_sync_status' must be one of {sorted(VALID_ZOTERO_SYNC_STATUSES)}, got {zss!r}."
+            )
+
+    # Dual-dimension classification & academic evidence isolation guardrail
+    mat_type = fm.get("material_type", "")
+    if mat_type is None:
+        mat_type = ""
+    if not isinstance(mat_type, str) or mat_type not in VALID_MATERIAL_TYPES:
+        errors.append(
+            f"Field 'material_type' must be one of {sorted(VALID_MATERIAL_TYPES)}, got {mat_type!r}."
+        )
+    if "counted_as_academic_evidence" in fm and fm["counted_as_academic_evidence"] is not None:
+        cae = fm["counted_as_academic_evidence"]
+        if not isinstance(cae, bool):
+            errors.append(
+                f"Field 'counted_as_academic_evidence' must be a boolean (true/false), got {cae!r}."
+            )
+        elif mat_type in ("engineering-doc", "pending-fulltext") and cae is True:
+            errors.append(
+                f"Evidence isolation guardrail violated: material_type={mat_type!r} MUST set "
+                "counted_as_academic_evidence: false."
+            )
+
+    # MinerU / Fulltext / Translation artifact provenance fields
+    for sha_field in ("source_pdf_sha256", "source_fulltext_sha256"):
+        if sha_field in fm and fm[sha_field] not in ("", None):
+            sv = fm[sha_field]
+            if not isinstance(sv, str) or not SHA256_RE.fullmatch(sv.strip()):
+                errors.append(f"Field {sha_field!r} must be a 64-char hex SHA-256 digest, got {sv!r}.")
+    if "translation_status" in fm and fm["translation_status"] is not None:
+        ts = fm["translation_status"]
+        if not isinstance(ts, str) or ts not in VALID_TRANSLATION_STATUSES:
+            errors.append(
+                f"Field 'translation_status' must be one of {sorted(VALID_TRANSLATION_STATUSES)}, got {ts!r}."
+            )
 
     # Strict list fields
-    for list_field in ("authors", "concepts", "tags"):
+    for list_field in ("authors", "concepts", "tags", "secondary_domains"):
         if list_field in fm and fm[list_field] is not None:
             val = fm[list_field]
             if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
@@ -661,6 +766,7 @@ def validate_markdown_style_and_structure(
     markdown: str,
     role: str | None = None,
     input_scope: str = "",
+    material_type: str = "",
 ) -> list[str]:
     """Deterministic cross-model prose style & structural completeness linter.
 
@@ -670,8 +776,11 @@ def validate_markdown_style_and_structure(
          (YAML frontmatter, fenced/inline code, blockquotes `>`, quoted titles/excerpts,
          and `<!-- USER-NOTES-START -->` human notes are exempt);
       3. Role-specific anti-shrinkage & slot contracts (`brief`, `notes`, `advisor-qa`, `concept`),
-         with dedicated relaxed thresholds for `abstract-only` and `partial` input scopes.
+         with dedicated relaxed thresholds for `abstract-only`, `partial`, `pending-fulltext`,
+         and `engineering-doc` materials; verbatim `fulltext` and `translation` artifacts are exempt.
     """
+    if role in ARTIFACT_ROLE_SUFFIX:
+        return []
     errors: list[str] = []
     normalized = markdown.replace("\r\n", "\n")
 
@@ -752,14 +861,19 @@ def validate_markdown_style_and_structure(
                 )
 
     elif role == "notes":
-        if input_scope == "abstract-only":
-            if clean_chars < 280:
+        if material_type == "engineering-doc":
+            if clean_chars < 220:
                 errors.append(
-                    f"Abstract-only Notes anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 280)."
+                    f"Engineering-doc Notes anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 220)."
                 )
-            if not any(kw in no_fenced for kw in ("待查", "待核查", "核查清单")):
+        elif input_scope == "abstract-only" or material_type == "pending-fulltext":
+            if clean_chars < 240:
                 errors.append(
-                    "Abstract-only Notes slot-contract check failed: must include a full-text verification checklist ('待核查'/'待查')."
+                    f"Abstract-only Notes anti-shrinkage check failed: body has only {clean_chars} chars (expected >= 240)."
+                )
+            if not any(kw in no_fenced for kw in ("待查", "待核查", "核查清单", "待全文", "待核对")):
+                errors.append(
+                    "Abstract-only Notes slot-contract check failed: must include a full-text verification checklist ('待核查'/'待查'/'待全文')."
                 )
         elif input_scope == "partial":
             if clean_chars < 450:
@@ -853,7 +967,19 @@ def extract_paper_identity(
     fm: dict[str, Any],
     cli_doi: str | None = None,
     cli_arxiv_id: str | None = None,
+    cli_zotero_key: str | None = None,
+    cli_pdf_key: str | None = None,
 ) -> PaperIdentity:
+    zotero_key = (
+        normalize_zotero_key(cli_zotero_key)
+        or normalize_zotero_key(fm.get("zotero_key"))
+        or normalize_zotero_key(fm.get("zotero_uri"))
+    )
+    pdf_key = (
+        normalize_zotero_key(cli_pdf_key)
+        or normalize_zotero_key(fm.get("pdf_key"))
+        or normalize_zotero_key(fm.get("zotero_pdf_uri"))
+    )
     source = str(fm.get("source") or "").strip()
     doi = normalize_doi(cli_doi) or normalize_doi(fm.get("doi")) or normalize_doi(source)
     arxiv_base, arxiv_raw = normalize_arxiv(cli_arxiv_id)
@@ -865,6 +991,8 @@ def extract_paper_identity(
         arxiv_base, arxiv_raw = normalize_arxiv(source)
     norm_title = normalize_title(fm.get("title"))
     return PaperIdentity(
+        zotero_key=zotero_key,
+        pdf_key=pdf_key,
         doi=doi,
         arxiv_base=arxiv_base,
         arxiv_raw=arxiv_raw,
@@ -874,6 +1002,8 @@ def extract_paper_identity(
 
 
 def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
+    zotero_key = next((x.zotero_key for x in identities if x.zotero_key), "")
+    pdf_key = next((x.pdf_key for x in identities if x.pdf_key), "")
     pub_doi = next((_non_arxiv_doi(x.doi) for x in identities if _non_arxiv_doi(x.doi)), "")
     any_doi = pub_doi or next((x.doi for x in identities if x.doi), "")
     arxiv_base = next((x.arxiv_base for x in identities if x.arxiv_base), "")
@@ -881,6 +1011,8 @@ def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
     norm_title = next((x.norm_title for x in identities if x.norm_title), "")
     source = next((x.source for x in identities if x.source), "")
     return PaperIdentity(
+        zotero_key=zotero_key,
+        pdf_key=pdf_key,
         doi=any_doi,
         arxiv_base=arxiv_base,
         arxiv_raw=arxiv_raw,
@@ -890,7 +1022,13 @@ def merge_identities(identities: list[PaperIdentity]) -> PaperIdentity:
 
 
 def identities_match(existing: PaperIdentity, incoming: PaperIdentity) -> bool:
-    """Conservatively decide whether two identities refer to the exact same paper."""
+    """Conservatively decide whether two identities refer to the exact same paper.
+
+    Priority 1 (Zotero SSOT): if both carry a Zotero parent key, exact equality is authoritative.
+    Priority 2..4: publisher DOI -> arXiv base -> any DOI -> normalized title.
+    """
+    if existing.zotero_key and incoming.zotero_key:
+        return existing.zotero_key == incoming.zotero_key
     ex_pub_doi = _non_arxiv_doi(existing.doi)
     in_pub_doi = _non_arxiv_doi(incoming.doi)
     if ex_pub_doi and in_pub_doi:
@@ -945,6 +1083,8 @@ def inspect_existing_dir_identity(paper_dir: Path) -> tuple[bool, PaperIdentity 
 
 
 def build_disambiguation_tag(identity: PaperIdentity) -> str:
+    if identity.zotero_key:
+        return f"zotero-{identity.zotero_key}"
     if identity.arxiv_base:
         return f"arxiv-{sanitize_slug(identity.arxiv_base, max_len=24)}"
     if identity.doi:
@@ -953,6 +1093,44 @@ def build_disambiguation_tag(identity: PaperIdentity) -> str:
     seed = identity.norm_title or identity.source or "paper"
     digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
     return f"id-{digest}"
+
+
+def find_existing_paper_dir_by_zotero_key(
+    notes_root: Path,
+    zotero_key: str,
+) -> tuple[Path, str] | None:
+    """Vault-wide Zotero SSOT lookup: ensure one canonical folder per `zotero_key`."""
+    zk = normalize_zotero_key(zotero_key)
+    if not zk or not notes_root.exists():
+        return None
+    for md_path in sorted(notes_root.rglob("*.md")):
+        if md_path.name.upper().startswith("README"):
+            continue
+        raw = md_path.read_text(encoding="utf-8-sig", errors="ignore")
+        if not raw.startswith("---"):
+            continue
+        try:
+            fm = parse_frontmatter_strict(raw)
+        except Exception:
+            continue
+        found_zk = normalize_zotero_key(fm.get("zotero_key")) or normalize_zotero_key(fm.get("zotero_uri"))
+        if found_zk == zk:
+            stem = str(fm.get("paper_id") or md_path.parent.name)
+            return md_path.parent, stem
+    return None
+
+
+def resolve_target_notes_base(
+    notes_root: Path,
+    domain: str | None,
+    material_type: str | None,
+) -> Path:
+    """Resolve dual-dimension storage base (`Notes/<Domain>/<MaterialFolder>`) when active, else `Notes/`."""
+    mat = (material_type or "").strip()
+    dom = strip_wikilink(str(domain or ""))
+    if mat in MATERIAL_FOLDER_MAP and dom:
+        return notes_root / sanitize_slug(dom) / MATERIAL_FOLDER_MAP[mat]
+    return notes_root
 
 
 def resolve_paper_stem(
@@ -996,7 +1174,7 @@ def rewrite_stem_references(markdown: str, old_stem: str, new_stem: str) -> str:
         markdown,
         flags=re.MULTILINE,
     )
-    for suffix in ("_Brief", "_Notes", "_AdvisorQA"):
+    for suffix in ("_Brief", "_Notes", "_AdvisorQA", "_Fulltext", "_Translation"):
         updated = updated.replace(f"[[{old_stem}{suffix}", f"[[{new_stem}{suffix}")
     return updated
 
@@ -1110,6 +1288,24 @@ def resolve_lifecycle_status(
     return "skimmed"
 
 
+ARTIFACT_SYNC_ALLOWLIST = {
+    "zotero_key",
+    "pdf_key",
+    "zotero_uri",
+    "zotero_pdf_uri",
+    "zotero_collection",
+    "zotero_sync_status",
+    "material_type",
+    "pdf_file",
+    "fulltext_file",
+    "translation_file",
+    "translation_status",
+    "source_pdf_sha256",
+    "source_fulltext_sha256",
+    "mineru_status",
+}
+
+
 def _sync_sibling_metadata(
     paper_dir: Path,
     stem: str,
@@ -1119,12 +1315,16 @@ def _sync_sibling_metadata(
     if not updates or not paper_dir.exists():
         return
     skip = {p.resolve() for p in (skip_paths or set())}
-    for suf in ROLE_SUFFIX.values():
+    artifact_updates = {k: v for k, v in updates.items() if k in ARTIFACT_SYNC_ALLOWLIST}
+    for role_key, suf in ALL_ROLE_SUFFIX.items():
         sib = paper_dir / f"{stem}{suf}.md"
         if not sib.exists() or sib.resolve() in skip:
             continue
+        eff_updates = artifact_updates if role_key in ARTIFACT_ROLE_SUFFIX else updates
+        if not eff_updates:
+            continue
         raw = sib.read_text(encoding="utf-8")
-        patched = _upsert_frontmatter_scalars(raw, updates)
+        patched = _upsert_frontmatter_scalars(raw, eff_updates)
         if patched != raw:
             sib.write_text(patched, encoding="utf-8")
 
@@ -1211,11 +1411,66 @@ def _clear_matching_candidates_from_moc(
 
 def build_moc_links_cell(paper_dir: Path, stem: str) -> str:
     parts: list[str] = []
-    for role in ("brief", "notes", "advisor-qa"):
-        suffix = ROLE_SUFFIX[role]
+    for role in ("brief", "notes", "advisor-qa", "fulltext", "translation"):
+        suffix = ALL_ROLE_SUFFIX[role]
         if (paper_dir / f"{stem}{suffix}.md").exists():
             parts.append(f"[[{stem}{suffix}|{ROLE_LABEL[role]}]]")
+    if (paper_dir / f"{stem}.pdf").exists():
+        parts.append(f"[[{stem}.pdf|PDF]]")
     return " · ".join(parts) if parts else f"[[{stem}_Brief|简介]]"
+
+
+def _ensure_moc_section(moc_text: str, heading: str, table_header: str, marker: str) -> str:
+    if marker in moc_text:
+        return moc_text
+    block = f"\n\n{heading}\n\n{table_header}\n{marker}\n"
+    if CANDIDATE_TABLE_MARKER in moc_text:
+        idx = moc_text.find("## 待读候选文献队列")
+        if idx != -1:
+            return moc_text[:idx].rstrip() + block + "\n" + moc_text[idx:]
+    if USER_MARKER in moc_text:
+        before, after = moc_text.split(USER_MARKER, 1)
+        return f"{before.rstrip()}{block}\n---\n\n{USER_MARKER}{after}"
+    return f"{moc_text.rstrip()}{block}"
+
+
+def _split_md_table_row(row_line: str) -> list[str]:
+    """Split a Markdown table row into cells without splitting on `|` inside `[[...|...]]` or `\\|`."""
+    text = row_line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|"):
+        text = text[:-1]
+    cells: list[str] = []
+    cur: list[str] = []
+    bracket_depth = 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text):
+            cur.append(ch)
+            cur.append(text[i + 1])
+            i += 2
+            continue
+        if text[i : i + 2] == "[[":
+            bracket_depth += 1
+            cur.append("[[")
+            i += 2
+            continue
+        if text[i : i + 2] == "]]" and bracket_depth > 0:
+            bracket_depth -= 1
+            cur.append("]]")
+            i += 2
+            continue
+        if ch == "|" and bracket_depth == 0:
+            cells.append("".join(cur).strip())
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    cells.append("".join(cur).strip())
+    return cells
 
 
 def update_domain_moc(
@@ -1229,6 +1484,7 @@ def update_domain_moc(
     reviewer_decision: str,
     status: str,
     identity: PaperIdentity | None = None,
+    material_type: str = "",
 ) -> tuple[Path, str, int]:
     domains_dir = vault_path / folders["ai_domains"]
     domains_dir.mkdir(parents=True, exist_ok=True)
@@ -1238,7 +1494,24 @@ def update_domain_moc(
     safe_summary = summary.replace("|", "\\|").replace("\n", " ").strip() or "待补充定位"
     safe_verdict = reviewer_decision.replace("|", "\\|").replace("\n", " ").strip() or "-"
     links_cell = build_moc_links_cell(paper_dir, stem)
-    row = f"| {year or '-'} | {links_cell} | {safe_summary} | {safe_verdict} | {status or 'skimmed'} |"
+    zkey_cell = f"`{identity.zotero_key}`" if (identity and identity.zotero_key) else "-"
+    mat = (material_type or "").strip()
+
+    if mat == "pending-fulltext":
+        target_marker = PENDING_TABLE_MARKER
+        sec_heading = "## 待全文学术题录（不计入正式论文证据）"
+        sec_header = "| 年份 | 题录入口 | Zotero Key | 摘要线索与待查重点 | 状态 |\n| :--- | :--- | :--- | :--- | :--- |"
+        row = f"| {year or '-'} | {links_cell} | {zkey_cell} | {safe_summary} | {status or 'skimmed'} |"
+    elif mat == "engineering-doc":
+        target_marker = ENGINEERING_TABLE_MARKER
+        sec_heading = "## 工程文档与实测参考（与学术论文证据隔离）"
+        sec_header = "| 年份 | 工程文档入口 | Zotero Key | 核心定位与证据边界 | 状态 |\n| :--- | :--- | :--- | :--- | :--- |"
+        row = f"| {year or '-'} | {links_cell} | {zkey_cell} | {safe_summary} | {status or 'deep-read'} |"
+    else:
+        target_marker = MOC_TABLE_MARKER
+        sec_heading = "## 核心论文演进表（科研-现在就出发 自动维护）"
+        sec_header = "| 年份 | 论文文档入口 | 一句话核心定位 | 模拟审稿结论 | 状态 |\n| :--- | :--- | :--- | :--- | :--- |"
+        row = f"| {year or '-'} | {links_cell} | {safe_summary} | {safe_verdict} | {status or 'skimmed'} |"
 
     if not moc_path.exists():
         content = f"""---
@@ -1252,14 +1525,25 @@ tags:
 # {domain_name} · 领域知识地图（Domain MOC）
 
 > [!info] 领域一句话定位
-> 由「科研-现在就出发」自动建立的领域演进地图，随着你精读更多同方向论文逐步长成个人小综述。
+> 由「科研-现在就出发」自动建立的领域演进地图。学术论文、待全文题录与工程文档分区隔离，工程资料与待全文题录不计入正式学术论文证据数。
 
 ## 核心论文演进表（科研-现在就出发 自动维护）
 
 | 年份 | 论文文档入口 | 一句话核心定位 | 模拟审稿结论 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-{row}
-{MOC_TABLE_MARKER}
+{row + chr(10) if target_marker == MOC_TABLE_MARKER else ""}{MOC_TABLE_MARKER}
+
+## 待全文学术题录（不计入正式论文证据）
+
+| 年份 | 题录入口 | Zotero Key | 摘要线索与待查重点 | 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+{row + chr(10) if target_marker == PENDING_TABLE_MARKER else ""}{PENDING_TABLE_MARKER}
+
+## 工程文档与实测参考（与学术论文证据隔离）
+
+| 年份 | 工程文档入口 | Zotero Key | 核心定位与证据边界 | 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+{row + chr(10) if target_marker == ENGINEERING_TABLE_MARKER else ""}{ENGINEERING_TABLE_MARKER}
 
 ## 待读候选文献队列（科研-现在就出发 自动维护）
 
@@ -1280,39 +1564,95 @@ tags:
 
     existing = moc_path.read_text(encoding="utf-8")
     existing_cleared, cleared_count = _clear_matching_candidates_from_moc(existing, identity)
+    if target_marker != MOC_TABLE_MARKER:
+        existing_cleared = _ensure_moc_section(existing_cleared, sec_heading, sec_header, target_marker)
 
-    # Update existing row for the exact same stem in place (e.g., Brief -> Brief + Notes)
+    # Update existing row for the exact same stem inside managed MOC sections
+    # (never touching the Candidate queue or USER-NOTES-START human notes)
     stem_row_re = re.compile(
-        rf"^\|[^\n]*\[\[{re.escape(stem)}(?:_(?:Brief|Notes|AdvisorQA))?(?:\|[^\]]+)?\]\][^\n]*$",
+        rf"^\|[^\n]*\[\[{re.escape(stem)}(?:_(?:Brief|Notes|AdvisorQA|Fulltext|Translation))?(?:\.pdf)?(?:\|[^\]]+)?\]\][^\n]*$",
         flags=re.MULTILINE,
     )
-    match = stem_row_re.search(existing_cleared)
-    if match:
-        old_row = match.group(0)
-        old_cols = [c.strip() for c in old_row.strip("|").split("|")]
-        merged_summary = (
-            safe_summary
-            if summary.strip()
-            else (old_cols[2] if len(old_cols) > 2 and old_cols[2] else safe_summary)
-        )
-        merged_verdict = (
-            safe_verdict
-            if reviewer_decision.strip()
-            else (old_cols[3] if len(old_cols) > 3 and old_cols[3] else "-")
-        )
-        new_row = f"| {year or '-'} | {links_cell} | {merged_summary} | {merged_verdict} | {status or 'skimmed'} |"
-        if new_row == old_row and cleared_count == 0:
-            return moc_path, "already_linked", 0
-        updated = existing_cleared[: match.start()] + new_row + existing_cleared[match.end() :]
-        moc_path.write_text(updated, encoding="utf-8")
-        return moc_path, "updated", cleared_count
+    user_pos = existing_cleared.find(USER_MARKER)
+    managed_limit = user_pos if user_pos != -1 else len(existing_cleared)
 
-    if MOC_TABLE_MARKER in existing_cleared:
-        updated = existing_cleared.replace(MOC_TABLE_MARKER, f"{row}\n{MOC_TABLE_MARKER}", 1)
+    def _section_span(text: str, marker: str) -> tuple[int, int] | None:
+        m_pos = text.find(marker, 0, managed_limit)
+        if m_pos == -1:
+            return None
+        hdr_pos = text.rfind("\n## ", 0, m_pos)
+        sec_start = (hdr_pos + 1) if hdr_pos != -1 else 0
+        return sec_start, m_pos
+
+    target_span = _section_span(existing_cleared, target_marker)
+    if target_span is not None:
+        t_start, t_end = target_span
+        t_match = stem_row_re.search(existing_cleared, t_start, t_end)
+        if t_match:
+            old_row = t_match.group(0)
+            old_cols = _split_md_table_row(old_row)
+            if target_marker == MOC_TABLE_MARKER:
+                merged_summary = (
+                    safe_summary
+                    if summary.strip()
+                    else (old_cols[2] if len(old_cols) > 2 and old_cols[2] else safe_summary)
+                )
+                merged_verdict = (
+                    safe_verdict
+                    if reviewer_decision.strip()
+                    else (old_cols[3] if len(old_cols) > 3 and old_cols[3] else "-")
+                )
+                new_row = f"| {year or '-'} | {links_cell} | {merged_summary} | {merged_verdict} | {status or 'skimmed'} |"
+            else:
+                merged_summary = (
+                    safe_summary
+                    if summary.strip()
+                    else (old_cols[3] if len(old_cols) > 3 and old_cols[3] else safe_summary)
+                )
+                new_row = f"| {year or '-'} | {links_cell} | {zkey_cell} | {merged_summary} | {status or 'skimmed'} |"
+            if new_row == old_row and cleared_count == 0:
+                return moc_path, "already_linked", 0
+            updated = existing_cleared[: t_match.start()] + new_row + existing_cleared[t_match.end() :]
+            moc_path.write_text(updated, encoding="utf-8")
+            return moc_path, "updated", cleared_count
+
+    # If the stem previously lived in a different managed section (e.g. pending-fulltext -> academic-paper),
+    # migrate the row cleanly to the target section instead of corrupting the old section's table.
+    migrated_from_other = False
+    carried_summary = ""
+    for other_marker in (MOC_TABLE_MARKER, PENDING_TABLE_MARKER, ENGINEERING_TABLE_MARKER):
+        if other_marker == target_marker:
+            continue
+        o_span = _section_span(existing_cleared, other_marker)
+        if o_span is None:
+            continue
+        o_match = stem_row_re.search(existing_cleared, o_span[0], o_span[1])
+        if o_match:
+            old_cols = _split_md_table_row(o_match.group(0))
+            if other_marker == MOC_TABLE_MARKER and len(old_cols) > 2:
+                carried_summary = old_cols[2]
+            elif other_marker != MOC_TABLE_MARKER and len(old_cols) > 3:
+                carried_summary = old_cols[3]
+            cut_end = o_match.end()
+            if cut_end < len(existing_cleared) and existing_cleared[cut_end] == "\n":
+                cut_end += 1
+            existing_cleared = existing_cleared[: o_match.start()] + existing_cleared[cut_end:]
+            migrated_from_other = True
+            break
+
+    final_row = row
+    if migrated_from_other and not summary.strip() and carried_summary:
+        if target_marker == MOC_TABLE_MARKER:
+            final_row = f"| {year or '-'} | {links_cell} | {carried_summary} | {safe_verdict} | {status or 'skimmed'} |"
+        else:
+            final_row = f"| {year or '-'} | {links_cell} | {zkey_cell} | {carried_summary} | {status or ('deep-read' if mat == 'engineering-doc' else 'skimmed')} |"
+
+    if target_marker in existing_cleared:
+        updated = existing_cleared.replace(target_marker, f"{final_row}\n{target_marker}", 1)
     else:
-        updated = f"{existing_cleared.rstrip()}\n\n{row}\n{MOC_TABLE_MARKER}\n"
+        updated = f"{existing_cleared.rstrip()}\n\n{final_row}\n{target_marker}\n"
     moc_path.write_text(updated, encoding="utf-8")
-    return moc_path, "appended", cleared_count
+    return moc_path, ("updated" if migrated_from_other else "appended"), cleared_count
 
 
 def _emit_validation_failure(
@@ -1383,6 +1723,7 @@ def cmd_validate(args: argparse.Namespace) -> None:
             md_text,
             role=str(fm.get("doc_role") or args.role or ""),
             input_scope=str(fm.get("input_scope") or ""),
+            material_type=str(fm.get("material_type") or ""),
         )
         if style_errs:
             _emit_validation_failure(
@@ -1412,11 +1753,24 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
     fm, errs = validate_paper_frontmatter(raw_md, expected_role=args.role)
     if errs:
         _emit_validation_failure({args.role or "document": errs})
+    material_type = (getattr(args, "material_type", None) or str(fm.get("material_type") or "")).strip()
+    if material_type and material_type not in VALID_MATERIAL_TYPES:
+        _emit_validation_failure({"cli": [f"Invalid --material-type {material_type!r}."]})
+    if material_type in ("engineering-doc", "pending-fulltext") and fm.get("counted_as_academic_evidence") is True:
+        _emit_validation_failure(
+            {
+                args.role or "document": [
+                    f"Evidence isolation guardrail violated: material_type={material_type!r} MUST set "
+                    "counted_as_academic_evidence: false."
+                ]
+            }
+        )
     if not getattr(args, "no_style_lint", False):
         style_errs = validate_markdown_style_and_structure(
             raw_md,
             role=str(fm.get("doc_role") or args.role or ""),
             input_scope=str(fm.get("input_scope") or ""),
+            material_type=material_type,
         )
         if style_errs:
             _emit_validation_failure(
@@ -1428,15 +1782,47 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
         _emit_validation_failure(
             {"cli": [f"Flag '--zotero-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_uri!r}."]}
         )
+    if getattr(args, "zotero_pdf_uri", None) and not str(args.zotero_pdf_uri).startswith(("zotero://", "http://", "https://")):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-pdf-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_pdf_uri!r}."]}
+        )
+    if getattr(args, "zotero_key", None) and not normalize_zotero_key(args.zotero_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-key' must be an 8-char Zotero key, got {args.zotero_key!r}."]}
+        )
+    if getattr(args, "pdf_key", None) and not normalize_zotero_key(args.pdf_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--pdf-key' must be an 8-char Zotero PDF key, got {args.pdf_key!r}."]}
+        )
 
     role = str(fm["doc_role"])
-    incoming_id = extract_paper_identity(fm, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id)
-    requested_stem = _derive_requested_stem(args.stem, [fm], args.year)
-    final_stem, is_same_paper, disambig_from = resolve_paper_stem(
-        notes_root, requested_stem, incoming_id
+    incoming_id = extract_paper_identity(
+        fm,
+        cli_doi=args.doi,
+        cli_arxiv_id=args.arxiv_id,
+        cli_zotero_key=getattr(args, "zotero_key", None),
+        cli_pdf_key=getattr(args, "pdf_key", None),
     )
+    requested_stem = _derive_requested_stem(args.stem, [fm], args.year)
+    domain_raw = args.domain or fm.get("domain")
 
-    paper_dir = notes_root / final_stem
+    # Vault-wide Zotero SSOT reuse: never duplicate an existing `zotero_key` across directories
+    existing_z_hit = (
+        find_existing_paper_dir_by_zotero_key(notes_root, incoming_id.zotero_key)
+        if incoming_id.zotero_key
+        else None
+    )
+    if existing_z_hit is not None:
+        paper_dir, final_stem = existing_z_hit
+        is_same_paper = True
+        disambig_from = None
+    else:
+        target_base = resolve_target_notes_base(notes_root, str(domain_raw or ""), material_type)
+        final_stem, is_same_paper, disambig_from = resolve_paper_stem(
+            target_base, requested_stem, incoming_id
+        )
+        paper_dir = target_base / final_stem
+
     effective_status = resolve_lifecycle_status(
         role=role,
         raw_status=str(fm.get("status") or ""),
@@ -1451,10 +1837,29 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
         scalar_updates["pdf_file"] = str(args.pdf_file)
     if getattr(args, "zotero_uri", None) is not None:
         scalar_updates["zotero_uri"] = str(args.zotero_uri)
+    elif incoming_id.zotero_key and not fm.get("zotero_uri"):
+        scalar_updates["zotero_uri"] = f"zotero://select/library/items/{incoming_id.zotero_key}"
+    if getattr(args, "zotero_pdf_uri", None) is not None:
+        scalar_updates["zotero_pdf_uri"] = str(args.zotero_pdf_uri)
+    elif incoming_id.pdf_key and not fm.get("zotero_pdf_uri"):
+        scalar_updates["zotero_pdf_uri"] = f"zotero://open-pdf/library/items/{incoming_id.pdf_key}"
+    if incoming_id.zotero_key:
+        scalar_updates["zotero_key"] = incoming_id.zotero_key
+    if incoming_id.pdf_key:
+        scalar_updates["pdf_key"] = incoming_id.pdf_key
+    if material_type:
+        scalar_updates["material_type"] = material_type
+    if getattr(args, "fulltext_file", None) is not None:
+        scalar_updates["fulltext_file"] = str(args.fulltext_file)
+    if getattr(args, "translation_file", None) is not None:
+        scalar_updates["translation_file"] = str(args.translation_file)
 
     final_md = rewrite_stem_references(raw_md, requested_stem, final_stem)
     final_md = _upsert_frontmatter_scalars(final_md, scalar_updates)
-    target_path = paper_dir / f"{final_stem}{ROLE_SUFFIX[role]}.md"
+    _, post_errs = validate_paper_frontmatter(final_md, expected_role=role)
+    if post_errs:
+        _emit_validation_failure({role: post_errs})
+    target_path = paper_dir / f"{final_stem}{ALL_ROLE_SUFFIX[role]}.md"
 
     preserved = write_note_safely(
         target_path, final_md, allow_preserve_user_notes=is_same_paper
@@ -1462,7 +1867,6 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
     if is_same_paper:
         _sync_sibling_metadata(paper_dir, final_stem, scalar_updates, skip_paths={target_path})
 
-    domain_raw = args.domain or fm.get("domain")
     moc_info = None
     if domain_raw and not args.no_moc:
         domain_clean = strip_wikilink(str(domain_raw))
@@ -1478,6 +1882,7 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
                 reviewer_decision=str(fm.get("reviewer_decision") or ""),
                 status=effective_status,
                 identity=incoming_id,
+                material_type=material_type,
             )
             moc_info = {
                 "path": str(moc_path),
@@ -1491,6 +1896,7 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
                 "status": "ok",
                 "role": role,
                 "effective_status": effective_status,
+                "material_type": material_type or "academic-paper",
                 "stem": final_stem,
                 "disambiguated_from": disambig_from,
                 "identity": dataclasses.asdict(incoming_id),
@@ -1526,15 +1932,33 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     if yaml_errors:
         _emit_validation_failure(yaml_errors)
 
+    material_type = (
+        getattr(args, "material_type", None)
+        or str(fm_notes.get("material_type") or fm_brief.get("material_type") or "")
+    ).strip()
+    if material_type and material_type not in VALID_MATERIAL_TYPES:
+        _emit_validation_failure({"cli": [f"Invalid --material-type {material_type!r}."]})
+    if material_type in ("engineering-doc", "pending-fulltext"):
+        iso_errs = {
+            k: [
+                f"Evidence isolation guardrail violated: material_type={material_type!r} MUST set "
+                "counted_as_academic_evidence: false."
+            ]
+            for k, f_obj in [("brief", fm_brief), ("notes", fm_notes), ("advisor_qa", fm_qa)]
+            if f_obj.get("counted_as_academic_evidence") is True
+        }
+        if iso_errs:
+            _emit_validation_failure(iso_errs)
+
     if not getattr(args, "no_style_lint", False):
         s_brief = validate_markdown_style_and_structure(
-            brief_md, role="brief", input_scope=str(fm_brief.get("input_scope") or "")
+            brief_md, role="brief", input_scope=str(fm_brief.get("input_scope") or ""), material_type=material_type
         )
         s_notes = validate_markdown_style_and_structure(
-            notes_md, role="notes", input_scope=str(fm_notes.get("input_scope") or "")
+            notes_md, role="notes", input_scope=str(fm_notes.get("input_scope") or ""), material_type=material_type
         )
         s_qa = validate_markdown_style_and_structure(
-            qa_md, role="advisor-qa", input_scope=str(fm_qa.get("input_scope") or "")
+            qa_md, role="advisor-qa", input_scope=str(fm_qa.get("input_scope") or ""), material_type=material_type
         )
         style_errors = {
             k: v
@@ -1570,9 +1994,27 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
 
     incoming_id = merge_identities(
         [
-            extract_paper_identity(fm_brief, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id),
-            extract_paper_identity(fm_notes, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id),
-            extract_paper_identity(fm_qa, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id),
+            extract_paper_identity(
+                fm_brief,
+                cli_doi=args.doi,
+                cli_arxiv_id=args.arxiv_id,
+                cli_zotero_key=getattr(args, "zotero_key", None),
+                cli_pdf_key=getattr(args, "pdf_key", None),
+            ),
+            extract_paper_identity(
+                fm_notes,
+                cli_doi=args.doi,
+                cli_arxiv_id=args.arxiv_id,
+                cli_zotero_key=getattr(args, "zotero_key", None),
+                cli_pdf_key=getattr(args, "pdf_key", None),
+            ),
+            extract_paper_identity(
+                fm_qa,
+                cli_doi=args.doi,
+                cli_arxiv_id=args.arxiv_id,
+                cli_zotero_key=getattr(args, "zotero_key", None),
+                cli_pdf_key=getattr(args, "pdf_key", None),
+            ),
         ]
     )
 
@@ -1580,13 +2022,36 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
         _emit_validation_failure(
             {"cli": [f"Flag '--zotero-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_uri!r}."]}
         )
+    if getattr(args, "zotero_pdf_uri", None) and not str(args.zotero_pdf_uri).startswith(("zotero://", "http://", "https://")):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-pdf-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_pdf_uri!r}."]}
+        )
+    if getattr(args, "zotero_key", None) and not normalize_zotero_key(args.zotero_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--zotero-key' must be an 8-char Zotero key, got {args.zotero_key!r}."]}
+        )
+    if getattr(args, "pdf_key", None) and not normalize_zotero_key(args.pdf_key):
+        _emit_validation_failure(
+            {"cli": [f"Flag '--pdf-key' must be an 8-char Zotero PDF key, got {args.pdf_key!r}."]}
+        )
 
     requested_stem = _derive_requested_stem(args.stem, [fm_brief, fm_notes, fm_qa], args.year)
-    final_stem, is_same_paper, disambig_from = resolve_paper_stem(
-        notes_root, requested_stem, incoming_id
+    domain_raw = args.domain or fm_brief.get("domain") or fm_notes.get("domain")
+    existing_z_hit = (
+        find_existing_paper_dir_by_zotero_key(notes_root, incoming_id.zotero_key)
+        if incoming_id.zotero_key
+        else None
     )
-
-    paper_dir = notes_root / final_stem
+    if existing_z_hit is not None:
+        paper_dir, final_stem = existing_z_hit
+        is_same_paper = True
+        disambig_from = None
+    else:
+        target_base = resolve_target_notes_base(notes_root, str(domain_raw or ""), material_type)
+        final_stem, is_same_paper, disambig_from = resolve_paper_stem(
+            target_base, requested_stem, incoming_id
+        )
+        paper_dir = target_base / final_stem
     raw_bundle_status = next(
         (
             str(x)
@@ -1609,6 +2074,18 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
         scalar_updates["pdf_file"] = str(args.pdf_file)
     if getattr(args, "zotero_uri", None) is not None:
         scalar_updates["zotero_uri"] = str(args.zotero_uri)
+    elif incoming_id.zotero_key and not fm_brief.get("zotero_uri"):
+        scalar_updates["zotero_uri"] = f"zotero://select/library/items/{incoming_id.zotero_key}"
+    if getattr(args, "zotero_pdf_uri", None) is not None:
+        scalar_updates["zotero_pdf_uri"] = str(args.zotero_pdf_uri)
+    elif incoming_id.pdf_key and not fm_brief.get("zotero_pdf_uri"):
+        scalar_updates["zotero_pdf_uri"] = f"zotero://open-pdf/library/items/{incoming_id.pdf_key}"
+    if incoming_id.zotero_key:
+        scalar_updates["zotero_key"] = incoming_id.zotero_key
+    if incoming_id.pdf_key:
+        scalar_updates["pdf_key"] = incoming_id.pdf_key
+    if material_type:
+        scalar_updates["material_type"] = material_type
 
     brief_md = _upsert_frontmatter_scalars(rewrite_stem_references(brief_md, requested_stem, final_stem), scalar_updates)
     notes_md = _upsert_frontmatter_scalars(rewrite_stem_references(notes_md, requested_stem, final_stem), scalar_updates)
@@ -1622,7 +2099,6 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     notes_preserved = write_note_safely(notes_path, notes_md, allow_preserve_user_notes=is_same_paper)
     qa_preserved = write_note_safely(qa_path, qa_md, allow_preserve_user_notes=is_same_paper)
 
-    domain_raw = args.domain or fm_brief.get("domain") or fm_notes.get("domain")
     moc_info = None
     if domain_raw and not args.no_moc:
         domain_clean = strip_wikilink(str(domain_raw))
@@ -1639,6 +2115,7 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
                 reviewer_decision=str(fm_notes.get("reviewer_decision") or ""),
                 status=effective_status,
                 identity=incoming_id,
+                material_type=material_type,
             )
             moc_info = {
                 "path": str(moc_path),
@@ -1680,7 +2157,7 @@ def resolve_qa_note_path(notes_root: Path, note_ref: str) -> Path:
         return ref_path
 
     stem = ref_path.stem if ref_path.suffix == ".md" else note_ref
-    clean_stem = re.sub(r"_(Brief|Notes|AdvisorQA)$", "", stem)
+    clean_stem = re.sub(r"_(Brief|Notes|AdvisorQA|Fulltext|Translation)$", "", stem)
 
     candidates = [
         notes_root / clean_stem / f"{clean_stem}_AdvisorQA.md",
@@ -1689,6 +2166,10 @@ def resolve_qa_note_path(notes_root: Path, note_ref: str) -> Path:
     for cand in candidates:
         if cand.exists():
             return cand
+    if notes_root.exists():
+        found = next(notes_root.rglob(f"{clean_stem}_AdvisorQA.md"), None)
+        if found:
+            return found
     return candidates[0]
 
 
@@ -1850,11 +2331,13 @@ tags:
 
 
 def cmd_list_domain(args: argparse.Namespace) -> None:
-    """List all read paper bundles belonging to a domain (supports Stage 4 cross-paper synthesis)."""
+    """List all read paper bundles belonging to a domain (with academic vs engineering evidence isolation)."""
     vault_path, folders = load_config(args.vault)
     notes_root = vault_path / folders["ai_notes"]
     target_domain = sanitize_slug(strip_wikilink(args.domain)).lower()
     raw_domain_low = strip_wikilink(args.domain).lower()
+    mat_filter = (getattr(args, "material_type", None) or "").strip()
+    academic_only = bool(getattr(args, "academic_only", False))
 
     papers: dict[str, dict[str, Any]] = {}
     if notes_root.exists():
@@ -1864,9 +2347,12 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
             except Exception:
                 continue
             doc_domain = strip_wikilink(str(fm.get("domain") or ""))
-            if not doc_domain:
-                continue
-            if doc_domain.lower() != raw_domain_low and sanitize_slug(doc_domain).lower() != target_domain:
+            sec_domains = [strip_wikilink(str(d)) for d in (fm.get("secondary_domains") or []) if str(d).strip()]
+            all_doms = [doc_domain] + sec_domains
+            if not any(
+                d and (d.lower() == raw_domain_low or sanitize_slug(d).lower() == target_domain)
+                for d in all_doms
+            ):
                 continue
             stem = str(fm.get("paper_id") or md_path.parent.name)
             entry = papers.setdefault(
@@ -1875,28 +2361,57 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
                     "stem": stem,
                     "title": "",
                     "year": fm.get("year") or 0,
+                    "zotero_key": "",
+                    "pdf_key": "",
                     "doi": "",
                     "arxiv_id": "",
+                    "material_type": "",
+                    "counted_as_academic_evidence": None,
+                    "is_secondary_domain": doc_domain.lower() != raw_domain_low and sanitize_slug(doc_domain).lower() != target_domain,
                     "input_scope": "",
                     "reviewer_decision": "",
                     "files": {},
                 },
             )
             role = str(fm.get("doc_role") or "")
-            if role in ROLE_SUFFIX:
+            if role in ALL_ROLE_SUFFIX:
                 entry["files"][role] = str(md_path)
-            if not entry["title"] or role == "brief":
+            if not entry["title"] or role in ("brief", "notes"):
                 entry["title"] = str(fm.get("title") or entry["title"])
+            if fm.get("zotero_key"):
+                entry["zotero_key"] = str(fm["zotero_key"]).upper()
+            if fm.get("pdf_key"):
+                entry["pdf_key"] = str(fm["pdf_key"]).upper()
             if fm.get("doi"):
                 entry["doi"] = str(fm["doi"])
             if fm.get("arxiv_id"):
                 entry["arxiv_id"] = str(fm["arxiv_id"])
+            if fm.get("material_type"):
+                entry["material_type"] = str(fm["material_type"])
+            if isinstance(fm.get("counted_as_academic_evidence"), bool):
+                entry["counted_as_academic_evidence"] = fm["counted_as_academic_evidence"]
             if fm.get("input_scope"):
                 entry["input_scope"] = str(fm["input_scope"])
             if fm.get("reviewer_decision"):
                 entry["reviewer_decision"] = str(fm["reviewer_decision"])
 
-    ordered = sorted(papers.values(), key=lambda x: (int(x.get("year") or 0), x["stem"]), reverse=True)
+    for entry in papers.values():
+        if not entry["material_type"]:
+            entry["material_type"] = "academic-paper"
+        if entry["counted_as_academic_evidence"] is None:
+            entry["counted_as_academic_evidence"] = entry["material_type"] == "academic-paper"
+
+    all_ordered = sorted(papers.values(), key=lambda x: (int(x.get("year") or 0), x["stem"]), reverse=True)
+    academic_cnt = sum(1 for p in all_ordered if p["material_type"] == "academic-paper")
+    pending_cnt = sum(1 for p in all_ordered if p["material_type"] == "pending-fulltext")
+    eng_cnt = sum(1 for p in all_ordered if p["material_type"] == "engineering-doc")
+
+    ordered = all_ordered
+    if academic_only:
+        ordered = [p for p in ordered if p["counted_as_academic_evidence"]]
+    elif mat_filter:
+        ordered = [p for p in ordered if p["material_type"] == mat_filter]
+
     moc_path = vault_path / folders["ai_domains"] / f"{sanitize_slug(strip_wikilink(args.domain))}.md"
     print(
         json.dumps(
@@ -1906,6 +2421,11 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
                 "moc_exists": moc_path.exists(),
                 "moc_path": str(moc_path),
                 "paper_count": len(ordered),
+                "evidence_breakdown": {
+                    "academic_paper": academic_cnt,
+                    "pending_fulltext": pending_cnt,
+                    "engineering_doc": eng_cnt,
+                },
                 "papers": ordered,
             },
             ensure_ascii=False,
@@ -2556,7 +3076,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
         for f in vault_path.rglob("*"):
             if not f.is_file() or any(part.startswith(".") for part in f.relative_to(vault_path).parts):
                 continue
-            if f.suffix in {".md", ".base", ".canvas"}:
+            if f.suffix.lower() in {".md", ".base", ".canvas", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}:
                 known_targets.add(f.stem.lower())
                 known_targets.add(f.name.lower())
                 rel_no_ext = f.relative_to(vault_path).with_suffix("").as_posix().lower()
@@ -2566,9 +3086,12 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                     scannable_md.append(f)
 
     broken_links: list[dict[str, str]] = []
+    broken_images: list[dict[str, str]] = []
     yaml_warnings: list[dict[str, str]] = []
     style_warnings: list[dict[str, Any]] = []
+    zotero_key_folders: dict[str, set[str]] = {}
     wikilink_re = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
+    md_img_re = re.compile(r"!\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)")
 
     ai_lint_prefixes = tuple(
         p.rstrip("/") + "/"
@@ -2600,21 +3123,48 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
             except ValidationError as exc:
                 yaml_warnings.append({"file": rel_str, "error": str(exc)})
 
+        if fm_cur:
+            zk = normalize_zotero_key(fm_cur.get("zotero_key"))
+            if zk and rel_str.startswith(folders["ai_notes"].rstrip("/") + "/"):
+                folder_rel = md_file.parent.relative_to(vault_path).as_posix()
+                zotero_key_folders.setdefault(zk, set()).add(folder_rel)
+            if (
+                rel_str.startswith(folders["ai_notes"].rstrip("/") + "/")
+                and str(fm_cur.get("material_type") or "") in ("engineering-doc", "pending-fulltext")
+                and fm_cur.get("counted_as_academic_evidence") is True
+            ):
+                yaml_warnings.append(
+                    {
+                        "file": rel_str,
+                        "error": (
+                            f"Evidence isolation guardrail violated: material_type={fm_cur.get('material_type')!r} "
+                            "must set counted_as_academic_evidence: false."
+                        ),
+                    }
+                )
+
+        raw_tags = fm_cur.get("tags") if isinstance(fm_cur.get("tags"), list) else []
+        is_legacy_migrated = any(str(t).strip() == "migrated-from-legacy" for t in raw_tags)
+
         if (
             rel_str.startswith(ai_lint_prefixes)
             and not md_file.name.upper().startswith("README")
             and str(fm_cur.get("type") or "") != "folder-guide"
+            and not is_legacy_migrated
         ):
             inferred_role = str(fm_cur.get("doc_role") or "")
             if not inferred_role and str(fm_cur.get("type") or "") == "concept":
                 inferred_role = "concept"
-            s_errs = validate_markdown_style_and_structure(
-                raw_txt,
-                role=inferred_role or None,
-                input_scope=str(fm_cur.get("input_scope") or ""),
-            )
-            if s_errs:
-                style_warnings.append({"file": rel_str, "errors": s_errs})
+            inferred_mat = str(fm_cur.get("material_type") or "")
+            if inferred_role not in ARTIFACT_ROLE_SUFFIX:
+                s_errs = validate_markdown_style_and_structure(
+                    raw_txt,
+                    role=inferred_role or None,
+                    input_scope=str(fm_cur.get("input_scope") or ""),
+                    material_type=inferred_mat,
+                )
+                if s_errs:
+                    style_warnings.append({"file": rel_str, "errors": s_errs})
 
         # Strip frontmatter before scanning body links, or scan non-code body:
         # Note: in Brief/Notes frontmatter, sibling links like notes_link: "[[Stem_Notes]]" might point to
@@ -2631,6 +3181,22 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 continue
             if target.lower() not in known_targets:
                 broken_links.append({"file": rel_str, "missing_target": target})
+        for im in md_img_re.finditer(clean_body):
+            img_ref = (im.group(1) or im.group(2) or "").strip()
+            if not img_ref or img_ref.startswith(("http://", "https://", "data:")):
+                continue
+            resolved_img = (md_file.parent / img_ref).resolve()
+            if not resolved_img.is_file():
+                decoded_ref = unquote(img_ref)
+                resolved_img = (md_file.parent / decoded_ref).resolve()
+            if not resolved_img.is_file():
+                broken_images.append({"file": rel_str, "missing_image": img_ref})
+
+    dup_zotero_keys = [
+        {"zotero_key": zk, "folders": sorted(fset)}
+        for zk, fset in sorted(zotero_key_folders.items())
+        if len(fset) > 1
+    ]
 
     print(
         json.dumps(
@@ -2658,6 +3224,10 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                     "style_warnings": style_warnings[:20],
                     "broken_wikilink_count": len(broken_links),
                     "broken_wikilinks": broken_links[:30],
+                    "broken_image_count": len(broken_images),
+                    "broken_images": broken_images[:30],
+                    "duplicate_zotero_key_count": len(dup_zotero_keys),
+                    "duplicate_zotero_keys": dup_zotero_keys[:20],
                 },
             },
             ensure_ascii=False,
@@ -2703,7 +3273,7 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
         except Exception:
             continue
         role = str(fm.get("doc_role") or "")
-        if role not in ROLE_SUFFIX:
+        if role not in ALL_ROLE_SUFFIX:
             continue
 
         stem = str(fm.get("paper_id") or md_path.parent.name)
@@ -2715,6 +3285,13 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
                 "short_title": "",
                 "year": 0,
                 "domain": "",
+                "secondary_domains": [],
+                "material_type": "",
+                "counted_as_academic_evidence": None,
+                "zotero_key": "",
+                "pdf_key": "",
+                "zotero_collection": "",
+                "zotero_sync_status": "",
                 "raw_statuses": [],
                 "has_full_notes": False,
                 "reading_priority": "",
@@ -2725,7 +3302,12 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
                 "doi": "",
                 "arxiv_id": "",
                 "pdf_file": "",
+                "fulltext_file": "",
+                "translation_file": "",
+                "translation_status": "",
                 "zotero_uri": "",
+                "zotero_pdf_uri": "",
+                "source_pdf_sha256": "",
                 "tags": [],
                 "files": {},
                 "_bibtex": [],
@@ -2733,15 +3315,34 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
             },
         )
         entry["files"][role] = str(md_path)
-        if not entry["title"] or role == "brief":
+        if (md_path.parent / f"{stem}.pdf").is_file():
+            entry["files"]["pdf"] = str(md_path.parent / f"{stem}.pdf")
+        if not entry["title"] or role in ("brief", "notes"):
             entry["title"] = str(fm.get("title") or entry["title"])
         if not entry["short_title"] or role == "brief":
             entry["short_title"] = str(fm.get("short_title") or entry["short_title"])
         if isinstance(fm.get("year"), int) and fm["year"] > int(entry["year"] or 0):
             entry["year"] = fm["year"]
         doc_dom = strip_wikilink(str(fm.get("domain") or ""))
-        if doc_dom and (not entry["domain"] or role == "brief"):
+        if doc_dom and (not entry["domain"] or role in ("brief", "notes")):
             entry["domain"] = doc_dom
+        if isinstance(fm.get("secondary_domains"), list):
+            for sd in fm["secondary_domains"]:
+                sd_clean = strip_wikilink(str(sd))
+                if sd_clean and sd_clean not in entry["secondary_domains"]:
+                    entry["secondary_domains"].append(sd_clean)
+        if fm.get("material_type") and not entry["material_type"]:
+            entry["material_type"] = str(fm["material_type"])
+        if isinstance(fm.get("counted_as_academic_evidence"), bool) and entry["counted_as_academic_evidence"] is None:
+            entry["counted_as_academic_evidence"] = fm["counted_as_academic_evidence"]
+        if fm.get("zotero_key") and not entry["zotero_key"]:
+            entry["zotero_key"] = normalize_zotero_key(fm["zotero_key"])
+        if fm.get("pdf_key") and not entry["pdf_key"]:
+            entry["pdf_key"] = normalize_zotero_key(fm["pdf_key"])
+        if fm.get("zotero_collection") and not entry["zotero_collection"]:
+            entry["zotero_collection"] = str(fm["zotero_collection"])
+        if fm.get("zotero_sync_status") and not entry["zotero_sync_status"]:
+            entry["zotero_sync_status"] = str(fm["zotero_sync_status"])
         if fm.get("status"):
             entry["raw_statuses"].append(str(fm["status"]).strip().lower())
         if role == "notes" and str(fm.get("input_scope") or "") != "abstract-only":
@@ -2762,8 +3363,18 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
             entry["arxiv_id"] = normalize_arxiv(str(fm["arxiv_id"]))[1]
         if fm.get("pdf_file") and not entry["pdf_file"]:
             entry["pdf_file"] = str(fm["pdf_file"])
+        if fm.get("fulltext_file") and not entry["fulltext_file"]:
+            entry["fulltext_file"] = str(fm["fulltext_file"])
+        if fm.get("translation_file") and not entry["translation_file"]:
+            entry["translation_file"] = str(fm["translation_file"])
+        if fm.get("translation_status") and not entry["translation_status"]:
+            entry["translation_status"] = str(fm["translation_status"])
         if fm.get("zotero_uri") and not entry["zotero_uri"]:
             entry["zotero_uri"] = str(fm["zotero_uri"])
+        if fm.get("zotero_pdf_uri") and not entry["zotero_pdf_uri"]:
+            entry["zotero_pdf_uri"] = str(fm["zotero_pdf_uri"])
+        if fm.get("source_pdf_sha256") and not entry["source_pdf_sha256"]:
+            entry["source_pdf_sha256"] = str(fm["source_pdf_sha256"])
         if isinstance(fm.get("tags"), list):
             for tg in fm["tags"]:
                 if str(tg) not in entry["tags"]:
@@ -2775,11 +3386,16 @@ def _scan_vault_papers(notes_root: Path) -> list[dict[str, Any]]:
                 entry["_bibtex"] = bibs + entry["_bibtex"]
             else:
                 entry["_bibtex"].extend(bibs)
-        entry["_search_parts"].append(raw_txt)
+        if role not in ARTIFACT_ROLE_SUFFIX:
+            entry["_search_parts"].append(raw_txt)
 
     all_roles = ("brief", "notes", "advisor-qa")
     results: list[dict[str, Any]] = []
     for stem, rec in grouped.items():
+        if not rec["material_type"]:
+            rec["material_type"] = "academic-paper"
+        if rec["counted_as_academic_evidence"] is None:
+            rec["counted_as_academic_evidence"] = rec["material_type"] == "academic-paper"
         raw_st = rec.pop("raw_statuses")
         has_full = rec.pop("has_full_notes")
         if "dropped" in raw_st:
@@ -2819,21 +3435,35 @@ def _filter_scanned_papers(
     input_scope: str | None = None,
     keyword: str | None = None,
     stems: list[str] | None = None,
+    material_type: str | None = None,
+    zotero_key: str | None = None,
+    academic_only: bool = False,
 ) -> list[dict[str, Any]]:
     dom_raw = strip_wikilink(domain).lower() if domain else ""
     dom_slug = sanitize_slug(strip_wikilink(domain)).lower() if domain else ""
     prios = {p.strip().upper() for p in (priority or "").split(",") if p.strip()}
     statuses = {s.strip().lower() for s in (status or "").split(",") if s.strip()}
     stem_set = {s.strip() for s in (stems or []) if s.strip()}
+    mat_types = {m.strip().lower() for m in (material_type or "").split(",") if m.strip()}
+    zk_filter = normalize_zotero_key(zotero_key) if zotero_key else ""
     kw_low = (keyword or "").strip().lower()
 
     matched: list[dict[str, Any]] = []
     for p in papers:
         if stem_set and p["stem"] not in stem_set:
             continue
+        if zk_filter and (p.get("zotero_key") or "").upper() != zk_filter:
+            continue
+        if academic_only and not p.get("counted_as_academic_evidence", False):
+            continue
+        if mat_types and (p.get("material_type") or "academic-paper").lower() not in mat_types:
+            continue
         if dom_raw:
-            p_dom = (p.get("domain") or "").lower()
-            if p_dom != dom_raw and sanitize_slug(p_dom).lower() != dom_slug:
+            p_doms = [p.get("domain") or ""] + list(p.get("secondary_domains") or [])
+            if not any(
+                d.lower() == dom_raw or sanitize_slug(d).lower() == dom_slug
+                for d in p_doms if d
+            ):
                 continue
         if prios and (p.get("reading_priority") or "") not in prios:
             continue
@@ -2852,7 +3482,7 @@ def _filter_scanned_papers(
 
 
 def cmd_query_papers(args: argparse.Namespace) -> None:
-    """Filter and search papers across the vault by priority, status, missing role, domain, or keyword."""
+    """Filter and search papers across the vault by priority, status, missing role, domain, material type, Zotero key, or keyword."""
     vault_path, folders = load_config(args.vault)
     notes_root = vault_path / folders["ai_notes"]
     all_papers = _scan_vault_papers(notes_root)
@@ -2865,6 +3495,9 @@ def cmd_query_papers(args: argparse.Namespace) -> None:
         has_role=args.has_role,
         input_scope=args.input_scope,
         keyword=args.keyword,
+        material_type=getattr(args, "material_type", None),
+        zotero_key=getattr(args, "zotero_key", None),
+        academic_only=bool(getattr(args, "academic_only", False)),
     )
     public_rows: list[dict[str, Any]] = []
     for p in matched[: max(1, args.limit)]:
@@ -2897,6 +3530,8 @@ def cmd_export_bib(args: argparse.Namespace) -> None:
         priority=args.priority,
         status=args.status,
         stems=args.stems,
+        material_type=getattr(args, "material_type", None),
+        academic_only=bool(getattr(args, "academic_only", False)),
     )
 
     seen_identities: list[PaperIdentity] = []
@@ -2913,6 +3548,7 @@ def cmd_export_bib(args: argparse.Namespace) -> None:
             continue
         ax_base, ax_raw = normalize_arxiv(p.get("arxiv_id") or p.get("doi"))
         pid = PaperIdentity(
+            zotero_key=normalize_zotero_key(p.get("zotero_key")),
             doi=normalize_doi(p.get("doi")),
             arxiv_base=ax_base,
             arxiv_raw=ax_raw,
@@ -2977,23 +3613,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_val = sub.add_parser("validate", help="Pre-validate a paper, concept, or baseline-spec markdown file without writing.")
     p_val.add_argument("--file", required=True, help="Path to markdown file.")
-    p_val.add_argument("--role", choices=["brief", "notes", "advisor-qa", "concept", "baseline-spec"], help="Expected doc_role.")
+    p_val.add_argument("--role", choices=["brief", "notes", "advisor-qa", "fulltext", "translation", "concept", "baseline-spec"], help="Expected doc_role.")
     p_val.set_defaults(func=cmd_validate)
 
     p_doc = sub.add_parser(
         "save-doc",
-        help="Validate and save a single paper document (_Brief, _Notes, or _AdvisorQA) with identity disambiguation.",
+        help="Validate and save a single paper document (_Brief, _Notes, _AdvisorQA, _Fulltext, or _Translation) with Zotero SSOT & identity disambiguation.",
     )
     p_doc.add_argument("--file", required=True, help="Path to paper markdown file.")
-    p_doc.add_argument("--role", choices=["brief", "notes", "advisor-qa"], help="Expected doc_role (auto-read from YAML if omitted).")
+    p_doc.add_argument("--role", choices=["brief", "notes", "advisor-qa", "fulltext", "translation"], help="Expected doc_role (auto-read from YAML if omitted).")
     p_doc.add_argument("--stem", help="Paper stem (e.g. 2025-Smith-RobustMPC).")
     p_doc.add_argument("--doi", help="Optional DOI for paper identity disambiguation.")
     p_doc.add_argument("--arxiv-id", help="Optional arXiv ID for paper identity disambiguation.")
+    p_doc.add_argument("--zotero-key", help="Optional 8-char Zotero parent item key (authoritative SSOT).")
+    p_doc.add_argument("--pdf-key", help="Optional 8-char Zotero PDF attachment key.")
     p_doc.add_argument("--year", help="Publication year fallback.")
-    p_doc.add_argument("--domain", help="Domain name for MOC linking.")
+    p_doc.add_argument("--domain", help="Domain name for MOC linking & dual-dimension directory.")
+    p_doc.add_argument("--material-type", choices=["academic-paper", "pending-fulltext", "engineering-doc"], help="Dimension-2 material nature (enables dual-dimension folder + MOC isolation).")
     p_doc.add_argument("--status", choices=sorted(CANONICAL_PAPER_STATUSES), help="Explicitly set canonical paper lifecycle status.")
     p_doc.add_argument("--pdf-file", help="Optional local PDF path or Obsidian wikilink to record in frontmatter.")
+    p_doc.add_argument("--fulltext-file", help="Optional archived MinerU fulltext wikilink to record in frontmatter.")
+    p_doc.add_argument("--translation-file", help="Optional archived Chinese translation wikilink to record in frontmatter.")
     p_doc.add_argument("--zotero-uri", help="Optional zotero:// select URI to record in frontmatter.")
+    p_doc.add_argument("--zotero-pdf-uri", help="Optional zotero:// open-pdf URI to record in frontmatter.")
     p_doc.add_argument("--moc-summary", help="One-line positioning for Domain MOC table.")
     p_doc.add_argument("--no-moc", action="store_true", help="Skip updating Domain MOC.")
     p_doc.set_defaults(func=cmd_save_doc)
@@ -3008,11 +3650,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_bundle.add_argument("--stem", help="Paper stem (e.g. 2025-Smith-RobustMPC).")
     p_bundle.add_argument("--doi", help="Optional DOI for paper identity disambiguation.")
     p_bundle.add_argument("--arxiv-id", help="Optional arXiv ID for paper identity disambiguation.")
+    p_bundle.add_argument("--zotero-key", help="Optional 8-char Zotero parent item key (authoritative SSOT).")
+    p_bundle.add_argument("--pdf-key", help="Optional 8-char Zotero PDF attachment key.")
     p_bundle.add_argument("--year", help="Publication year fallback.")
-    p_bundle.add_argument("--domain", help="Domain name for MOC linking.")
+    p_bundle.add_argument("--domain", help="Domain name for MOC linking & dual-dimension directory.")
+    p_bundle.add_argument("--material-type", choices=["academic-paper", "pending-fulltext", "engineering-doc"], help="Dimension-2 material nature.")
     p_bundle.add_argument("--status", choices=sorted(CANONICAL_PAPER_STATUSES), help="Explicitly set canonical paper lifecycle status.")
     p_bundle.add_argument("--pdf-file", help="Optional local PDF path or Obsidian wikilink to record in frontmatter.")
     p_bundle.add_argument("--zotero-uri", help="Optional zotero:// select URI to record in frontmatter.")
+    p_bundle.add_argument("--zotero-pdf-uri", help="Optional zotero:// open-pdf URI to record in frontmatter.")
     p_bundle.add_argument("--moc-summary", help="One-line positioning for Domain MOC table.")
     p_bundle.add_argument("--no-moc", action="store_true", help="Skip updating Domain MOC.")
     p_bundle.set_defaults(func=cmd_save_bundle)
@@ -3031,6 +3677,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="List all read papers in a domain to drive Stage 4 cross-paper gap synthesis.",
     )
     p_list.add_argument("--domain", required=True, help="Target domain name.")
+    p_list.add_argument("--material-type", choices=["academic-paper", "pending-fulltext", "engineering-doc"], help="Filter by Dimension-2 material nature.")
+    p_list.add_argument("--academic-only", action="store_true", help="Return ONLY formal academic evidence (exclude pending-fulltext and engineering-doc).")
     p_list.set_defaults(func=cmd_list_domain)
 
     p_spar = sub.add_parser("append-sparring", help="Append advisor sparring recap to _AdvisorQA.md.")
@@ -3103,6 +3751,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--missing-role", choices=["brief", "notes", "advisor-qa"], help="Only papers missing this role.")
     p_query.add_argument("--has-role", choices=["brief", "notes", "advisor-qa"], help="Only papers having this role.")
     p_query.add_argument("--input-scope", choices=["full-text", "abstract-only", "partial"], help="Filter by input_scope.")
+    p_query.add_argument("--material-type", help="Filter by material_type (comma-separated: academic-paper,pending-fulltext,engineering-doc).")
+    p_query.add_argument("--zotero-key", help="Filter by exact 8-char Zotero parent key.")
+    p_query.add_argument("--academic-only", action="store_true", help="Only return formal academic evidence (exclude engineering-doc and pending-fulltext).")
     p_query.add_argument("--keyword", help="Case-insensitive keyword search across title, tags, citekey, DOI/arXiv, and body.")
     p_query.add_argument("--limit", type=int, default=50, help="Max papers returned (default: 50).")
     p_query.set_defaults(func=cmd_query_papers)
@@ -3114,6 +3765,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_bib.add_argument("--domain", help="Optional domain filter.")
     p_bib.add_argument("--priority", help="Optional reading_priority filter (e.g. 'A,B').")
     p_bib.add_argument("--status", help="Optional status filter (e.g. 'deep-read,cited').")
+    p_bib.add_argument("--material-type", help="Optional material_type filter (comma-separated).")
+    p_bib.add_argument("--academic-only", action="store_true", help="Only export BibTeX for formal academic papers.")
     p_bib.add_argument("--stems", nargs="*", help="Optional explicit paper stems to export.")
     p_bib.add_argument("--out", help="Output `.bib` path (e.g. references.bib). Prints JSON with bibtex if omitted.")
     p_bib.set_defaults(func=cmd_export_bib)
