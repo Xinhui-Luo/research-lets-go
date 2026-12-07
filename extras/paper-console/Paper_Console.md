@@ -21,6 +21,9 @@ const ROLE_DEFS = [
   { key: "advisorQa", label: "组会", shortcut: "3", suffix: "_AdvisorQA" },
 ];
 
+const EVAL_RANK = { notes: 1, brief: 2, advisorQa: 3 };
+const META_RANK = { brief: 1, notes: 2, advisorQa: 3 };
+
 const STATUS_META = {
   "deep-read": { label: "精读", pillCls: "rlg-pill-deep" },
   "cited": { label: "已引", pillCls: "rlg-pill-cited" },
@@ -34,16 +37,28 @@ const PRIORITY_META = {
   C: { label: "C 级", pillCls: "rlg-pill-prio-c" },
 };
 
+const PRIO_SORT_WEIGHT = { A: 1, B: 2, C: 3, "": 4 };
+
+const SORT_DEFS = [
+  { value: "default", label: "默认排序" },
+  { value: "priority", label: "按契合度" },
+  { value: "rating", label: "按评分" },
+  { value: "year", label: "按年份" },
+];
+const SORT_LABELS = Object.fromEntries(SORT_DEFS.map(s => [s.value, s.label]));
+
 const KNOW_META = {
   "domain-moc": { label: "地图", group: "领域知识地图（Domains）", pillCls: "rlg-pill-domain" },
   "concept": { label: "概念", group: "悬停概念词卡（Concepts）", pillCls: "rlg-pill-concept" },
 };
 
-// Compact inline SVG icons (13px Lucide-style stroke icons)
+// Compact inline SVG icons (Lucide-style stroke icons)
 const ICONS = {
-  search: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
-  prev: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
-  next: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  search: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+  chevDown: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  chevRight: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  prev: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
+  next: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
   back: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
   pdf: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
   zotero: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
@@ -52,6 +67,9 @@ const ICONS = {
   copy: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
   map: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`,
   link: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  star: `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2.5l2.93 5.94 6.56.95-4.74 4.62 1.12 6.53L12 17.45l-5.87 3.09 1.12-6.53-4.74-4.62 6.56-.95L12 2.5z"/></svg>`,
+  reset: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
+  x: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
   warn: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
 };
 
@@ -103,11 +121,13 @@ function cleanDisplayTitle(t) {
 }
 
 function inferRole(page) {
+  const name = page.file?.name || "";
+  if (name.toUpperCase().startsWith("README")) return "";
+  if (String(page.type || "").trim().toLowerCase() === "folder-guide") return "";
   const r = String(page.doc_role || "").trim().toLowerCase();
   if (r === "brief") return "brief";
   if (r === "notes") return "notes";
   if (r === "advisor-qa" || r === "advisorqa" || r === "advisor_qa") return "advisorQa";
-  const name = page.file?.name || "";
   if (/_Brief$/i.test(name)) return "brief";
   if (/_Notes$/i.test(name)) return "notes";
   if (/_AdvisorQA$/i.test(name)) return "advisorQa";
@@ -125,6 +145,26 @@ function inferPriority(v) {
   const s = String(v || "").trim().toUpperCase();
   if (s === "A" || s === "B" || s === "C") return s;
   return "";
+}
+
+function parseRating(v) {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return 0;
+  const s = String(v).trim();
+  if (!s) return 0;
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+}
+
+function setRanked(ent, field, value, rank) {
+  const hasVal = Array.isArray(value) ? value.length > 0 : Boolean(value);
+  if (!hasVal) return false;
+  const cur = ent._rank[field] ?? 99;
+  if (rank < cur) {
+    ent._rank[field] = rank;
+    ent[field] = value;
+    return true;
+  }
+  return false;
 }
 
 function escapeHtml(str) {
@@ -146,6 +186,14 @@ function highlightText(text, query) {
   }
 }
 
+function makeStarPill(parent, rating) {
+  if (!(rating >= 1 && rating <= 5)) return null;
+  const sp = parent.createSpan({ cls: "rlg-pill rlg-pill-star" });
+  sp.innerHTML = `${ICONS.star}<span>${rating}</span>`;
+  sp.title = `推荐评分 ${rating} / 5`;
+  return sp;
+}
+
 // 1. Index local PDF files in the vault for quick opening
 const obsidianApp = dv.app || app;
 const PDF_BY_FOLDER = new Map();
@@ -162,7 +210,7 @@ for (const af of obsidianApp.vault.getFiles()) {
   }
 }
 
-// 2. Group Notes/<Stem>/*.md into unified Paper Entities
+// 2. Group Notes/<Stem>/*.md into unified Paper Entities (deterministic per-field precedence)
 const paperMap = new Map();
 const notePages = dv.pages(`"${NOTES_DIR}"`).array();
 
@@ -189,6 +237,7 @@ for (const p of notePages) {
       year: "",
       venue: "",
       domain: "未分类",
+      secondaryDomains: [],
       citekey: "",
       readingPriority: "",
       status: "",
@@ -207,81 +256,54 @@ for (const p of notePages) {
       zoteroCollection: "",
       roles: { brief: "", notes: "", advisorQa: "" },
       pdfPath: PDF_BY_FOLDER.get(folder) || "",
-      _rank: { title: 99, status: 99 },
+      _rank: {},
     });
   }
 
   const ent = paperMap.get(groupKey);
   ent.roles[role] = path;
 
-  // Prefer Brief title (cleanest), fallback to cleaned Notes / AdvisorQA title
-  const titlePriority = { brief: 1, notes: 2, advisorQa: 3 }[role] || 9;
+  const eRank = EVAL_RANK[role] ?? 9;
+  const mRank = META_RANK[role] ?? 9;
+
+  // Bibliographic identity: brief > notes > advisorQa
   const rawT = String(p.title || "").trim();
-  if (rawT && titlePriority < ent._rank.title) {
-    ent._rank.title = titlePriority;
-    ent.rawTitle = rawT;
+  if (rawT && setRanked(ent, "rawTitle", rawT, mRank)) {
     ent.title = cleanDisplayTitle(rawT);
   }
-  const stTitle = String(p.short_title || "").trim();
-  if (stTitle && (!ent.shortTitle || role === "brief")) ent.shortTitle = stTitle;
+  setRanked(ent, "shortTitle", String(p.short_title || "").trim(), mRank);
+  setRanked(ent, "authors", toPlainArr(p.authors), mRank);
+  setRanked(ent, "year", fmtYear(p.year), mRank);
+  setRanked(ent, "venue", String(p.venue || "").trim(), mRank);
+  setRanked(ent, "citekey", String(p.citekey || "").trim(), mRank);
 
-  const auths = toPlainArr(p.authors);
-  if (auths.length && (!ent.authors.length || role === "brief")) ent.authors = auths;
-
-  const yr = fmtYear(p.year);
-  if (yr && (!ent.year || role === "brief" || role === "notes")) ent.year = yr;
-
-  const vn = String(p.venue || "").trim();
-  if (vn && (!ent.venue || role === "brief" || role === "notes")) ent.venue = vn;
-
-  const dom = cleanLink(p.domain);
-  if (dom && (ent.domain === "未分类" || role === "notes" || role === "brief")) ent.domain = dom;
-
-  const ck = String(p.citekey || "").trim();
-  if (ck && (!ent.citekey || role === "brief")) ent.citekey = ck;
-
-  const prio = inferPriority(p.reading_priority);
-  if (prio && (!ent.readingPriority || role === "notes" || role === "brief")) ent.readingPriority = prio;
-
-  const statusRank = { notes: 1, brief: 2, advisorQa: 3 }[role] || 9;
+  // Evaluation & classification: notes > brief > advisorQa
+  setRanked(ent, "readingPriority", inferPriority(p.reading_priority), eRank);
+  setRanked(ent, "rating", parseRating(p.rating), eRank);
   const st = String(p.status || "").trim().toLowerCase();
-  if (STATUS_META[st] && statusRank < ent._rank.status) {
-    ent._rank.status = statusRank;
-    ent.status = st;
+  if (STATUS_META[st]) setRanked(ent, "status", st, eRank);
+  setRanked(ent, "domain", cleanLink(p.domain), eRank);
+  setRanked(ent, "inputScope", String(p.input_scope || "").trim().toLowerCase(), eRank);
+  setRanked(ent, "reviewerDecision", String(p.reviewer_decision || "").trim(), eRank);
+
+  for (const sd of toArr(p.secondary_domains)) {
+    if (sd && !ent.secondaryDomains.includes(sd)) ent.secondaryDomains.push(sd);
   }
-
-  const scope = String(p.input_scope || "").trim().toLowerCase();
-  if (scope && (!ent.inputScope || role === "notes" || scope === "full-text")) ent.inputScope = scope;
-
-  const dec = String(p.reviewer_decision || "").trim();
-  if (dec && (!ent.reviewerDecision || role === "notes")) ent.reviewerDecision = dec;
-
-  const rtg = Number(p.rating || 0);
-  if (rtg > 0 && (!ent.rating || role === "notes")) ent.rating = rtg;
 
   const dr = fmtDate(p.date_read);
   if (dr && (!ent.dateRead || dr > ent.dateRead)) ent.dateRead = dr;
 
-  const doi = String(p.doi || "").trim();
-  if (doi && !ent.doi) ent.doi = doi;
-  const ax = String(p.arxiv_id || "").trim();
-  if (ax && !ent.arxivId) ent.arxivId = ax;
-  const src = String(p.source || "").trim();
-  if (src && !ent.source) ent.source = src;
-  const code = String(p.code_url || "").trim();
-  if (code && !ent.codeUrl) ent.codeUrl = code;
+  setRanked(ent, "doi", String(p.doi || "").trim(), mRank);
+  setRanked(ent, "arxivId", String(p.arxiv_id || "").trim(), mRank);
+  setRanked(ent, "source", String(p.source || "").trim(), mRank);
+  setRanked(ent, "codeUrl", String(p.code_url || "").trim(), mRank);
 
   // Optional Zotero SSOT metadata (v1.7.0+)
-  const zk = String(p.zotero_key || "").trim();
-  if (zk && !ent.zoteroKey) ent.zoteroKey = zk;
-  const pk = String(p.pdf_key || "").trim();
-  if (pk && !ent.pdfKey) ent.pdfKey = pk;
-  const zu = String(p.zotero_uri || "").trim();
-  if (zu && !ent.zoteroUri) ent.zoteroUri = zu;
-  const zpu = String(p.zotero_pdf_uri || "").trim();
-  if (zpu && !ent.zoteroPdfUri) ent.zoteroPdfUri = zpu;
-  const zc = String(p.zotero_collection || "").trim();
-  if (zc && !ent.zoteroCollection) ent.zoteroCollection = zc;
+  setRanked(ent, "zoteroKey", String(p.zotero_key || "").trim(), mRank);
+  setRanked(ent, "pdfKey", String(p.pdf_key || "").trim(), mRank);
+  setRanked(ent, "zoteroUri", String(p.zotero_uri || "").trim(), mRank);
+  setRanked(ent, "zoteroPdfUri", String(p.zotero_pdf_uri || "").trim(), mRank);
+  setRanked(ent, "zoteroCollection", String(p.zotero_collection || "").trim(), mRank);
 
   if (!ent.pdfPath && p.pdf_file) {
     const rawPdf = typeof p.pdf_file === "object" && p.pdf_file.path
@@ -300,24 +322,63 @@ for (const p of notePages) {
   }
 }
 
-const PAPER_ITEMS = Array.from(paperMap.values()).map(ent => {
-  if (!ent.title) ent.title = ent.shortTitle || ent.stem;
-  ent.status = inferStatus(ent);
-  if (!ent.zoteroUri && ent.zoteroKey) ent.zoteroUri = `zotero://select/library/items/${ent.zoteroKey}`;
-  if (!ent.zoteroPdfUri && ent.pdfKey) ent.zoteroPdfUri = `zotero://open-pdf/library/items/${ent.pdfKey}`;
-  return ent;
-}).sort((a, b) => {
+function compareDefault(a, b) {
   const ya = Number(a.year || 0);
   const yb = Number(b.year || 0);
   if (yb !== ya) return yb - ya;
   if ((b.dateRead || "") !== (a.dateRead || "")) return (b.dateRead || "").localeCompare(a.dateRead || "");
   return a.title.localeCompare(b.title, "zh-CN");
-});
+}
+
+function sortPapers(list, mode) {
+  const arr = list.slice();
+  if (mode === "priority") {
+    return arr.sort((a, b) => {
+      const pa = PRIO_SORT_WEIGHT[a.readingPriority] ?? 4;
+      const pb = PRIO_SORT_WEIGHT[b.readingPriority] ?? 4;
+      if (pa !== pb) return pa - pb;
+      if ((b.rating || 0) !== (a.rating || 0)) return (b.rating || 0) - (a.rating || 0);
+      return compareDefault(a, b);
+    });
+  }
+  if (mode === "rating") {
+    return arr.sort((a, b) => {
+      if ((b.rating || 0) !== (a.rating || 0)) return (b.rating || 0) - (a.rating || 0);
+      const pa = PRIO_SORT_WEIGHT[a.readingPriority] ?? 4;
+      const pb = PRIO_SORT_WEIGHT[b.readingPriority] ?? 4;
+      if (pa !== pb) return pa - pb;
+      return compareDefault(a, b);
+    });
+  }
+  if (mode === "year") {
+    return arr.sort((a, b) => {
+      const ya = Number(a.year || 0);
+      const yb = Number(b.year || 0);
+      if (yb !== ya) return yb - ya;
+      const pa = PRIO_SORT_WEIGHT[a.readingPriority] ?? 4;
+      const pb = PRIO_SORT_WEIGHT[b.readingPriority] ?? 4;
+      if (pa !== pb) return pa - pb;
+      if ((b.rating || 0) !== (a.rating || 0)) return (b.rating || 0) - (a.rating || 0);
+      return compareDefault(a, b);
+    });
+  }
+  return arr.sort(compareDefault);
+}
+
+const PAPER_ITEMS = Array.from(paperMap.values()).map(ent => {
+  if (!ent.title) ent.title = ent.shortTitle || ent.stem;
+  ent.status = inferStatus(ent);
+  ent.secondaryDomains = ent.secondaryDomains.filter(d => d && d !== ent.domain);
+  if (!ent.zoteroUri && ent.zoteroKey) ent.zoteroUri = `zotero://select/library/items/${ent.zoteroKey}`;
+  if (!ent.zoteroPdfUri && ent.pdfKey) ent.zoteroPdfUri = `zotero://open-pdf/library/items/${ent.pdfKey}`;
+  return ent;
+}).sort(compareDefault);
 
 // 3. Index Domains (MOC) and Concepts (Hover-Dictionary)
 const KNOW_ITEMS = [];
 for (const p of [...dv.pages(`"${DOMAINS_DIR}"`).array(), ...dv.pages(`"${CONCEPTS_DIR}"`).array()]) {
   if (p.file.name.toUpperCase().startsWith("README")) continue;
+  if (String(p.type || "").trim().toLowerCase() === "folder-guide") continue;
   const path = p.file.path;
   const rawType = String(p.type || "").trim().toLowerCase();
   const knowType = (path.startsWith(CONCEPTS_DIR + "/") || rawType === "concept") ? "concept" : "domain-moc";
@@ -386,12 +447,20 @@ for (const ent of KNOW_ITEMS) {
   for (const al of ent.aliases) registerTarget(al, ent, "notes");
 }
 
-const DOMAINS = Array.from(new Set(PAPER_ITEMS.map(x => x.domain).filter(Boolean)))
-  .sort((a, b) => {
-    const ca = PAPER_ITEMS.filter(x => x.domain === a).length;
-    const cb = PAPER_ITEMS.filter(x => x.domain === b).length;
-    return cb - ca || a.localeCompare(b, "zh-CN");
-  });
+// Union domains across PAPER_ITEMS and KNOW_ITEMS (so empty Stage-1 Domain MOCs are selectable too)
+const domainSet = new Set();
+for (const x of PAPER_ITEMS) {
+  if (x.domain) domainSet.add(x.domain);
+  for (const sd of x.secondaryDomains) domainSet.add(sd);
+}
+for (const x of KNOW_ITEMS) {
+  if (x.domain) domainSet.add(x.domain);
+}
+const DOMAINS = Array.from(domainSet).sort((a, b) => {
+  const ca = PAPER_ITEMS.filter(x => x.domain === a || x.secondaryDomains.includes(a)).length;
+  const cb = PAPER_ITEMS.filter(x => x.domain === b || x.secondaryDomains.includes(b)).length;
+  return cb - ca || a.localeCompare(b, "zh-CN");
+});
 
 const YEARS = Array.from(new Set(PAPER_ITEMS.map(x => x.year).filter(Boolean)))
   .sort((a, b) => b.localeCompare(a));
@@ -404,22 +473,17 @@ function isBriefOnlyPaper(x) {
   return !x.roles.notes && x.status !== "deep-read" && x.status !== "cited" && x.status !== "dropped";
 }
 
-const COUNTS = {
-  all: PAPER_ITEMS.length,
-  deep: PAPER_ITEMS.filter(isDeepPaper).length,
-  briefOnly: PAPER_ITEMS.filter(isBriefOnlyPaper).length,
-  advisorQa: PAPER_ITEMS.filter(x => Boolean(x.roles.advisorQa)).length,
-  knowledge: KNOW_ITEMS.length,
-};
+const VALID_TABS = ["全部", "已精读", "仅速览", "含组会", "领域与概念"];
 
 // 5. Persistent UI State
-const STATE_KEY = "__rlgPaperConsoleState_v1";
-const saved = window[STATE_KEY] || {};
+const STATE_KEY = "__rlgPaperConsoleState_v2";
+const saved = window[STATE_KEY] || window.__rlgPaperConsoleState_v1 || {};
 const state = {
-  tab: saved.tab || "全部",
-  domain: saved.domain || "全部",
-  priority: saved.priority || "全部",
-  year: saved.year || "全部",
+  tab: VALID_TABS.includes(saved.tab) ? saved.tab : "全部",
+  domain: DOMAINS.includes(saved.domain) ? saved.domain : "全部",
+  priority: ["全部", "A", "B", "C", "NONE"].includes(saved.priority) ? saved.priority : "全部",
+  year: YEARS.includes(saved.year) ? saved.year : "全部",
+  sort: SORT_DEFS.some(s => s.value === saved.sort) ? saved.sort : "default",
   query: saved.query || "",
   searchBody: Boolean(saved.searchBody),
   selectedId: saved.selectedId && ENTITY_BY_ID.has(saved.selectedId)
@@ -481,238 +545,586 @@ function extractSnippet(body, query) {
   return (start > 0 ? "…" : "") + plain.slice(start, end) + (end < plain.length ? "…" : "");
 }
 
-// 6. Scoped Styles (Obsidian Native CSS Variables, Light & Dark Ready)
+// 6. Scoped Styles (Full-Page Wide Layout, Obsidian Native Tokens, Light & Dark WCAG AA)
 const root = dv.container;
 root.empty();
 
 const styleEl = root.createEl("style");
 styleEl.textContent = `
+/* Strictly scoped full-width overrides for Paper Console (Default / Minimal / Border / AnuPpuccin) */
 .rlg-paper-console-wide {
-  --file-line-width: min(1480px, 100%) !important;
+  --file-line-width: 100% !important;
+  --line-width: 100% !important;
+  --line-width-adaptive: 100% !important;
+  --max-width: 100% !important;
+  --readable-line-width: 100% !important;
+  --file-margins: 10px 18px 14px !important;
+  --file-margins-x: 18px !important;
+  --file-margins-y: 10px !important;
 }
+.markdown-preview-view.rlg-paper-console-wide {
+  padding: 10px 18px 14px !important;
+}
+.markdown-preview-view.rlg-paper-console-wide.is-readable-line-width .markdown-preview-sizer,
 .markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer,
+.markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer > div,
+.markdown-preview-view.rlg-paper-console-wide .markdown-preview-section,
+.markdown-preview-view.rlg-paper-console-wide .block-language-dataviewjs {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
 .markdown-source-view.rlg-paper-console-wide .cm-sizer,
 .markdown-source-view.rlg-paper-console-wide .cm-content,
 .markdown-source-view.rlg-paper-console-wide .cm-contentContainer {
-  max-width: min(1480px, 100%) !important;
+  max-width: 100% !important;
 }
+.markdown-preview-view.rlg-paper-console-wide .markdown-preview-sizer {
+  padding-bottom: 0 !important;
+  min-height: 0 !important;
+}
+.markdown-preview-view.rlg-paper-console-wide .el-pre,
+.markdown-preview-view.rlg-paper-console-wide .block-language-dataviewjs {
+  margin: 0 !important;
+}
+.markdown-preview-view.rlg-paper-console-wide .markdown-preview-pusher {
+  height: 0 !important;
+  margin: 0 !important;
+}
+/* Reclaim Reading View chrome ONLY (frontmatter stays editable in Source / Live Preview) */
+.markdown-preview-view.rlg-paper-console-wide .inline-title,
+.markdown-preview-view.rlg-paper-console-wide .metadata-container,
+.markdown-preview-view.rlg-paper-console-wide .mod-header {
+  display: none !important;
+}
+
 .rlg-wrap {
+  /* Light semantic palette (WCAG AA >= 4.5:1) */
+  --rlg-prio-a-bg: rgba(217, 119, 6, 0.12);
+  --rlg-prio-a-bd: rgba(217, 119, 6, 0.32);
+  --rlg-prio-a-fg: #92400e;
+
+  --rlg-prio-b-bg: rgba(37, 99, 235, 0.10);
+  --rlg-prio-b-bd: rgba(37, 99, 235, 0.28);
+  --rlg-prio-b-fg: #1d4ed8;
+
+  --rlg-prio-c-bg: rgba(100, 116, 139, 0.11);
+  --rlg-prio-c-bd: rgba(100, 116, 139, 0.26);
+  --rlg-prio-c-fg: #475569;
+
+  --rlg-star-fill: #d97706;
+  --rlg-star-fg: #92400e;
+  --rlg-star-bg: rgba(245, 158, 11, 0.08);
+  --rlg-star-bd: rgba(217, 119, 6, 0.26);
+
+  --rlg-st-deep-bg: rgba(124, 58, 237, 0.10);
+  --rlg-st-deep-fg: #6d28d9;
+  --rlg-st-cited-bg: rgba(22, 163, 74, 0.11);
+  --rlg-st-cited-fg: #15803d;
+  --rlg-st-skimmed-bg: rgba(13, 148, 136, 0.10);
+  --rlg-st-skimmed-fg: #0f766e;
+  --rlg-st-dropped-bg: rgba(225, 29, 72, 0.10);
+  --rlg-st-dropped-fg: #be123c;
+  --rlg-warn-bd: rgba(225, 29, 72, 0.32);
+
+  --rlg-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+
   container-type: inline-size;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: var(--font-ui-small, 13px);
+  font-size: 14px;
   color: var(--text-normal);
   outline: none;
 }
+.theme-dark .rlg-wrap {
+  /* Dark semantic palette (WCAG AA >= 8.5:1) */
+  --rlg-prio-a-bg: rgba(245, 158, 11, 0.18);
+  --rlg-prio-a-bd: rgba(251, 191, 36, 0.38);
+  --rlg-prio-a-fg: #fcd34d;
+
+  --rlg-prio-b-bg: rgba(96, 165, 250, 0.18);
+  --rlg-prio-b-bd: rgba(96, 165, 250, 0.36);
+  --rlg-prio-b-fg: #93c5fd;
+
+  --rlg-prio-c-bg: rgba(148, 163, 184, 0.16);
+  --rlg-prio-c-bd: rgba(148, 163, 184, 0.30);
+  --rlg-prio-c-fg: #cbd5e1;
+
+  --rlg-star-fill: #fbbf24;
+  --rlg-star-fg: #fde68a;
+  --rlg-star-bg: rgba(245, 158, 11, 0.11);
+  --rlg-star-bd: rgba(251, 191, 36, 0.30);
+
+  --rlg-st-deep-bg: rgba(139, 92, 246, 0.20);
+  --rlg-st-deep-fg: #c4b5fd;
+  --rlg-st-cited-bg: rgba(34, 197, 94, 0.18);
+  --rlg-st-cited-fg: #86efac;
+  --rlg-st-skimmed-bg: rgba(20, 184, 166, 0.18);
+  --rlg-st-skimmed-fg: #5eead4;
+  --rlg-st-dropped-bg: rgba(251, 113, 133, 0.18);
+  --rlg-st-dropped-fg: #fda4af;
+  --rlg-warn-bd: rgba(251, 113, 133, 0.34);
+
+  --rlg-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.26);
+}
+.rlg-wrap *, .rlg-wrap *::before, .rlg-wrap *::after {
+  box-sizing: border-box;
+}
+
+/* Tier 1: Console Header (Title + Live 5-Tab Switch + Kbd Hint) */
 .rlg-topbar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
+  min-height: 38px;
   flex-wrap: wrap;
+}
+.rlg-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .rlg-title-group {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  flex-wrap: wrap;
+  white-space: nowrap;
 }
-.rlg-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+.rlg-wrap .rlg-title {
+  margin: 0 !important;
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
   color: var(--text-normal);
+  line-height: 1.2 !important;
 }
 .rlg-subtitle {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
+  font-weight: 400;
 }
+
+/* Segmented Tabs (Live-Synced Faceted Counts) */
+.rlg-tabs {
+  display: inline-flex;
+  align-items: stretch;
+  height: 34px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--background-secondary);
+}
+.rlg-wrap button.rlg-tab {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0 13px;
+  height: 100%;
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.1s ease, color 0.1s ease, opacity 0.1s ease;
+}
+.rlg-wrap button.rlg-tab + button.rlg-tab {
+  border-left: 1px solid var(--background-modifier-border);
+}
+.rlg-wrap button.rlg-tab:hover:not(.is-active) {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.rlg-wrap button.rlg-tab.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+.rlg-wrap button.rlg-tab.is-zero:not(.is-active) {
+  opacity: 0.54;
+}
+.rlg-tab-cnt {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.rlg-wrap button.rlg-tab.is-active .rlg-tab-cnt {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--text-on-accent, #ffffff);
+}
+.rlg-tabs.is-filtered .rlg-tab:not(.is-active) .rlg-tab-cnt {
+  color: var(--text-accent);
+  background: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.11);
+}
+.rlg-tabs.is-filtered .rlg-tab.is-zero:not(.is-active) .rlg-tab-cnt {
+  color: var(--text-faint);
+  background: var(--background-modifier-hover);
+}
+
 .rlg-kbd-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  gap: 6px;
+  font-size: 12px;
   color: var(--text-faint);
+  white-space: nowrap;
 }
 .rlg-kbd {
-  display: inline-block;
-  padding: 1px 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 4px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
   font-family: var(--font-monospace);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
-  line-height: 1.4;
 }
+
+/* Tier 2: Unified Filter & Search Bar */
 .rlg-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 11px;
+  padding: 7px 12px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--background-secondary);
+  min-height: 48px;
 }
-.rlg-tabs {
-  display: inline-flex;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--background-primary);
-}
-.rlg-tab {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 4px 10px;
-  cursor: pointer;
-  font-size: 12px;
-  box-shadow: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.rlg-tab + .rlg-tab {
-  border-left: 1px solid var(--background-modifier-border);
-}
-.rlg-tab:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-}
-.rlg-tab.is-active {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-  font-weight: 600;
-}
-.rlg-tab-cnt {
-  font-size: 11px;
-  opacity: 0.78;
-  font-variant-numeric: tabular-nums;
-}
-.rlg-select {
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-primary);
-  color: var(--text-normal);
-  font-size: 12px;
-  cursor: pointer;
-}
-.rlg-search-box {
+.rlg-select-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
 }
-.rlg-search-ico {
-  position: absolute;
-  left: 8px;
-  color: var(--text-faint);
-  display: inline-flex;
-  pointer-events: none;
-}
-.rlg-input {
-  height: 28px;
-  width: 190px;
-  padding: 0 8px 0 26px;
-  border-radius: 6px;
+.rlg-wrap select.rlg-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 34px;
+  padding: 0 28px 0 11px;
+  border-radius: 7px;
   border: 1px solid var(--background-modifier-border);
-  background: var(--background-primary);
+  background: var(--background-modifier-form-field, var(--background-primary));
+  background-image: none !important;
+  box-shadow: none !important;
   color: var(--text-normal);
-  font-size: 12px;
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  line-height: 32px;
+  white-space: nowrap;
+  max-width: 220px;
 }
-.rlg-input:focus {
-  outline: none;
+.rlg-wrap select.rlg-select:hover {
   border-color: var(--interactive-accent);
 }
+.rlg-wrap select.rlg-select.is-active-filter {
+  border-color: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.55);
+  background: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.08);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+.theme-dark .rlg-wrap select.rlg-select.is-active-filter {
+  background: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.16);
+  border-color: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.58);
+}
+.rlg-select-chev {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+  color: var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+}
+.rlg-wrap select.rlg-select.is-active-filter + .rlg-select-chev {
+  color: var(--text-accent);
+}
+
+.rlg-bar-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--background-modifier-border);
+  margin: 0 2px;
+  flex: 0 0 1px;
+}
+
+/* Bulletproof Flex Search Box (Zero Icon Overlap Under Any Obsidian Theme) */
+.rlg-wrap .rlg-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 360px;
+  padding: 0 8px 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-modifier-form-field, var(--background-primary));
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.rlg-wrap .rlg-search-box:focus-within {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.16);
+}
+.rlg-wrap .rlg-search-ico {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+  pointer-events: none;
+}
+.rlg-wrap .rlg-search-box input.rlg-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100% !important;
+  border: none !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  color: var(--text-normal);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none !important;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.rlg-wrap .rlg-search-box input.rlg-input::placeholder {
+  color: var(--text-faint);
+}
+.rlg-wrap button.rlg-search-clear {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 50%;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.rlg-wrap button.rlg-search-clear:hover {
+  background: var(--background-modifier-hover) !important;
+  color: var(--text-normal);
+}
+
 .rlg-check {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 13px;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
+  padding: 0 2px;
 }
-.rlg-stats {
+.rlg-check input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--interactive-accent);
+}
+
+.rlg-bar-right {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.rlg-stats {
+  display: inline-flex;
+  align-items: center;
+}
+.rlg-scope-pill {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border: 1px solid rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.30);
+  background: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.08);
+  color: var(--text-accent);
+  font-weight: 500;
+}
+.theme-dark .rlg-scope-pill {
+  background: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.16);
+  border-color: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.38);
+}
+.rlg-scope-pill strong {
+  font-weight: 700;
+}
+.rlg-scope-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  flex: 0 0 auto;
+}
+.rlg-summary-quiet {
+  font-size: 12.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.rlg-stats strong {
+.rlg-summary-quiet strong {
   color: var(--text-normal);
   font-weight: 600;
 }
+
+/* Main Split Workspace (Equal-Height Columns) */
 .rlg-main {
   display: grid;
-  grid-template-columns: minmax(290px, 344px) minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
+  grid-template-columns: minmax(340px, clamp(360px, 27%, 420px)) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
 }
-@container (max-width: 820px) {
+.rlg-nav,
+.rlg-reader {
+  height: var(--rlg-pane-h, clamp(560px, calc(100vh - 188px), 1180px));
+  min-height: 0;
+}
+
+@container (max-width: 1160px) {
+  .rlg-kbd-hint { display: none; }
+  .rlg-main { grid-template-columns: minmax(300px, 344px) minmax(0, 1fr); }
+}
+@container (max-width: 860px) {
   .rlg-main { grid-template-columns: 1fr; }
+  .rlg-nav { height: auto; max-height: 44vh; }
+  .rlg-reader { height: auto; min-height: 56vh; max-height: 78vh; }
+  .rlg-bar-sep { display: none; }
+  .rlg-wrap .rlg-search-box { max-width: none; flex: 1 1 220px; }
 }
 @media (max-width: 860px) {
   .rlg-main { grid-template-columns: 1fr; }
 }
+
+/* Left Navigation Rail */
 .rlg-nav {
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--background-secondary);
-  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rlg-nav-subhd {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.rlg-nav-subhd strong {
+  color: var(--text-normal);
+  font-weight: 600;
+}
+.rlg-nav-list {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .rlg-domain-hd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 7px;
-  margin-top: 2px;
-  border-radius: 5px;
+  padding: 7px 9px;
+  margin-top: 4px;
+  border-radius: 7px;
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-normal);
   cursor: pointer;
   user-select: none;
 }
+.rlg-domain-hd:first-child { margin-top: 0; }
 .rlg-domain-hd:hover { background: var(--background-modifier-hover); }
+.rlg-domain-hd-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rlg-domain-chev {
+  color: var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
 .rlg-cnt-chip {
-  padding: 0 6px;
-  border-radius: 4px;
-  font-size: 10.5px;
-  line-height: 1.55;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
 }
+
+/* Literature Card (3-Row Structured Anatomy) */
 .rlg-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 7px 9px;
-  margin: 3px 0;
-  border-radius: 6px;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
   cursor: pointer;
   border: 1px solid transparent;
   border-left: 3px solid transparent;
+  background: transparent;
   transition: background 0.1s ease, border-color 0.1s ease;
 }
 .rlg-item.is-indented {
-  margin-left: 8px;
+  margin-left: 10px;
 }
 .rlg-item:hover {
   background: var(--background-modifier-hover);
@@ -721,47 +1133,64 @@ styleEl.textContent = `
   background: var(--background-primary);
   border-color: var(--background-modifier-border);
   border-left-color: var(--interactive-accent);
+  box-shadow: var(--rlg-shadow-card);
 }
-.rlg-item-top {
+.rlg-item-row1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
 }
-.rlg-item-top-l, .rlg-item-top-r {
+.rlg-item-badges {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 .rlg-year {
   font-family: var(--font-monospace);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
 }
 .rlg-item-title {
   font-weight: 600;
-  font-size: 12.4px;
-  line-height: 1.38;
+  font-size: 14px;
+  line-height: 1.42;
   color: var(--text-normal);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.rlg-item-row3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .rlg-item-sub {
-  font-size: 11px;
-  color: var(--text-faint);
+  font-size: 12px;
+  color: var(--text-muted);
   line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+.rlg-doc-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
 }
 .rlg-item-snippet {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
-  line-height: 1.35;
+  line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -776,63 +1205,116 @@ styleEl.textContent = `
 .theme-dark .rlg-mark {
   background: rgba(234, 179, 8, 0.28);
 }
+
+/* Semantic Pills (Priority, Star Rating, Status, Knowledge) */
 .rlg-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10.5px;
-  line-height: 1.55;
+  gap: 3px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 1;
   font-weight: 600;
   white-space: nowrap;
+  border: 1px solid transparent;
+  flex: 0 0 auto;
 }
-.rlg-pill-deep { background: rgba(124, 92, 255, 0.12); color: #6d4aff; }
-.rlg-pill-cited { background: rgba(22, 163, 74, 0.12); color: #15803d; }
-.rlg-pill-skimmed { background: rgba(2, 132, 199, 0.12); color: #0369a1; }
-.rlg-pill-dropped { background: rgba(100, 116, 139, 0.14); color: #475569; }
-.rlg-pill-prio-a { background: rgba(217, 119, 6, 0.14); color: #b45309; }
-.rlg-pill-prio-b { background: rgba(59, 130, 246, 0.12); color: #1d4ed8; }
-.rlg-pill-prio-c { background: rgba(100, 116, 139, 0.12); color: #64748b; }
-.rlg-pill-domain { background: rgba(22, 163, 74, 0.12); color: #15803d; }
-.rlg-pill-concept { background: rgba(13, 148, 136, 0.12); color: #0f766e; }
-
-.theme-dark .rlg-pill-deep { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
-.theme-dark .rlg-pill-cited { background: rgba(34, 197, 94, 0.2); color: #86efac; }
-.theme-dark .rlg-pill-skimmed { background: rgba(14, 165, 233, 0.2); color: #7dd3fc; }
-.theme-dark .rlg-pill-dropped { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
-.theme-dark .rlg-pill-prio-a { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
-.theme-dark .rlg-pill-prio-b { background: rgba(96, 165, 250, 0.22); color: #93c5fd; }
-.theme-dark .rlg-pill-prio-c { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
-.theme-dark .rlg-pill-domain { background: rgba(34, 197, 94, 0.2); color: #86efac; }
-.theme-dark .rlg-pill-concept { background: rgba(20, 184, 166, 0.22); color: #5eead4; }
+.rlg-pill-prio-a {
+  background: var(--rlg-prio-a-bg);
+  border-color: var(--rlg-prio-a-bd);
+  color: var(--rlg-prio-a-fg);
+}
+.rlg-pill-prio-b {
+  background: var(--rlg-prio-b-bg);
+  border-color: var(--rlg-prio-b-bd);
+  color: var(--rlg-prio-b-fg);
+}
+.rlg-pill-prio-c {
+  background: var(--rlg-prio-c-bg);
+  border-color: var(--rlg-prio-c-bd);
+  color: var(--rlg-prio-c-fg);
+}
+.rlg-pill-star {
+  background: var(--rlg-star-bg);
+  border-color: var(--rlg-star-bd);
+  color: var(--rlg-star-fg);
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
+}
+.rlg-pill-star svg {
+  color: var(--rlg-star-fill);
+  flex: 0 0 auto;
+}
+.rlg-pill-deep { background: var(--rlg-st-deep-bg); color: var(--rlg-st-deep-fg); }
+.rlg-pill-cited { background: var(--rlg-st-cited-bg); color: var(--rlg-st-cited-fg); }
+.rlg-pill-skimmed { background: var(--rlg-st-skimmed-bg); color: var(--rlg-st-skimmed-fg); }
+.rlg-pill-dropped { background: var(--rlg-st-dropped-bg); color: var(--rlg-st-dropped-fg); }
+.rlg-pill-domain { background: var(--rlg-st-cited-bg); color: var(--rlg-st-cited-fg); }
+.rlg-pill-concept { background: var(--rlg-st-skimmed-bg); color: var(--rlg-st-skimmed-fg); }
 
 .rlg-res-tag {
-  display: inline-block;
-  padding: 0 4px;
-  border-radius: 3px;
-  font-size: 10px;
-  line-height: 1.5;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
   color: var(--text-muted);
   border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
+  white-space: nowrap;
 }
 .rlg-res-tag.is-warn {
-  color: #b45309;
-  border-color: rgba(217, 119, 6, 0.35);
+  color: var(--rlg-st-dropped-fg);
+  border-color: var(--rlg-warn-bd);
+  background: var(--rlg-st-dropped-bg);
+  font-weight: 500;
 }
-.theme-dark .rlg-res-tag.is-warn {
-  color: #fcd34d;
-  border-color: rgba(245, 158, 11, 0.38);
+
+/* Right Reader Pane (Pinned 2-Row Header + Academic Note Body) */
+.rlg-reader {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rlg-reader-hd {
+  flex: 0 0 auto;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.rlg-hd-row1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 18px;
+}
+.rlg-hd-meta, .rlg-hd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rlg-hd-meta .rlg-pill {
+  height: 24px;
+  font-size: 12px;
+  padding: 0 8px;
 }
 .rlg-meta-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border-radius: 5px;
-  font-size: 11.5px;
-  line-height: 1.55;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
   color: var(--text-muted);
@@ -840,7 +1322,7 @@ styleEl.textContent = `
 }
 .rlg-meta-chip.is-mono {
   font-family: var(--font-monospace);
-  font-size: 11px;
+  font-size: 11.5px;
 }
 .rlg-meta-chip.is-click {
   cursor: pointer;
@@ -851,148 +1333,153 @@ styleEl.textContent = `
   border-color: var(--interactive-accent);
 }
 .rlg-meta-chip.is-domain {
-  background: rgba(124, 92, 255, 0.08);
-  border-color: rgba(124, 92, 255, 0.28);
+  background: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.08);
+  border-color: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.28);
   color: var(--text-accent);
+  font-weight: 500;
 }
-.rlg-reader {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  background: var(--background-primary);
-  min-height: 64vh;
-  max-height: 78vh;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-}
-.rlg-reader-hd {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--background-secondary);
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-.rlg-hd-row1 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 14px;
-}
-.rlg-hd-meta, .rlg-hd-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+.theme-dark .rlg-meta-chip.is-domain {
+  background: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.16);
+  border-color: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.36);
 }
 .rlg-hd-sep {
   width: 1px;
-  height: 16px;
+  height: 18px;
   background: var(--background-modifier-border);
   margin: 0 2px;
 }
+
 .rlg-hd-row2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 14px;
+  gap: 12px;
+  padding: 7px 18px;
   border-top: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
 }
 .rlg-role-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 0;
+  gap: 6px;
 }
-.rlg-role-tab {
+.rlg-wrap button.rlg-role-tab {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
-  padding: 3px 9px;
-  border-radius: 5px;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: none;
-  line-height: 1.45;
-  position: relative;
 }
-.rlg-role-tab:hover:not(:disabled) {
+.rlg-wrap button.rlg-role-tab:hover:not(:disabled) {
   color: var(--text-normal);
   background: var(--background-modifier-hover);
 }
-.rlg-role-tab.is-active {
+.rlg-wrap button.rlg-role-tab.is-active {
   color: var(--text-accent);
   font-weight: 600;
-  background: rgba(124, 92, 255, 0.1);
-  border-color: rgba(124, 92, 255, 0.28);
+  background: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.10);
+  border-color: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.32);
 }
-.rlg-role-tab:disabled, .rlg-role-tab.is-disabled {
+.theme-dark .rlg-wrap button.rlg-role-tab.is-active {
+  background: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.18);
+  border-color: rgba(var(--interactive-accent-rgb, 127, 109, 242), 0.42);
+}
+.rlg-wrap button.rlg-role-tab:disabled,
+.rlg-wrap button.rlg-role-tab.is-disabled {
   border: 1px dashed var(--background-modifier-border);
   color: var(--text-faint);
-  opacity: 0.62;
+  opacity: 0.68;
   cursor: not-allowed;
   background: transparent;
+}
+.theme-dark .rlg-wrap button.rlg-role-tab:disabled,
+.theme-dark .rlg-wrap button.rlg-role-tab.is-disabled {
+  border-color: #4c4e55;
+  color: #8f96a0;
+  opacity: 0.74;
 }
 .rlg-role-hint {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11.5px;
+  gap: 5px;
+  font-size: 12px;
   color: var(--text-faint);
-  padding: 4px 0;
+  white-space: nowrap;
 }
 .rlg-role-hint.is-warn {
-  color: #b45309;
+  color: var(--rlg-st-dropped-fg);
 }
-.theme-dark .rlg-role-hint.is-warn {
-  color: #fcd34d;
-}
-.rlg-btn {
+
+.rlg-wrap button.rlg-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 5px;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
   color: var(--text-normal);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-family: inherit;
   cursor: pointer;
   box-shadow: none;
   white-space: nowrap;
 }
-.rlg-btn:hover:not(:disabled) {
+.rlg-wrap button.rlg-btn-reset {
+  height: 32px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.rlg-wrap button.rlg-btn-icon {
+  width: 30px;
+  padding: 0;
+}
+.rlg-wrap button.rlg-btn:hover:not(:disabled) {
   background: var(--background-modifier-hover);
 }
-.rlg-btn:disabled {
+.rlg-wrap button.rlg-btn:disabled {
   opacity: 0.42;
   cursor: not-allowed;
 }
-.rlg-btn-back {
-  background: rgba(124, 92, 255, 0.1);
-  border-color: rgba(124, 92, 255, 0.3);
+.rlg-wrap button.rlg-btn-back {
+  background: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.10);
+  border-color: rgba(var(--interactive-accent-rgb, 124, 92, 255), 0.32);
   color: var(--text-accent);
   font-weight: 600;
 }
+
 .rlg-reader-body {
-  padding: 16px 24px 32px;
-  line-height: 1.68;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   overflow-x: auto;
+  font-size: var(--font-text-size, 15.5px);
+  line-height: 1.72;
+  padding: 22px 34px 36px;
 }
 .rlg-reader-body h1 {
-  margin-top: 0.15em;
-  font-size: 1.42em;
+  margin-top: 0.1em;
+  font-size: 1.38em;
 }
 .rlg-reader-body h2 {
-  margin-top: 1.15em;
-  font-size: 1.14em;
+  margin-top: 1.2em;
+  font-size: 1.12em;
   border-bottom: 1px solid var(--background-modifier-border);
-  padding-bottom: 4px;
+  padding-bottom: 5px;
 }
 .rlg-reader-body table {
   max-width: 100%;
@@ -1000,110 +1487,166 @@ styleEl.textContent = `
 .rlg-reader-body img {
   max-width: 100%;
   height: auto;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 .rlg-empty {
-  padding: 36px 16px;
+  padding: 40px 18px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.6;
-}
-.rlg-flat-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 6px 6px;
-  font-size: 11.5px;
-  color: var(--text-muted);
 }
 `;
 
-// 7. Build DOM Skeleton
+// 7. Build DOM Skeleton (Two-Tier Header matching approved mockup)
 const wrap = root.createDiv({ cls: "rlg-wrap" });
 wrap.tabIndex = 0;
 
+// Tier 1: Title + Live 5-Tab Switch + Kbd Hint
 const topbar = wrap.createDiv({ cls: "rlg-topbar" });
-const titleGroup = topbar.createDiv({ cls: "rlg-title-group" });
+const topbarLeft = topbar.createDiv({ cls: "rlg-topbar-left" });
+
+const titleGroup = topbarLeft.createDiv({ cls: "rlg-title-group" });
 titleGroup.createEl("h1", { text: "论文控制台", cls: "rlg-title" });
-titleGroup.createSpan({ text: "单篇三文档 · 页内原地切换", cls: "rlg-subtitle" });
+titleGroup.createSpan({ text: "单篇三文档 · 页内切换", cls: "rlg-subtitle" });
 
-const kbdHint = topbar.createDiv({ cls: "rlg-kbd-hint" });
-kbdHint.innerHTML = `<span class="rlg-kbd">↑</span><span class="rlg-kbd">↓</span> 切篇 &nbsp; <span class="rlg-kbd">Alt</span>+<span class="rlg-kbd">1-3</span> 切视角`;
-
-// Filter Bar
-const bar = wrap.createDiv({ cls: "rlg-bar" });
-const tabBox = bar.createDiv({ cls: "rlg-tabs" });
+const tabBox = topbarLeft.createDiv({ cls: "rlg-tabs" });
 const TAB_SPEC = [
-  { key: "全部", label: "全部", count: COUNTS.all },
-  { key: "已精读", label: "已精读", count: COUNTS.deep },
-  { key: "仅速览", label: "仅速览", count: COUNTS.briefOnly },
-  { key: "含组会", label: "含组会", count: COUNTS.advisorQa },
-  { key: "领域与概念", label: "领域与概念", count: COUNTS.knowledge },
+  { key: "全部", label: "全部" },
+  { key: "已精读", label: "已精读" },
+  { key: "仅速览", label: "仅速览" },
+  { key: "含组会", label: "含组会" },
+  { key: "领域与概念", label: "领域与概念" },
 ];
 const tabButtons = {};
+const tabCountEls = {};
 for (const spec of TAB_SPEC) {
   const btn = tabBox.createEl("button", { cls: "rlg-tab" });
   btn.createSpan({ text: spec.label });
-  btn.createSpan({ text: String(spec.count), cls: "rlg-tab-cnt" });
+  const cntEl = btn.createSpan({ text: "0", cls: "rlg-tab-cnt" });
   btn.addEventListener("click", () => {
     state.tab = spec.key;
     saveState();
     refresh();
   });
   tabButtons[spec.key] = btn;
+  tabCountEls[spec.key] = cntEl;
 }
 
-const domainSel = bar.createEl("select", { cls: "rlg-select" });
+const kbdHint = topbar.createDiv({ cls: "rlg-kbd-hint" });
+kbdHint.innerHTML = `<span class="rlg-kbd">↑</span><span class="rlg-kbd">↓</span><span>切篇</span><span style="opacity:.45">·</span><span class="rlg-kbd">Alt</span>+<span class="rlg-kbd">1-3</span><span>切视角</span>`;
+
+// Tier 2: Unified Filter & Search Bar
+const bar = wrap.createDiv({ cls: "rlg-bar" });
+
+function makeSelectWrap(parent) {
+  const w = parent.createDiv({ cls: "rlg-select-wrap" });
+  const sel = w.createEl("select", { cls: "rlg-select" });
+  const chev = w.createSpan({ cls: "rlg-select-chev" });
+  chev.innerHTML = ICONS.chevDown;
+  return { wrapEl: w, sel };
+}
+
+const { wrapEl: domainWrap, sel: domainSel } = makeSelectWrap(bar);
 domainSel.createEl("option", { value: "全部", text: "全部方向" });
 for (const d of DOMAINS) domainSel.createEl("option", { value: d, text: d });
-domainSel.value = DOMAINS.includes(state.domain) ? state.domain : "全部";
+domainSel.value = state.domain;
 domainSel.addEventListener("change", () => {
   state.domain = domainSel.value;
   saveState();
   refresh();
 });
 
-const prioSel = bar.createEl("select", { cls: "rlg-select" });
-prioSel.createEl("option", { value: "全部", text: "全部优先级" });
+const { wrapEl: prioWrap, sel: prioSel } = makeSelectWrap(bar);
+prioSel.createEl("option", { value: "全部", text: "全部契合度" });
 prioSel.createEl("option", { value: "A", text: "A 级核心" });
 prioSel.createEl("option", { value: "B", text: "B 级参考" });
 prioSel.createEl("option", { value: "C", text: "C 级了解" });
 prioSel.createEl("option", { value: "NONE", text: "未评级" });
-prioSel.value = ["全部", "A", "B", "C", "NONE"].includes(state.priority) ? state.priority : "全部";
+prioSel.value = state.priority;
 prioSel.addEventListener("change", () => {
   state.priority = prioSel.value;
   saveState();
   refresh();
 });
 
-const yearSel = bar.createEl("select", { cls: "rlg-select" });
+const { wrapEl: yearWrap, sel: yearSel } = makeSelectWrap(bar);
 yearSel.createEl("option", { value: "全部", text: "全部年份" });
 for (const y of YEARS) yearSel.createEl("option", { value: y, text: `${y} 年` });
-yearSel.value = YEARS.includes(state.year) ? state.year : "全部";
+yearSel.value = state.year;
 yearSel.addEventListener("change", () => {
   state.year = yearSel.value;
   saveState();
   refresh();
 });
 
+const { wrapEl: sortWrap, sel: sortSel } = makeSelectWrap(bar);
+for (const s of SORT_DEFS) sortSel.createEl("option", { value: s.value, text: s.label });
+sortSel.value = state.sort;
+sortSel.addEventListener("change", () => {
+  state.sort = sortSel.value;
+  saveState();
+  refresh();
+});
+
+bar.createSpan({ cls: "rlg-bar-sep" });
+
 const searchBox = bar.createDiv({ cls: "rlg-search-box" });
 const searchIco = searchBox.createSpan({ cls: "rlg-search-ico" });
 searchIco.innerHTML = ICONS.search;
 const searchInput = searchBox.createEl("input", {
   cls: "rlg-input",
-  type: "search",
+  type: "text",
   placeholder: "搜标题 / 引用键 / Key…",
   value: state.query,
 });
+searchInput.setAttribute("autocomplete", "off");
+searchInput.setAttribute("spellcheck", "false");
+
+const searchClearBtn = searchBox.createEl("button", { cls: "rlg-search-clear" });
+searchClearBtn.type = "button";
+searchClearBtn.innerHTML = ICONS.x;
+searchClearBtn.title = "清空搜索";
+searchClearBtn.setAttribute("aria-label", "清空搜索");
+searchClearBtn.style.display = state.query ? "" : "none";
+
 let searchTimer = null;
 searchInput.addEventListener("input", () => {
+  searchClearBtn.style.display = searchInput.value ? "" : "none";
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     state.query = searchInput.value.trim();
     saveState();
     refresh();
   }, 150);
+});
+searchClearBtn.addEventListener("click", () => {
+  clearTimeout(searchTimer);
+  searchInput.value = "";
+  searchClearBtn.style.display = "none";
+  state.query = "";
+  saveState();
+  refresh();
+  searchInput.focus?.();
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    clearTimeout(searchTimer);
+    state.query = searchInput.value.trim();
+    saveState();
+    refresh();
+  } else if (e.key === "Escape") {
+    clearTimeout(searchTimer);
+    if (searchInput.value || state.query) {
+      searchInput.value = "";
+      searchClearBtn.style.display = "none";
+      state.query = "";
+      saveState();
+      refresh();
+    } else {
+      searchInput.blur?.();
+    }
+  }
 });
 
 const bodyLbl = bar.createEl("label", { cls: "rlg-check" });
@@ -1116,40 +1659,93 @@ bodyChk.addEventListener("change", () => {
   refresh();
 });
 
-const resetBtn = bar.createEl("button", { text: "重置", cls: "rlg-btn" });
+const barRight = bar.createDiv({ cls: "rlg-bar-right" });
+const statsBox = barRight.createDiv({ cls: "rlg-stats" });
+
+const resetBtn = barRight.createEl("button", { cls: "rlg-btn rlg-btn-reset" });
+resetBtn.innerHTML = `${ICONS.reset}<span>重置</span>`;
 resetBtn.style.display = "none";
 resetBtn.addEventListener("click", () => {
+  clearTimeout(searchTimer);
   state.tab = "全部";
   state.domain = "全部";
   state.priority = "全部";
   state.year = "全部";
+  state.sort = "default";
   state.query = "";
+  state.history = [];
   domainSel.value = "全部";
   prioSel.value = "全部";
   yearSel.value = "全部";
+  sortSel.value = "default";
   searchInput.value = "";
+  searchClearBtn.style.display = "none";
   saveState();
   refresh();
 });
 
-const statsBox = bar.createDiv({ cls: "rlg-stats" });
-
 // Main 2-column grid
 const main = wrap.createDiv({ cls: "rlg-main" });
 const navEl = main.createDiv({ cls: "rlg-nav" });
+const navSubHd = navEl.createDiv({ cls: "rlg-nav-subhd" });
+const navListEl = navEl.createDiv({ cls: "rlg-nav-list" });
+
 const readerEl = main.createDiv({ cls: "rlg-reader" });
 const readerHd = readerEl.createDiv({ cls: "rlg-reader-hd" });
 const readerBody = readerEl.createDiv({ cls: "rlg-reader-body" });
 
-readerEl.addEventListener("scroll", () => {
+readerBody.addEventListener("scroll", () => {
   const ent = ENTITY_BY_ID.get(state.selectedId);
   const fpath = activeFilePath(ent, state.role);
   if (fpath) {
     state.scrollKey = fpath;
-    state.scrollTop = readerEl.scrollTop;
+    state.scrollTop = readerBody.scrollTop;
     saveState();
   }
 });
+
+// Dynamic pane height synced to Obsidian's Reading View viewport (lazily binds ResizeObserver once Dataview mounts root)
+let heightRoBound = false;
+let windowResizeBound = false;
+function ensureHeightObservers(pv) {
+  if (!heightRoBound && pv && typeof ResizeObserver === "function") {
+    heightRoBound = true;
+    const ro = new ResizeObserver(() => updatePaneHeight());
+    ro.observe(pv);
+    ro.observe(topbar);
+    ro.observe(bar);
+    dv.component?.register?.(() => ro.disconnect());
+  }
+  if (!windowResizeBound && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    windowResizeBound = true;
+    window.addEventListener("resize", updatePaneHeight);
+    dv.component?.register?.(() => window.removeEventListener("resize", updatePaneHeight));
+  }
+}
+function updatePaneHeight() {
+  const pv = root.closest?.(".markdown-preview-view");
+  ensureHeightObservers(pv);
+  if (!pv || !pv.clientHeight) return;
+  const cs = typeof getComputedStyle === "function" ? getComputedStyle(pv) : null;
+  const padTop = cs ? (parseFloat(cs.paddingTop) || 0) : 10;
+  const padBot = cs ? (parseFloat(cs.paddingBottom) || 0) : 14;
+  let avail = 0;
+  if (typeof pv.getBoundingClientRect === "function" && typeof main.getBoundingClientRect === "function") {
+    const pvRect = pv.getBoundingClientRect();
+    const mainRect = main.getBoundingClientRect();
+    const mainOffset = mainRect.top - pvRect.top + (pv.scrollTop || 0);
+    if (pvRect.height > 0 && mainOffset > 0) {
+      avail = Math.floor(pv.clientHeight - mainOffset - padBot - 4);
+    }
+  }
+  if (!(avail > 0)) {
+    const topH = topbar.offsetHeight || 38;
+    const barH = bar.offsetHeight || 48;
+    avail = Math.floor(pv.clientHeight - topH - barH - padTop - padBot - 24);
+  }
+  wrap.style.setProperty("--rlg-pane-h", `${Math.max(460, avail)}px`);
+}
+updatePaneHeight();
 
 let currentList = [];
 let snippetById = new Map();
@@ -1169,11 +1765,11 @@ function expandAncestors(ent) {
 
 function paperRoleBadges(ent) {
   const out = [];
-  if (ent.inputScope === "abstract-only") {
-    out.push({ text: "仅摘要", warn: true });
-  }
   for (const def of ROLE_DEFS) {
     if (ent.roles[def.key]) out.push({ text: def.label, warn: false });
+  }
+  if (ent.inputScope === "abstract-only") {
+    out.push({ text: "仅摘要", warn: true });
   }
   return out;
 }
@@ -1183,49 +1779,53 @@ function makeItemCard(ent, indented = false) {
   card.className = `rlg-item${indented ? " is-indented" : ""}${ent.id === state.selectedId ? " is-selected" : ""}`;
   card.dataset.id = ent.id;
 
-  const top = card.createDiv({ cls: "rlg-item-top" });
-  const topL = top.createDiv({ cls: "rlg-item-top-l" });
-  const topR = top.createDiv({ cls: "rlg-item-top-r" });
+  const row1 = card.createDiv({ cls: "rlg-item-row1" });
+  const badges = row1.createDiv({ cls: "rlg-item-badges" });
 
   if (ent.entityKind === "paper") {
-    const sm = STATUS_META[ent.status] || STATUS_META["skimmed"];
-    if (ent.year) topL.createSpan({ text: ent.year, cls: "rlg-year" });
-    topL.createSpan({ text: sm.label, cls: `rlg-pill ${sm.pillCls}` });
     if (ent.readingPriority && PRIORITY_META[ent.readingPriority]) {
       const pm = PRIORITY_META[ent.readingPriority];
-      topL.createSpan({ text: pm.label, cls: `rlg-pill ${pm.pillCls}` });
+      badges.createSpan({ text: pm.label, cls: `rlg-pill ${pm.pillCls}` });
     }
-    for (const b of paperRoleBadges(ent)) {
-      topR.createSpan({ text: b.text, cls: `rlg-res-tag${b.warn ? " is-warn" : ""}` });
-    }
+    makeStarPill(badges, ent.rating);
+    const sm = STATUS_META[ent.status] || STATUS_META["skimmed"];
+    badges.createSpan({ text: sm.label, cls: `rlg-pill ${sm.pillCls}` });
+    if (ent.year) row1.createSpan({ text: ent.year, cls: "rlg-year" });
 
     const titleDiv = card.createDiv({ cls: "rlg-item-title" });
     titleDiv.innerHTML = highlightText(ent.title, state.query);
 
+    const row3 = card.createDiv({ cls: "rlg-item-row3" });
     const subParts = [];
     if (ent.venue) subParts.push(ent.venue);
     if (ent.citekey) subParts.push(ent.citekey);
-    if (ent.zoteroKey) subParts.push(ent.zoteroKey);
+    else if (ent.zoteroKey) subParts.push(ent.zoteroKey);
     if (!indented && ent.domain) subParts.push(ent.domain);
-    const subDiv = card.createDiv({ cls: "rlg-item-sub" });
+    const subDiv = row3.createDiv({ cls: "rlg-item-sub" });
     subDiv.innerHTML = highlightText(subParts.join(" · ") || ent.stem, state.query);
+
+    const docTags = row3.createDiv({ cls: "rlg-doc-tags" });
+    for (const b of paperRoleBadges(ent)) {
+      docTags.createSpan({ text: b.text, cls: `rlg-res-tag${b.warn ? " is-warn" : ""}` });
+    }
   } else {
     const km = KNOW_META[ent.knowType] || KNOW_META["domain-moc"];
-    topL.createSpan({ text: km.label, cls: `rlg-pill ${km.pillCls}` });
-    topR.createSpan({ text: ent.knowType === "domain-moc" ? "MOC" : "词卡", cls: "rlg-res-tag" });
+    badges.createSpan({ text: km.label, cls: `rlg-pill ${km.pillCls}` });
+    row1.createSpan({ text: ent.knowType === "domain-moc" ? "MOC" : "词卡", cls: "rlg-res-tag" });
 
     const titleDiv = card.createDiv({ cls: "rlg-item-title" });
     titleDiv.innerHTML = highlightText(ent.title, state.query);
 
     let subText = ent.domain;
     if (ent.knowType === "domain-moc") {
-      const total = PAPER_ITEMS.filter(x => x.domain === ent.domain).length;
-      const deep = PAPER_ITEMS.filter(x => x.domain === ent.domain && isDeepPaper(x)).length;
+      const total = PAPER_ITEMS.filter(x => matchesDomain(x, ent.domain)).length;
+      const deep = PAPER_ITEMS.filter(x => matchesDomain(x, ent.domain) && isDeepPaper(x)).length;
       subText = `共 ${total} 篇 · 已精读 ${deep}`;
     } else if (ent.aliases.length) {
       subText = ent.aliases.slice(0, 3).join(" · ");
     }
-    const subDiv = card.createDiv({ cls: "rlg-item-sub" });
+    const row3 = card.createDiv({ cls: "rlg-item-row3" });
+    const subDiv = row3.createDiv({ cls: "rlg-item-sub" });
     subDiv.innerHTML = highlightText(subText, state.query);
   }
 
@@ -1241,34 +1841,20 @@ function makeItemCard(ent, indented = false) {
   return card;
 }
 
-async function computeFiltered() {
-  snippetById = new Map();
+function matchesDomain(item, dom) {
+  if (dom === "全部") return true;
+  if (item.domain === dom) return true;
+  return Array.isArray(item.secondaryDomains) && item.secondaryDomains.includes(dom);
+}
+
+async function computeFacetPools() {
+  const nextSnippets = new Map();
   const q = state.query.toLowerCase();
 
-  if (state.tab === "领域与概念") {
-    const out = [];
-    for (const item of KNOW_ITEMS) {
-      if (state.domain !== "全部" && item.domain !== state.domain) continue;
-      if (q) {
-        const hay = `${item.title} ${item.name} ${item.domain} ${item.aliases.join(" ")} ${item.priorBackground}`.toLowerCase();
-        if (!hay.includes(q)) {
-          if (!state.searchBody) continue;
-          const body = await loadBody(item.path);
-          if (!body.toLowerCase().includes(q)) continue;
-          snippetById.set(item.id, extractSnippet(body, state.query));
-        }
-      }
-      out.push(item);
-    }
-    return out;
-  }
-
-  const out = [];
+  // 1. Base paper pool passing all non-tab filters (domain, priority, year, query + searchBody)
+  const basePapers = [];
   for (const item of PAPER_ITEMS) {
-    if (state.tab === "已精读" && !isDeepPaper(item)) continue;
-    if (state.tab === "仅速览" && !isBriefOnlyPaper(item)) continue;
-    if (state.tab === "含组会" && !item.roles.advisorQa) continue;
-    if (state.domain !== "全部" && item.domain !== state.domain) continue;
+    if (!matchesDomain(item, state.domain)) continue;
     if (state.priority !== "全部") {
       if (state.priority === "NONE" && item.readingPriority) continue;
       if (state.priority !== "NONE" && item.readingPriority !== state.priority) continue;
@@ -1285,6 +1871,7 @@ async function computeFiltered() {
         item.venue,
         item.year,
         item.domain,
+        item.secondaryDomains.join(" "),
         item.citekey,
         item.zoteroKey,
         item.doi,
@@ -1304,32 +1891,55 @@ async function computeFiltered() {
           }
         }
         if (!hitBody) continue;
-        snippetById.set(item.id, extractSnippet(hitBody, state.query));
+        nextSnippets.set(item.id, extractSnippet(hitBody, state.query));
       }
     }
-    out.push(item);
+    basePapers.push(item);
   }
-  return out;
+
+  // 2. Base knowledge pool passing domain + query (+ searchBody)
+  const baseKnowledge = [];
+  for (const item of KNOW_ITEMS) {
+    if (state.domain !== "全部" && item.domain !== state.domain) continue;
+    if (q) {
+      const hay = `${item.title} ${item.name} ${item.domain} ${item.aliases.join(" ")} ${item.priorBackground}`.toLowerCase();
+      if (!hay.includes(q)) {
+        if (!state.searchBody) continue;
+        const body = await loadBody(item.path);
+        if (!body.toLowerCase().includes(q)) continue;
+        nextSnippets.set(item.id, extractSnippet(body, state.query));
+      }
+    }
+    baseKnowledge.push(item);
+  }
+
+  return { basePapers, baseKnowledge, nextSnippets };
 }
 
 function renderNav(list) {
-  navEl.empty();
+  navSubHd.empty();
+  navSubHd.className = "rlg-nav-subhd";
+  navListEl.empty();
+
   if (!list.length) {
+    navSubHd.className = "rlg-nav-subhd rlg-flat-note";
+    navSubHd.innerHTML = `<span>匹配 <strong>0</strong> 项</span><span>${escapeHtml(SORT_LABELS[state.sort] || "默认排序")}</span>`;
     const emptyMsg = ALL_ENTITIES.length === 0
       ? `当前 ${NOTES_DIR}/ 暂无笔记，先用 research-lets-go 速览或精读第一篇论文即可自动汇总到这里。`
       : "没有符合当前筛选条件的文献";
-    navEl.createDiv({ text: emptyMsg, cls: "rlg-empty" });
+    navListEl.createDiv({ text: emptyMsg, cls: "rlg-empty" });
     return [];
   }
 
   // Knowledge tab: grouped by Domains / Concepts (flat when searching or filtering domain)
   if (state.tab === "领域与概念") {
     if (state.query || state.domain !== "全部") {
-      const note = navEl.createDiv({ cls: "rlg-flat-note" });
-      note.createSpan({ text: `命中 ${list.length} 项` });
-      for (const item of list) navEl.appendChild(makeItemCard(item, false));
+      navSubHd.className = "rlg-nav-subhd rlg-flat-note";
+      navSubHd.innerHTML = `<span>命中 <strong>${list.length}</strong> 项</span><span>领域与概念</span>`;
+      for (const item of list) navListEl.appendChild(makeItemCard(item, false));
       return list.slice();
     }
+    navSubHd.innerHTML = `<span>知识地图与概念 · <strong>${list.length}</strong> 项</span><span>按类型分组</span>`;
     const visual = [];
     for (const kt of ["domain-moc", "concept"]) {
       const grp = list.filter(x => x.knowType === kt);
@@ -1337,8 +1947,9 @@ function renderNav(list) {
       const km = KNOW_META[kt];
       const cKey = `K:${kt}`;
       const collapsed = Boolean(state.collapsed[cKey]);
-      const hd = navEl.createDiv({ cls: "rlg-domain-hd" });
-      hd.createSpan({ text: `${collapsed ? "▸" : "▾"} ${km.group}` });
+      const hd = navListEl.createDiv({ cls: "rlg-domain-hd" });
+      const hdL = hd.createSpan({ cls: "rlg-domain-hd-l" });
+      hdL.innerHTML = `<span class="rlg-domain-chev">${collapsed ? ICONS.chevRight : ICONS.chevDown}</span><span>${escapeHtml(km.group)}</span>`;
       hd.createSpan({ text: String(grp.length), cls: "rlg-cnt-chip" });
       hd.addEventListener("click", () => {
         state.collapsed[cKey] = !collapsed;
@@ -1347,22 +1958,25 @@ function renderNav(list) {
       });
       for (const item of grp) {
         visual.push(item);
-        if (!collapsed) navEl.appendChild(makeItemCard(item, false));
+        if (!collapsed) navListEl.appendChild(makeItemCard(item, false));
       }
     }
     return visual;
   }
 
-  // Flat highlighted list whenever any tab/dropdown filter or search query is active
+  // Flat sorted/highlighted list whenever any tab/dropdown/sort/search is active
   const useTree = state.tab === "全部"
     && state.domain === "全部"
     && state.priority === "全部"
     && state.year === "全部"
+    && state.sort === "default"
     && !state.query;
+
   if (!useTree) {
-    const note = navEl.createDiv({ cls: "rlg-flat-note" });
-    note.createSpan({ text: `筛选命中 ${list.length} 篇` });
-    for (const item of list) navEl.appendChild(makeItemCard(item, false));
+    navSubHd.className = "rlg-nav-subhd rlg-flat-note";
+    const sortLabel = SORT_LABELS[state.sort] || "默认排序";
+    navSubHd.innerHTML = `<span>匹配 <strong>${list.length}</strong> 篇</span><span>${escapeHtml(sortLabel)}</span>`;
+    for (const item of list) navListEl.appendChild(makeItemCard(item, false));
     return list.slice();
   }
 
@@ -1380,13 +1994,16 @@ function renderNav(list) {
     return diff || a.localeCompare(b, "zh-CN");
   });
 
+  navSubHd.innerHTML = `<span>按方向分组 · <strong>${sortedDomains.length}</strong> 类</span><span>默认排序</span>`;
+
   for (const dom of sortedDomains) {
     const arr = domainBuckets.get(dom);
     const dKey = `D:${dom}`;
     const dCollapsed = Boolean(state.collapsed[dKey]);
 
-    const dHd = navEl.createDiv({ cls: "rlg-domain-hd" });
-    dHd.createSpan({ text: `${dCollapsed ? "▸" : "▾"} ${dom}` });
+    const dHd = navListEl.createDiv({ cls: "rlg-domain-hd" });
+    const dHdL = dHd.createSpan({ cls: "rlg-domain-hd-l" });
+    dHdL.innerHTML = `<span class="rlg-domain-chev">${dCollapsed ? ICONS.chevRight : ICONS.chevDown}</span><span>${escapeHtml(dom)}</span>`;
     dHd.createSpan({ text: String(arr.length), cls: "rlg-cnt-chip" });
     dHd.addEventListener("click", () => {
       state.collapsed[dKey] = !dCollapsed;
@@ -1396,7 +2013,7 @@ function renderNav(list) {
 
     for (const item of arr) {
       visual.push(item);
-      if (!dCollapsed) navEl.appendChild(makeItemCard(item, true));
+      if (!dCollapsed) navListEl.appendChild(makeItemCard(item, true));
     }
   }
   return visual;
@@ -1438,14 +2055,14 @@ async function renderReader(preserveScroll = false) {
   }
   saveState();
 
-  // Sticky Header Row 1: Meta + Global Actions
+  // Pinned Header Row 1: Meta + Global Actions
   const row1 = readerHd.createDiv({ cls: "rlg-hd-row1" });
   const meta = row1.createDiv({ cls: "rlg-hd-meta" });
 
   if (state.history.length > 0) {
     const prevRec = state.history[state.history.length - 1];
     const prevEnt = ENTITY_BY_ID.get(prevRec.id);
-    const shortName = prevEnt ? prevEnt.title.slice(0, 12) + (prevEnt.title.length > 12 ? "…" : "") : "上一篇";
+    const shortName = prevEnt ? prevEnt.title.slice(0, 10) + (prevEnt.title.length > 10 ? "…" : "") : "上一篇";
     const backBtn = meta.createEl("button", { cls: "rlg-btn rlg-btn-back" });
     backBtn.innerHTML = `${ICONS.back}<span>返回 ${escapeHtml(shortName)}</span>`;
     backBtn.title = "返回上一篇阅读位置";
@@ -1459,6 +2076,7 @@ async function renderReader(preserveScroll = false) {
       const pm = PRIORITY_META[ent.readingPriority];
       meta.createSpan({ text: pm.label, cls: `rlg-pill ${pm.pillCls}` });
     }
+    makeStarPill(meta, ent.rating);
     if (ent.year) meta.createSpan({ text: ent.year, cls: "rlg-meta-chip is-mono" });
     if (ent.venue) meta.createSpan({ text: ent.venue, cls: "rlg-meta-chip" });
 
@@ -1507,7 +2125,7 @@ async function renderReader(preserveScroll = false) {
   }
 
   const actions = row1.createDiv({ cls: "rlg-hd-actions" });
-  const prevBtn = actions.createEl("button", { cls: "rlg-btn" });
+  const prevBtn = actions.createEl("button", { cls: "rlg-btn rlg-btn-icon" });
   prevBtn.innerHTML = ICONS.prev;
   prevBtn.title = "上一篇 (↑)";
   prevBtn.disabled = idx <= 0;
@@ -1515,7 +2133,7 @@ async function renderReader(preserveScroll = false) {
     if (idx > 0) selectEntity(currentList[idx - 1].id, state.role, true, false);
   });
 
-  const nextBtn = actions.createEl("button", { cls: "rlg-btn" });
+  const nextBtn = actions.createEl("button", { cls: "rlg-btn rlg-btn-icon" });
   nextBtn.innerHTML = ICONS.next;
   nextBtn.title = "下一篇 (↓)";
   nextBtn.disabled = idx < 0 || idx >= currentList.length - 1;
@@ -1564,7 +2182,7 @@ async function renderReader(preserveScroll = false) {
     if (fpath) obsidianApp.workspace.openLinkText(fpath, SELF_PATH, true);
   });
 
-  // Sticky Header Row 2: 3-Slot Role Switcher (Brief / Notes / AdvisorQA; dashed when absent)
+  // Pinned Header Row 2: 3-Slot Role Switcher (Brief / Notes / AdvisorQA; dashed when absent)
   const row2 = readerHd.createDiv({ cls: "rlg-hd-row2" });
   const roleBox = row2.createDiv({ cls: "rlg-role-tabs" });
 
@@ -1591,11 +2209,11 @@ async function renderReader(preserveScroll = false) {
     const hintEl = row2.createDiv({ cls: "rlg-role-hint" });
     if (ent.inputScope === "abstract-only") {
       hintEl.classList.add("is-warn");
-      hintEl.innerHTML = `${ICONS.warn}<span>仅摘要输入 · 审稿打分暂缓</span>`;
+      hintEl.innerHTML = `${ICONS.warn}<span>仅摘要 · 审稿暂缓</span>`;
     } else if (effRole === "notes" && ent.reviewerDecision) {
-      hintEl.innerHTML = `${ICONS.link}<span>模拟审稿：${escapeHtml(ent.reviewerDecision)}</span>`;
+      hintEl.innerHTML = `${ICONS.link}<span>审稿：${escapeHtml(ent.reviewerDecision)}</span>`;
     } else {
-      hintEl.innerHTML = `${ICONS.link}<span>点双链页内切换 · Ctrl+点击新开</span>`;
+      hintEl.innerHTML = `${ICONS.link}<span>双链页内切 · Ctrl 新开</span>`;
     }
   } else {
     for (const kSpec of [
@@ -1615,7 +2233,7 @@ async function renderReader(preserveScroll = false) {
       }
     }
     const hintEl = row2.createDiv({ cls: "rlg-role-hint" });
-    hintEl.innerHTML = `${ICONS.link}<span>表格内论文双链点选即页内打开</span>`;
+    hintEl.innerHTML = `${ICONS.link}<span>双链点选 · 页内打开</span>`;
   }
 
   // Render Markdown Body
@@ -1679,19 +2297,23 @@ async function renderReader(preserveScroll = false) {
     });
   });
 
-  readerEl.scrollTop = sameScroll ? state.scrollTop : 0;
+  readerBody.scrollTop = sameScroll ? state.scrollTop : 0;
 }
 
 function resetFiltersForNavigation(targetEnt) {
+  clearTimeout(searchTimer);
   state.tab = targetEnt.entityKind === "knowledge" ? "领域与概念" : "全部";
   state.domain = "全部";
   state.priority = "全部";
   state.year = "全部";
+  state.sort = "default";
   state.query = "";
   domainSel.value = "全部";
   prioSel.value = "全部";
   yearSel.value = "全部";
+  sortSel.value = "default";
   searchInput.value = "";
+  searchClearBtn.style.display = "none";
 }
 
 function navigateToTarget(targetEnt, targetRole) {
@@ -1762,11 +2384,11 @@ function selectEntity(id, preferredRole = "notes", ensureExpanded = false, clear
   if (needRedraw) {
     currentList = renderNav(currentList);
   } else {
-    navEl.querySelectorAll(".rlg-item").forEach(el => {
+    navListEl.querySelectorAll(".rlg-item").forEach(el => {
       el.classList.toggle("is-selected", el.dataset.id === id);
     });
   }
-  const activeEl = navEl.querySelector(".rlg-item.is-selected");
+  const activeEl = navListEl.querySelector(".rlg-item.is-selected");
   if (activeEl && typeof activeEl.scrollIntoView === "function") {
     activeEl.scrollIntoView({ block: "nearest" });
   }
@@ -1780,30 +2402,69 @@ async function refresh(preserveScroll = false) {
   }
 
   const isKnowledgeTab = state.tab === "领域与概念";
-  prioSel.style.display = isKnowledgeTab ? "none" : "";
-  yearSel.style.display = isKnowledgeTab ? "none" : "";
+  prioWrap.style.display = isKnowledgeTab ? "none" : "";
+  yearWrap.style.display = isKnowledgeTab ? "none" : "";
+  sortWrap.style.display = isKnowledgeTab ? "none" : "";
 
-  const hasFilter = state.tab !== "全部"
-    || state.domain !== "全部"
+  domainSel.classList.toggle("is-active-filter", state.domain !== "全部");
+  prioSel.classList.toggle("is-active-filter", state.priority !== "全部");
+  yearSel.classList.toggle("is-active-filter", state.year !== "全部");
+  sortSel.classList.toggle("is-active-filter", state.sort !== "default");
+
+  const hasNonTabFilter = state.domain !== "全部"
     || state.priority !== "全部"
     || state.year !== "全部"
     || Boolean(state.query);
+  const hasKnowledgeFilter = state.domain !== "全部" || Boolean(state.query);
+  const hasFilter = state.tab !== "全部" || hasNonTabFilter || state.sort !== "default";
   resetBtn.style.display = hasFilter ? "" : "none";
 
-  const filtered = await computeFiltered();
+  const { basePapers, baseKnowledge, nextSnippets } = await computeFacetPools();
   if (myRefresh !== refreshSeq) return;
+  snippetById = nextSnippets;
 
+  // Dynamic faceted counts across all 5 tabs
+  const liveCounts = {
+    "全部": basePapers.length,
+    "已精读": basePapers.filter(isDeepPaper).length,
+    "仅速览": basePapers.filter(isBriefOnlyPaper).length,
+    "含组会": basePapers.filter(x => Boolean(x.roles.advisorQa)).length,
+    "领域与概念": baseKnowledge.length,
+  };
+  tabBox.classList.toggle("is-filtered", hasNonTabFilter);
+  for (const spec of TAB_SPEC) {
+    const cnt = liveCounts[spec.key] ?? 0;
+    tabCountEls[spec.key].textContent = String(cnt);
+    tabButtons[spec.key].classList.toggle("is-zero", cnt === 0);
+  }
+
+  let filtered;
+  if (isKnowledgeTab) {
+    filtered = baseKnowledge.slice();
+  } else {
+    let tabPool = basePapers;
+    if (state.tab === "已精读") tabPool = basePapers.filter(isDeepPaper);
+    else if (state.tab === "仅速览") tabPool = basePapers.filter(isBriefOnlyPaper);
+    else if (state.tab === "含组会") tabPool = basePapers.filter(x => Boolean(x.roles.advisorQa));
+    filtered = sortPapers(tabPool, state.sort);
+  }
+
+  // Dynamic summary / active-scope pill
   statsBox.empty();
   if (isKnowledgeTab) {
-    const m = KNOW_ITEMS.filter(x => x.knowType === "domain-moc").length;
-    const c = KNOW_ITEMS.filter(x => x.knowType === "concept").length;
-    statsBox.innerHTML = `地图 <strong>${m}</strong> · 概念词卡 <strong>${c}</strong>`;
-  } else {
-    let html = `<strong>${COUNTS.all}</strong> 篇 · 精读 <strong>${COUNTS.deep}</strong> · 速览 <strong>${COUNTS.briefOnly}</strong> · 组会 <strong>${COUNTS.advisorQa}</strong>`;
-    if (filtered.length !== COUNTS.all) {
-      html += ` ｜ 当前 <strong>${filtered.length}</strong>`;
+    if (hasKnowledgeFilter) {
+      statsBox.innerHTML = `<span class="rlg-scope-pill" role="status" aria-atomic="true"><span class="rlg-scope-dot"></span><span>当前 <strong>${filtered.length}</strong> / 共 ${KNOW_ITEMS.length}</span></span>`;
+    } else {
+      const m = baseKnowledge.filter(x => x.knowType === "domain-moc").length;
+      const c = baseKnowledge.filter(x => x.knowType === "concept").length;
+      statsBox.innerHTML = `<span class="rlg-summary-quiet">地图 <strong>${m}</strong> · 概念 <strong>${c}</strong></span>`;
     }
-    statsBox.innerHTML = html;
+  } else {
+    if (hasNonTabFilter || state.tab !== "全部") {
+      statsBox.innerHTML = `<span class="rlg-scope-pill" role="status" aria-atomic="true"><span class="rlg-scope-dot"></span><span>当前 <strong>${filtered.length}</strong> / 共 ${PAPER_ITEMS.length}</span></span>`;
+    } else {
+      statsBox.innerHTML = `<span class="rlg-summary-quiet">共 <strong>${liveCounts["全部"]}</strong> 篇 · 精读 <strong>${liveCounts["已精读"]}</strong></span>`;
+    }
   }
 
   currentList = renderNav(filtered);
@@ -1812,17 +2473,21 @@ async function refresh(preserveScroll = false) {
     if (expandAncestors(currentList[0])) {
       currentList = renderNav(filtered);
     } else {
-      navEl.querySelectorAll(".rlg-item").forEach(el => {
+      navListEl.querySelectorAll(".rlg-item").forEach(el => {
         el.classList.toggle("is-selected", el.dataset.id === state.selectedId);
       });
     }
   }
   await renderReader(preserveScroll);
+  updatePaneHeight();
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => updatePaneHeight());
+  }
 }
 
 // Keyboard navigation: Up/Down switch paper, Alt+1..3 switch role tab
 wrap.addEventListener("keydown", (e) => {
-  if (e.target === searchInput) return;
+  if (e.target === searchInput || e.target?.tagName === "SELECT" || e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA") return;
   if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-3]$/.test(e.key)) {
     const def = ROLE_DEFS[Number(e.key) - 1];
     const ent = ENTITY_BY_ID.get(state.selectedId);
