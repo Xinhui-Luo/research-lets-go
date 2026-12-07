@@ -82,6 +82,8 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent`), Kimi Code (`~/.kimi-code/agents/rlg-*.md`), ZCode (`~/.zcode/agents/rlg-*.md`), OpenAI Codex (`spawn_agent`), Claude Code (`Task` / `rlg-*`), and Antigravity (`invoke_subagent`)**—plus dedicated tuning (`references/deepseek-domestic-tuning.md`) for DeepSeek, Kimi, and GLM models.
 8. **Single Source of Truth Across Local &amp; ChatGPT**:
    - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
+9. **Optional Interactive Obsidian Paper Console (`extras/paper-console/`)**:
+   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer (layout, width, density, font size, visible fields, default sort, and custom folders saved in `localStorage`).
 
 ---
 

@@ -208,8 +208,10 @@ research-lets-go/
 │   ├── install.ps1                    # Windows PowerShell 快捷安装包装脚本
 │   ├── install.sh                     # macOS / Linux Bash 一键软链脚本
 │   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT / DeepSeek 专属提示词与知识库包
+├── extras/
+│   └── paper-console/                 # 可选进阶扩展：Obsidian DataviewJS 交互式论文控制台（页内可视化自定义 + 拖拽分栏）
 ├── tests/
-│   └── run_regression.py              # 跨平台 14 组离线回归测试（支持 --list / --group / --filter 独立单跑）
+│   └── run_regression.py              # 跨平台 15 组离线回归测试（支持 --list / --group / --filter 独立单跑）
 ├── adapters/                          # DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / GPT 平台适配说明与打包产物
 ├── obsidian.config.example.json       # Obsidian 路径与自定义目录映射配置模板
 ├── CONTRIBUTING.md                    # 贡献指南

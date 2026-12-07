@@ -4,7 +4,7 @@
 Runs identically on Windows, macOS, and Linux with Python 3.9+ stdlib only (zero network access).
 
 Usage:
-  python tests/run_regression.py                  # Run all 14 self-contained test groups
+  python tests/run_regression.py                  # Run all 15 self-contained test groups
   python tests/run_regression.py --list           # List all group IDs and descriptions
   python tests/run_regression.py --group 05 11    # Run specific groups by prefix/ID
   python tests/run_regression.py --filter pdf     # Run groups whose name matches substring
@@ -1670,6 +1670,27 @@ def test_12_pdf_extractor_offline() -> None:
             ep.get_pdf_page_count = orig_cnt
             ep.render_pages_to_png = orig_ren
 
+        # Verify `_import_pymupdf` prefers `pymupdf` over deprecated `fitz` and falls back cleanly
+        sentinel_pymupdf = object()
+        sentinel_fitz = object()
+        saved_pymupdf = sys.modules.get("pymupdf")
+        saved_fitz = sys.modules.get("fitz")
+        try:
+            sys.modules["pymupdf"] = sentinel_pymupdf  # type: ignore[assignment]
+            sys.modules["fitz"] = sentinel_fitz  # type: ignore[assignment]
+            assert ep._import_pymupdf() is sentinel_pymupdf
+            sys.modules["pymupdf"] = None  # type: ignore[assignment]
+            assert ep._import_pymupdf() is sentinel_fitz
+        finally:
+            if saved_pymupdf is None:
+                sys.modules.pop("pymupdf", None)
+            else:
+                sys.modules["pymupdf"] = saved_pymupdf
+            if saved_fitz is None:
+                sys.modules.pop("fitz", None)
+            else:
+                sys.modules["fitz"] = saved_fitz
+
 
 # ---------------------------------------------------------------------------
 # Group 13: Optional Read-Only Zotero SSOT Identity Bridge & Vault Dedup
@@ -1936,6 +1957,512 @@ def test_13_zotero_read_only_ssot() -> None:
         assert vs["health_lint"]["duplicate_zotero_keys"][0]["zotero_key"] == "ZOTKEY01", vs["health_lint"]
 
 
+# ---------------------------------------------------------------------------
+# Group 14: Optional DataviewJS Paper Console & In-Page Customize Panel
+# ---------------------------------------------------------------------------
+
+def _build_console_node_harness() -> str:
+    return r'''
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf-8"));
+const consoleCodeRaw = fs.readFileSync(cfg.consoleJsPath, "utf-8");
+
+function walkVault(rootDir) {
+  const files = [];
+  function walk(cur) {
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      if (ent.name.startsWith(".")) continue;
+      const abs = path.join(cur, ent.name);
+      if (ent.isDirectory()) walk(abs);
+      else {
+        const rel = path.relative(rootDir, abs).split(path.sep).join("/");
+        const ext = path.extname(ent.name).slice(1);
+        const basename = ext ? ent.name.slice(0, -(ext.length + 1)) : ent.name;
+        const parentPath = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+        const st = fs.statSync(abs);
+        files.push({ path: rel, name: ent.name, basename, extension: ext, parent: { path: parentPath }, stat: { mtime: st.mtimeMs }, absPath: abs });
+      }
+    }
+  }
+  walk(rootDir);
+  return files;
+}
+
+function parseSimpleYaml(fmText) {
+  const out = {};
+  const lines = fmText.replace(/\r\n/g, "\n").split("\n");
+  let curListKey = null;
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const mItem = line.match(/^\s*-\s+(.*)$/);
+    if (mItem && curListKey) {
+      let v = mItem[1].trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      out[curListKey].push(v);
+      continue;
+    }
+    const mKv = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!mKv) continue;
+    const k = mKv[1];
+    let v = mKv[2].trim();
+    if (v === "") { out[k] = []; curListKey = k; continue; }
+    curListKey = null;
+    if (v === "[]") out[k] = [];
+    else if (v === "true") out[k] = true;
+    else if (v === "false") out[k] = false;
+    else if (/^-?\d+$/.test(v)) out[k] = Number(v);
+    else if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) out[k] = v.slice(1, -1);
+    else out[k] = v;
+  }
+  return out;
+}
+
+function stripTags(html) {
+  return String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function makeClassList(el) {
+  const getSet = () => new Set(String(el.className || "").split(/\s+/).filter(Boolean));
+  const saveSet = (s) => { el.className = Array.from(s).join(" "); };
+  return {
+    add(...cs) { const s = getSet(); cs.forEach(c => c && s.add(c)); saveSet(s); },
+    remove(...cs) { const s = getSet(); cs.forEach(c => s.delete(c)); saveSet(s); },
+    toggle(c, force) {
+      const s = getSet();
+      const next = force === undefined ? !s.has(c) : Boolean(force);
+      if (next) s.add(c); else s.delete(c);
+      saveSet(s);
+      return next;
+    },
+    contains(c) { return getSet().has(c); },
+  };
+}
+
+class MockElement {
+  constructor(tag) {
+    this.tagName = String(tag || "div").toUpperCase();
+    this.className = "";
+    this.classList = makeClassList(this);
+    this.children = [];
+    this.parentElement = null;
+    this.attributes = {};
+    this.listeners = {};
+    this._text = "";
+    this._html = "";
+    this.value = "";
+    this.checked = false;
+    this.disabled = false;
+    this.tabIndex = 0;
+    this.scrollTop = 0;
+    this.clientHeight = 900;
+    this.offsetHeight = 40;
+    this.title = "";
+    this.type = "";
+    this.placeholder = "";
+    this._props = {};
+    this.style = {
+      display: "",
+      setProperty: (k, v) => { this._props[k] = String(v); },
+      getPropertyValue: (k) => this._props[k] || "",
+      removeProperty: (k) => { delete this._props[k]; },
+    };
+    this.dataset = new Proxy({}, {
+      get: (_, prop) => this.attributes["data-" + String(prop).replace(/[A-Z]/g, m => "-" + m.toLowerCase())] || "",
+      set: (_, prop, val) => {
+        this.attributes["data-" + String(prop).replace(/[A-Z]/g, m => "-" + m.toLowerCase())] = String(val);
+        return true;
+      },
+    });
+  }
+  get textContent() {
+    if (this.children.length) return this.children.map(c => c.textContent).join(" ").replace(/\s+/g, " ").trim();
+    if (this._html) return stripTags(this._html);
+    return this._text;
+  }
+  set textContent(v) { this.children = []; this._html = ""; this._text = String(v ?? ""); }
+  get innerHTML() {
+    if (this._html) return this._html;
+    if (this.children.length) return this.children.map(c => c.outerHTML).join("");
+    return this._text;
+  }
+  set innerHTML(v) { this.children = []; this._text = ""; this._html = String(v ?? ""); }
+  get outerHTML() { return `<${this.tagName.toLowerCase()} class="${this.className}">${this.innerHTML}</${this.tagName.toLowerCase()}>`; }
+  empty() { this.children = []; this._text = ""; this._html = ""; }
+  appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
+  appendText(txt) { const sp = new MockElement("span"); sp.textContent = String(txt ?? ""); return this.appendChild(sp); }
+  createEl(tag, opts = {}) {
+    const el = new MockElement(tag);
+    if (opts.cls) el.className = opts.cls;
+    if (opts.text !== undefined) el.textContent = opts.text;
+    if (opts.value !== undefined) el.value = String(opts.value);
+    if (opts.type !== undefined) el.type = String(opts.type);
+    if (opts.placeholder !== undefined) el.placeholder = String(opts.placeholder);
+    if (opts.attr) { for (const [k, v] of Object.entries(opts.attr)) el.setAttribute(k, v); }
+    this.appendChild(el);
+    return el;
+  }
+  createDiv(opts) { return this.createEl("div", opts); }
+  createSpan(opts) { return this.createEl("span", opts); }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k] ?? null; }
+  addEventListener(evt, fn) { if (!this.listeners[evt]) this.listeners[evt] = []; this.listeners[evt].push(fn); }
+  async dispatch(evt, evtObj = {}) {
+    const fns = this.listeners[evt] || [];
+    for (const fn of fns) {
+      await fn({ target: this, preventDefault() {}, stopPropagation() {}, ...evtObj });
+    }
+  }
+  matchesSingle(sel) {
+    let rest = sel.trim();
+    const attrMatches = [];
+    rest = rest.replace(/\[([^\]=]+)(?:="([^"]*)")?\]/g, (_, k, v) => { attrMatches.push([k, v]); return ""; });
+    const parts = rest.split(".");
+    const tag = parts[0];
+    const classes = parts.slice(1).filter(Boolean);
+    if (tag && this.tagName !== tag.toUpperCase()) return false;
+    for (const c of classes) { if (!this.classList.contains(c)) return false; }
+    for (const [k, v] of attrMatches) {
+      const actual = this.getAttribute(k);
+      if (v === undefined ? actual === null : actual !== v) return false;
+    }
+    return true;
+  }
+  querySelectorAll(selector) {
+    const chain = selector.trim().split(/\s+/);
+    const out = [];
+    const matchChain = (el, idx) => {
+      if (!el.matchesSingle(chain[idx])) return false;
+      if (idx === 0) return true;
+      let p = el.parentElement;
+      while (p) { if (matchChain(p, idx - 1)) return true; p = p.parentElement; }
+      return false;
+    };
+    const walk = (node) => {
+      for (const ch of node.children) {
+        if (matchChain(ch, chain.length - 1)) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  closest(selector) {
+    let cur = this;
+    while (cur) { if (cur.matchesSingle(selector)) return cur; cur = cur.parentElement; }
+    return null;
+  }
+}
+
+function makeMockStorage() {
+  const store = new Map();
+  return {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+    clear: () => { store.clear(); },
+  };
+}
+
+async function runConsoleInstance(vaultDir, { storage = makeMockStorage(), vaultName = "FlatVault" } = {}) {
+  const allFiles = walkVault(vaultDir);
+  const fileByPath = new Map(allFiles.map(f => [f.path, f]));
+  const pages = [];
+  for (const f of allFiles) {
+    if (f.extension.toLowerCase() !== "md") continue;
+    const raw = fs.readFileSync(f.absPath, "utf-8");
+    const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    const fm = m ? parseSimpleYaml(m[1]) : {};
+    pages.push({
+      ...fm,
+      file: { path: f.path, name: f.basename, folder: f.parent.path, tags: Array.isArray(fm.tags) ? fm.tags : [] },
+    });
+  }
+
+  const previewView = new MockElement("div");
+  previewView.className = "markdown-preview-view rlg-paper-console-wide";
+  previewView.clientHeight = 920;
+  const container = previewView.createDiv({ cls: "block-language-dataviewjs" });
+
+  let disconnectedCount = 0;
+  class MockResizeObserver {
+    constructor(cb) { this.cb = cb; }
+    observe() {}
+    disconnect() { disconnectedCount++; }
+  }
+
+  const cleanups = [];
+  const winListeners = {};
+  const win = {
+    innerHeight: 960,
+    addEventListener(evt, fn) { (winListeners[evt] ||= []).push(fn); },
+    removeEventListener(evt, fn) { if (winListeners[evt]) winListeners[evt] = winListeners[evt].filter(x => x !== fn); },
+    open() {},
+  };
+  const doc = { createElement: (t) => new MockElement(t) };
+  const app = {
+    vault: {
+      getName: () => vaultName,
+      getFiles: () => allFiles,
+      getAbstractFileByPath: (p) => fileByPath.get(p) || null,
+      cachedRead: async (af) => fs.readFileSync(af.absPath, "utf-8"),
+    },
+    metadataCache: {
+      getFirstLinkpathDest: (raw) => {
+        const clean = String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
+        return allFiles.find(f => f.path.toLowerCase() === clean || f.name.toLowerCase() === clean || f.basename.toLowerCase() === clean) || null;
+      },
+    },
+    workspace: { openLinkText() {} },
+  };
+  const dv = {
+    app,
+    container,
+    component: { register: (fn) => cleanups.push(fn), addChild() {}, removeChild() {} },
+    current: () => ({ file: { path: "00_Dashboard/Paper_Console.md" } }),
+    pages: (query) => {
+      const folder = String(query || "").replace(/^"|"$/g, "");
+      const matched = pages.filter(p => p.file.path === folder || p.file.path.startsWith(folder + "/"));
+      return { array: () => matched };
+    },
+    io: { load: async (p) => { const f = fileByPath.get(p); return f ? fs.readFileSync(f.absPath, "utf-8") : ""; } },
+    el: (tag, text, opts = {}) => (opts.container || container).createEl(tag, { text }),
+  };
+
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const fn = new AsyncFunction("dv", "app", "window", "document", "ResizeObserver", "localStorage", consoleCodeRaw);
+  await fn(dv, app, win, doc, MockResizeObserver, storage);
+
+  const getTabCounts = () => {
+    const out = {};
+    for (const btn of container.querySelectorAll(".rlg-tab")) {
+      const k = btn.getAttribute("data-tab");
+      out[k] = { count: Number(btn.querySelector(".rlg-tab-cnt").textContent), isActive: btn.classList.contains("is-active") };
+    }
+    return out;
+  };
+  const getCardIds = () => container.querySelectorAll(".rlg-item").map(el => el.dataset.id);
+  const getCardById = (id) => container.querySelectorAll(".rlg-item").find(el => el.dataset.id === id);
+
+  return { container, previewView, win, storage, cleanups, getDisconnected: () => disconnectedCount, getTabCounts, getCardIds, getCardById };
+}
+
+async function flush() { await new Promise(r => setTimeout(r, 25)); }
+
+(async () => {
+  const sharedStorage = makeMockStorage();
+  const inst = await runConsoleInstance(cfg.flatVault, { storage: sharedStorage, vaultName: "FlatTestVault" });
+
+  // 1. Flat mode auto-detection: 3-slot switcher & dynamic faceted counts
+  const initTabs = inst.getTabCounts();
+  assert.ok("已精读" in initTabs && "仅速览" in initTabs && "含组会" in initTabs && !("学术论文" in initTabs), initTabs);
+  assert.strictEqual(initTabs["全部"].count, 2);
+  assert.strictEqual(initTabs["已精读"].count, 1);
+  assert.strictEqual(initTabs["仅速览"].count, 1);
+  assert.strictEqual(initTabs["含组会"].count, 1);
+  assert.strictEqual(inst.container.querySelectorAll(".rlg-role-tab").length, 3);
+
+  // 2. highlightText entity-safety: searching "amp" on "MPC & RL <Fast>" MUST NOT corrupt `&amp;`
+  const searchInput = inst.container.querySelector("input.rlg-input");
+  searchInput.value = "amp";
+  await searchInput.dispatch("keydown", { key: "Enter" });
+  await flush();
+  assert.strictEqual(inst.getTabCounts()["全部"].count, 0, "Searching 'amp' must not falsely match title '&'");
+
+  searchInput.value = "&";
+  await searchInput.dispatch("keydown", { key: "Enter" });
+  await flush();
+  assert.strictEqual(inst.getTabCounts()["全部"].count, 1);
+  const cardAmp = inst.container.querySelector(".rlg-item .rlg-item-title");
+  assert.ok(cardAmp.innerHTML.includes('<mark class="rlg-mark">&amp;</mark>'), cardAmp.innerHTML);
+  assert.ok(cardAmp.innerHTML.includes("&lt;Fast&gt;") && !cardAmp.innerHTML.includes("<Fast>"), cardAmp.innerHTML);
+
+  // Clear search
+  await inst.container.querySelector(".rlg-search-clear").dispatch("click");
+  await flush();
+
+  // 3. In-page Customize Drawer: open, toggle fields, adjust width/density/font/roleSlots/navStyle
+  const toggleBtn = inst.container.querySelector('[data-action="toggle-settings"]');
+  const panel = inst.container.querySelector('[data-panel="settings"]');
+  assert.ok(panel.classList.contains("is-hidden"));
+  await toggleBtn.dispatch("click");
+  assert.ok(!panel.classList.contains("is-hidden"));
+
+  // Toggle showRating=false & showZoteroBtn=false -> immediately reflected in DOM
+  const ratingToggle = inst.container.querySelector('[data-setting-toggle="showRating"]');
+  ratingToggle.checked = false;
+  await ratingToggle.dispatch("change");
+  await flush();
+  assert.strictEqual(inst.container.querySelector(".rlg-pill-star"), null, "Rating badge should be hidden");
+
+  const zotToggle = inst.container.querySelector('[data-setting-toggle="showZoteroBtn"]');
+  zotToggle.checked = false;
+  await zotToggle.dispatch("change");
+  await flush();
+  assert.strictEqual(inst.container.querySelector('[data-action="open-zotero"]'), null, "Zotero button should be hidden");
+
+  // Density compact, maxWidth 1680, sidebarWidth 440, readerFontSize 17, roleSlots all, navStyle flat
+  const densitySel = inst.container.querySelector('[data-setting="density"]');
+  densitySel.value = "compact";
+  await densitySel.dispatch("change");
+  const maxWSel = inst.container.querySelector('[data-setting="maxWidth"]');
+  maxWSel.value = "1680";
+  await maxWSel.dispatch("change");
+  const swSlider = inst.container.querySelector('[data-setting="sidebarWidth"]');
+  swSlider.value = "440";
+  await swSlider.dispatch("input");
+  const fsSel = inst.container.querySelector('[data-setting="readerFontSize"]');
+  fsSel.value = "17";
+  await fsSel.dispatch("change");
+  const roleSlotsSel = inst.container.querySelector('[data-setting="roleSlots"]');
+  roleSlotsSel.value = "all";
+  await roleSlotsSel.dispatch("change");
+  const navStyleSel = inst.container.querySelector('[data-setting="navStyle"]');
+  navStyleSel.value = "flat";
+  await navStyleSel.dispatch("change");
+  await flush();
+
+  const wrap = inst.container.querySelector(".rlg-wrap");
+  assert.ok(wrap.classList.contains("is-compact"));
+  assert.strictEqual(wrap.style.getPropertyValue("--rlg-console-max-w"), "min(1680px, 100%)");
+  assert.strictEqual(inst.previewView.style.getPropertyValue("--rlg-console-max-w"), "min(1680px, 100%)");
+  assert.strictEqual(wrap.style.getPropertyValue("--rlg-sidebar-col"), "440px");
+  assert.strictEqual(wrap.style.getPropertyValue("--rlg-reader-fs"), "17px");
+  assert.strictEqual(inst.container.querySelectorAll(".rlg-role-tab").length, 5);
+  assert.strictEqual(inst.container.querySelector(".rlg-domain-hd"), null, "navStyle=flat must hide domain tree headers");
+
+  // 4. Reload persistence via localStorage
+  const inst2 = await runConsoleInstance(cfg.flatVault, { storage: sharedStorage, vaultName: "FlatTestVault" });
+  const wrap2 = inst2.container.querySelector(".rlg-wrap");
+  assert.ok(wrap2.classList.contains("is-compact"), "Persisted density must survive reload");
+  assert.strictEqual(wrap2.style.getPropertyValue("--rlg-sidebar-col"), "440px");
+  assert.strictEqual(wrap2.style.getPropertyValue("--rlg-console-max-w"), "min(1680px, 100%)");
+  assert.strictEqual(inst2.container.querySelector(".rlg-pill-star"), null, "Persisted showRating=false must survive reload");
+  assert.strictEqual(inst2.container.querySelectorAll(".rlg-role-tab").length, 5);
+
+  // 5. Live Custom Folders re-indexing without reload
+  const notesDirInp = inst2.container.querySelector('[data-setting-dir="notesDir"]');
+  notesDirInp.value = "AltNotes";
+  await inst2.container.querySelector('[data-setting-action="apply-dirs"]').dispatch("click");
+  await flush();
+  assert.strictEqual(inst2.getTabCounts()["全部"].count, 1, "Custom folder live re-index must find AltNotes paper");
+
+  // 6. Reset Defaults restores all preferences & default directories
+  await inst2.container.querySelector('[data-setting-action="reset-prefs"]').dispatch("click");
+  await flush();
+  assert.ok(!wrap2.classList.contains("is-compact"));
+  assert.strictEqual(wrap2.style.getPropertyValue("--rlg-sidebar-col"), "");
+  assert.ok(inst2.container.querySelector(".rlg-pill-star"), "Reset must restore rating badge");
+  assert.strictEqual(inst2.container.querySelectorAll(".rlg-role-tab").length, 3);
+  assert.strictEqual(inst2.getTabCounts()["全部"].count, 2);
+
+  // 7. ResizeObserver cleanup works
+  for (const c of inst2.cleanups) c();
+  assert.strictEqual(inst2.getDisconnected(), 1);
+
+  console.log(JSON.stringify({ status: "ok", checks: "all_passed" }));
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+'''
+
+
+def test_14_optional_paper_console() -> None:
+    import shutil
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        console_md = REPO_ROOT / "extras/paper-console/Paper_Console.md"
+        console_readme = REPO_ROOT / "extras/paper-console/README.md"
+        assert console_md.is_file() and console_readme.is_file()
+        console_text = console_md.read_text(encoding="utf-8")
+        assert "rlg-paper-console-wide" in console_text
+        assert "data-action" in console_text and "toggle-settings" in console_text
+        m_js = re.search(r"```dataviewjs\r?\n([\s\S]*?)\r?\n```", console_text)
+        assert m_js, "Paper_Console.md missing dataviewjs code block"
+        console_js = m_js.group(1)
+
+        # Build flat test vault and place Paper_Console.md in 00_Dashboard/ -> vault-status MUST stay 100% clean
+        vault = init_test_vault(tmp_path, "ConsoleVault")
+        shutil.copy2(console_md, vault / "00_Dashboard/Paper_Console.md")
+
+        f1_notes = tmp_path / "f1_notes.md"
+        f1_notes.write_text(
+            "---\ntitle: \"MPC & RL <Fast>\"\npaper_id: \"2025-Flat-Deep\"\ndoc_role: \"notes\"\n"
+            "arxiv_id: \"2501.00001\"\nzotero_key: \"CONSKEY1\"\ninput_scope: \"full-text\"\n"
+            "year: 2025\ndomain: \"[[Agents]]\"\nreading_priority: \"A\"\nstatus: \"deep-read\"\n"
+            "rating: 5\ndate_read: 2026-12-01\n---\n# Flat1\n",
+            encoding="utf-8",
+        )
+        f1_qa = tmp_path / "f1_qa.md"
+        f1_qa.write_text(
+            "---\ntitle: \"MPC & RL <Fast> — 导师核心质询与组会答辩\"\npaper_id: \"2025-Flat-Deep\"\n"
+            "doc_role: \"advisor-qa\"\narxiv_id: \"2501.00001\"\nzotero_key: \"CONSKEY1\"\n"
+            "input_scope: \"full-text\"\nyear: 2025\ndomain: \"[[Agents]]\"\n"
+            "status: \"prep\"\ndate_read: 2026-12-01\n---\n# QA1\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(f1_notes), "--stem", "2025-Flat-Deep", "--domain", "Agents",
+        ])
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "advisor-qa", "--file", str(f1_qa), "--stem", "2025-Flat-Deep", "--domain", "Agents",
+        ])
+        f2_brief = tmp_path / "f2_brief.md"
+        f2_brief.write_text(
+            "---\ntitle: \"Flat Skim Paper\"\npaper_id: \"2024-Flat-Skim\"\ndoc_role: \"brief\"\n"
+            "input_scope: \"full-text\"\nyear: 2024\ndomain: \"[[Agents]]\"\n"
+            "reading_priority: \"B\"\nstatus: \"skimmed\"\nrating: 3\ndate_read: 2026-12-01\n---\n# Flat2\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(f2_brief), "--stem", "2024-Flat-Skim", "--domain", "Agents",
+        ])
+
+        # Also create an AltNotes paper to verify live custom-directory re-indexing inside Customize Drawer
+        alt_dir = vault / "AltNotes/2026-Custom-Dir"
+        alt_dir.mkdir(parents=True)
+        (alt_dir / "2026-Custom-Dir_Brief.md").write_text(
+            "---\ntitle: \"Custom Dir Paper\"\npaper_id: \"2026-Custom-Dir\"\ndoc_role: \"brief\"\n"
+            "input_scope: \"full-text\"\nyear: 2026\ndomain: \"[[CustomDom]]\"\nstatus: \"skimmed\"\n"
+            "date_read: 2026-12-02\n---\n# Alt\n",
+            encoding="utf-8",
+        )
+
+        # Verify vault-status stays clean with Paper_Console.md installed in 00_Dashboard/
+        vs = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status"])
+        assert vs["health_lint"]["yaml_warning_count"] == 0, vs["health_lint"]
+        assert vs["health_lint"]["broken_wikilink_count"] == 0, vs["health_lint"]
+
+        node_exe = shutil.which("node")
+        if not node_exe:
+            return
+
+        syntax_js = tmp_path / "console_syntax_check.js"
+        syntax_js.write_text(f"async function __rlgSyntaxCheck() {{\n{console_js}\n}}\n", encoding="utf-8")
+        run_ok([node_exe, "--check", str(syntax_js)])
+
+        extracted_js = tmp_path / "paper_console_extracted.js"
+        extracted_js.write_text(console_js, encoding="utf-8")
+        harness_js = tmp_path / "test_console_harness.js"
+        harness_js.write_text(_build_console_node_harness(), encoding="utf-8")
+        harness_cfg = tmp_path / "harness_cfg.json"
+        harness_cfg.write_text(
+            json.dumps({"consoleJsPath": str(extracted_js), "flatVault": str(vault)}),
+            encoding="utf-8",
+        )
+        node_res = run_json_cmd([node_exe, str(harness_js), str(harness_cfg)])
+        assert node_res["status"] == "ok", node_res
+
+
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("00_static_integrity", "Syntax, SKILL.md frontmatter, privacy lint, multi-agent configs & SSOT parity", test_00_static_integrity),
     ("01_yaml_and_atomic_bundle", "Strict pre-write YAML gate, atomic save-bundle & abstract-only guardrail", test_01_yaml_and_atomic_bundle),
@@ -1951,6 +2478,7 @@ TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("11_installers_cross_platform", "Cross-platform `install.py` (Windows/macOS/Linux) + POSIX `install.sh`", test_11_installers_cross_platform),
     ("12_pdf_extractor_offline", "Token-saving `extract_pdf.py` (page ranges, reference stripping w/ Appendix, brief slice)", test_12_pdf_extractor_offline),
     ("13_zotero_read_only_ssot", "Optional read-only Zotero SSOT bridge, library scoping, vault dedup & sync JS", test_13_zotero_read_only_ssot),
+    ("14_optional_paper_console", "Optional DataviewJS Paper Console, entity-safe highlight & live Customize Drawer", test_14_optional_paper_console),
 ]
 
 
