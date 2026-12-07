@@ -63,6 +63,7 @@ const SORT_LABELS = {
 
 const KNOW_META = {
   "domain-moc": { label: "地图", group: "领域知识地图（Domains）", pillCls: "rlg-pill-domain" },
+  "domain-synthesis": { label: "综合", group: "跨论文综合（Synthesis）", pillCls: "rlg-pill-domain" },
   "concept": { label: "概念", group: "悬停概念词卡（Concepts）", pillCls: "rlg-pill-concept" },
   "extra-know": { label: "知识", group: "扩展知识库", pillCls: "rlg-pill-extra" },
 };
@@ -138,8 +139,7 @@ function cleanDisplayTitle(t) {
     .replace(/\s*[—–-]\s*导师核心质询与组会答辩$/u, "")
     .replace(/：论文简介与规范引用$/u, "")
     .replace(/：导师关键提问与组会备考$/u, "")
-    .replace(/\s*[（(]中文翻译[）)]$/u, "")
-    .replace(/\s*[（(]原文全文[）)]$/u, "")
+    .replace(/\s*[（(](?:精读笔记|工程资料|待全文|中文翻译|原文全文)[）)]$/u, "")
     .replace(/\s*[—–-]\s*(Fulltext|Translation|原文|译文)$/iu, "")
     .replace(/_(Fulltext|Translation|Brief|Notes|AdvisorQA)$/i, "")
     .trim();
@@ -672,6 +672,7 @@ for (const cfg of knowDirList) {
     const rawType = String(p.type || "").trim().toLowerCase();
     let knowType = cfg.defaultKind;
     if (rawType === "concept" || path.startsWith(CONCEPTS_DIR + "/")) knowType = "concept";
+    else if (rawType === "domain-synthesis" || (path.startsWith(DOMAINS_DIR + "/") && p.file.name.includes("综合"))) knowType = "domain-synthesis";
     else if (rawType === "domain-moc" || path.startsWith(DOMAINS_DIR + "/")) knowType = "domain-moc";
 
     const explicitDomain = knowType === "domain-moc" ? p.file.name : cleanLink(p.domain);
@@ -694,7 +695,7 @@ for (const cfg of knowDirList) {
   }
 }
 
-const KNOW_ORDER = { "domain-moc": 0, "concept": 1, "extra-know": 2 };
+const KNOW_ORDER = { "domain-moc": 0, "domain-synthesis": 1, "concept": 2, "extra-know": 3 };
 KNOW_ITEMS.sort((a, b) => {
   const oa = KNOW_ORDER[a.knowType] ?? 9;
   const ob = KNOW_ORDER[b.knowType] ?? 9;
@@ -2139,7 +2140,7 @@ function makeItemCard(ent, indented = false) {
     const km = KNOW_META[ent.knowType] || KNOW_META["domain-moc"];
     badges.createSpan({ text: km.label, cls: `rlg-pill ${km.pillCls}` });
     row1.createSpan({
-      text: ent.knowType === "domain-moc" ? "MOC" : (ent.knowType === "concept" ? "词卡" : "知识"),
+      text: ent.knowType === "domain-moc" ? "MOC" : (ent.knowType === "domain-synthesis" ? "综合" : (ent.knowType === "concept" ? "词卡" : "知识")),
       cls: "rlg-res-tag",
     });
 
@@ -2306,7 +2307,7 @@ function renderNav(list) {
       return list.slice();
     }
     const visual = [];
-    for (const kt of ["domain-moc", "concept", "extra-know"]) {
+    for (const kt of ["domain-moc", "domain-synthesis", "concept", "extra-know"]) {
       const grp = list.filter(x => x.knowType === kt);
       if (!grp.length) continue;
       const km = KNOW_META[kt];
@@ -2596,10 +2597,12 @@ async function renderReader(preserveScroll = false) {
       hintEl.innerHTML = `${ICONS.link}<span>双链页内切 · Ctrl 新开</span>`;
     }
   } else {
-    for (const kSpec of [
+    const kSpecs = [
       { kt: "domain-moc", label: "领域地图" },
+      ...(KNOW_ITEMS.some(x => x.knowType === "domain-synthesis") ? [{ kt: "domain-synthesis", label: "跨论文综合" }] : []),
       { kt: "concept", label: "概念词卡" },
-    ]) {
+    ];
+    for (const kSpec of kSpecs) {
       const firstOfKind = KNOW_ITEMS.find(x => x.knowType === kSpec.kt && x.domain === ent.domain)
         || KNOW_ITEMS.find(x => x.knowType === kSpec.kt);
       const isCur = ent.knowType === kSpec.kt;
@@ -2813,10 +2816,12 @@ async function refresh(preserveScroll = false) {
       pill.createSpan().innerHTML = `当前 <strong>${filtered.length}</strong> / 共 ${KNOW_ITEMS.length}`;
     } else {
       const m = baseKnowledge.filter(x => x.knowType === "domain-moc").length;
+      const s = baseKnowledge.filter(x => x.knowType === "domain-synthesis").length;
       const c = baseKnowledge.filter(x => x.knowType === "concept").length;
       const e = baseKnowledge.filter(x => x.knowType === "extra-know").length;
+      const synPart = s > 0 ? ` · 综合 <strong>${s}</strong>` : "";
       const extraPart = e > 0 ? ` · 扩展 <strong>${e}</strong>` : "";
-      statsBox.createSpan({ cls: "rlg-summary-quiet" }).innerHTML = `地图 <strong>${m}</strong> · 概念 <strong>${c}</strong>${extraPart}`;
+      statsBox.createSpan({ cls: "rlg-summary-quiet" }).innerHTML = `地图 <strong>${m}</strong>${synPart} · 概念 <strong>${c}</strong>${extraPart}`;
     }
   } else {
     const paperNarrowed = state.tab !== "全部" || hasNonTabFilter;
