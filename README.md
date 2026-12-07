@@ -196,18 +196,20 @@ research-lets-go/
 │   ├── agents-roster.md               # 8 人科研出发团花名册与阶段路由表
 │   ├── reading-workflow.md            # 速览 / 精读 / 组会准备 / 完整三件套内容规范（含仅摘要护栏）
 │   ├── obsidian-format.md             # Obsidian 目录结构、DOI/arXiv 身份与严格 YAML Schema 规范
+│   ├── zotero-workflow.md             # 可选本地 Zotero 只读唯一身份桥接与官方 JS 集合同步核验规范
 │   └── advisor-qa-playbook.md         # 9 类质疑、4 种提问风格、组会演练与研究设想评估手册
 ├── scripts/
 │   ├── search_papers.py               # 零依赖四源检索/单篇定位/术语探针/引文滚雪球/去重/知网与WOS检索式导出
 │   ├── extract_pdf.py                 # 轻量省 Token PDF 预处理（outline/brief/去参考文献保附录/按页出图）
+│   ├── zotero_bridge.py               # 可选只读 Zotero 身份桥接（锁库快照兜底、个人库限定、官方 JS 集合同步与核验）
 │   ├── init_obsidian_vault.py         # 初始化 Obsidian 一中枢三核心库、各目录 README 与原生 Bases 看板
-│   ├── save_to_obsidian.py            # 严校 YAML 与文风结构门禁、DOI/arXiv 防撞、日结/周复盘/只读体检
+│   ├── save_to_obsidian.py            # 严校 YAML 与文风结构门禁、Zotero/DOI/arXiv 防撞、日结/周复盘/只读体检
 │   ├── install.py                     # Windows / macOS / Linux 跨平台安装器（Windows 免管理员目录联接 + 可选轻量 PDF 依赖）
 │   ├── install.ps1                    # Windows PowerShell 快捷安装包装脚本
 │   ├── install.sh                     # macOS / Linux Bash 一键软链脚本
 │   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT / DeepSeek 专属提示词与知识库包
 ├── tests/
-│   └── run_regression.py              # 跨平台 13 组离线回归测试（支持 --list / --group / --filter 独立单跑）
+│   └── run_regression.py              # 跨平台 14 组离线回归测试（支持 --list / --group / --filter 独立单跑）
 ├── adapters/                          # DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / GPT 平台适配说明与打包产物
 ├── obsidian.config.example.json       # Obsidian 路径与自定义目录映射配置模板
 ├── CONTRIBUTING.md                    # 贡献指南

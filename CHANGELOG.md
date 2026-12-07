@@ -4,6 +4,15 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.0] - 2026-12-07
+
+### Added
+- **Optional Read-Only Zotero SSOT Identity Bridge (`scripts/zotero_bridge.py`, `references/zotero-workflow.md`)** (contributed by `@drhhhao` in #1):
+  - Added zero-dependency Python 3.9+ stdlib script `scripts/zotero_bridge.py` opening local `zotero.sqlite` strictly read-only (`?mode=ro` + `PRAGMA query_only = ON`) with automatic temporary snapshot fallback whenever the desktop Zotero app holds a write lock (never writes to `zotero.sqlite` or `storage/` PDFs);
+  - Scopes all queries to the user's personal Zotero library (`libraries.type = 'user'` / `libraryID = 1`) to avoid Group Library / Feed collisions, and provides `check`, `fetch` (`--key` / `--doi` / `--title`, rejecting attachment keys with parent-item hints), `list` (with SQL-level `--collection` pre-filtering and `--limit`), `generate-sync-js` (generates Zotero official **Tools → Developer → Run JavaScript** async sync script), and `verify-collection` (`verified` vs `ZOTERO_CLASSIFICATION_PENDING`);
+  - Integrated optional `zotero_key`, `pdf_key`, `zotero_pdf_uri`, `zotero_collection`, and `zotero_sync_status` into `scripts/save_to_obsidian.py`: vault-wide deduplication reusing the canonical flat `Notes/<Stem>/` folder per `zotero_key` with lossless `pdf_key` carry-forward, `-zotero-<KEY>` collision disambiguation, `query-papers --zotero-key`, `export-bib` Zotero-key deduplication, and `vault-status` duplicate `zotero_key` detection (`duplicate_zotero_key_count`);
+  - Added optional `zotero` block in `obsidian.config.example.json`, mounted `references/zotero-workflow.md` on-demand in `SKILL.md` outside `SHARED-CORE` (preserving default flat `Notes/<Stem>/`, `Paper_Dashboard.base`, Domain MOC structure, and ChatGPT 8,000-char budget at `7,329 / 8,000`), and added Group 13 offline regression tests (`14/14` passing across Linux / macOS / Windows).
+
 ## [1.6.3] - 2026-12-07
 
 ### Fixed

@@ -4,7 +4,7 @@
 Runs identically on Windows, macOS, and Linux with Python 3.9+ stdlib only (zero network access).
 
 Usage:
-  python tests/run_regression.py                  # Run all 13 self-contained test groups
+  python tests/run_regression.py                  # Run all 14 self-contained test groups
   python tests/run_regression.py --list           # List all group IDs and descriptions
   python tests/run_regression.py --group 05 11    # Run specific groups by prefix/ID
   python tests/run_regression.py --filter pdf     # Run groups whose name matches substring
