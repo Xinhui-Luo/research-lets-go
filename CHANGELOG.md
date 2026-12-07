@@ -4,7 +4,7 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.6.3] - 2026-12-07
 
 ### Fixed
 - **Obsidian persistence, YAML escaping, linter & vault-status hardening (`scripts/save_to_obsidian.py`)**:

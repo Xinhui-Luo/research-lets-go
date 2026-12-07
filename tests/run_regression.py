@@ -265,6 +265,25 @@ def test_01_yaml_and_atomic_bundle() -> None:
         ])
         assert res_bom["status"] == "ok", res_bom
 
+        # YAML backslash-before-quote escaping (LaTeX titles like `$\alpha$-Control "Quoted"` must produce valid YAML)
+        latex_title = r'$\alpha$-Control "Quoted" \beta'
+        quoted_yaml = sto._yaml_quote(latex_title)
+        parsed_latex = sto.parse_frontmatter_strict(
+            f"---\ntitle: {quoted_yaml}\ndoc_role: \"brief\"\nyear: 2026\ndate_read: 2026-12-01\n---\n# Body\n"
+        )
+        assert parsed_latex["title"] == latex_title, parsed_latex
+
+        # sanitize_slug & sanitize_human_filename: trim trailing dot/space AFTER [:max_len] & guard Windows reserved names
+        slug_cut = sto.sanitize_slug("a" * 79 + ".trailing-part", max_len=80)
+        assert len(slug_cut) <= 80 and not slug_cut.endswith((".", " ", "-")), slug_cut
+        human_cut = sto.sanitize_human_filename("2026-12-07 " + "x" * 84 + " .tail", max_len=96)
+        assert len(human_cut) <= 96 and not human_cut.endswith((".", " ")), human_cut
+        for reserved in ("CON", "prn", "AUX", "nul.txt", "COM1", "LPT9"):
+            s_res = sto.sanitize_slug(reserved)
+            h_res = sto.sanitize_human_filename(reserved)
+            assert s_res.split(".", 1)[0].upper() not in sto.WINDOWS_RESERVED_NAMES, (reserved, s_res)
+            assert h_res.split(".", 1)[0].upper() not in sto.WINDOWS_RESERVED_NAMES, (reserved, h_res)
+
 
 # ---------------------------------------------------------------------------
 # Group 02: DOI/arXiv Identity Disambiguation, OpenAlex arXiv DOI & Bundle Pairwise Check
@@ -438,6 +457,58 @@ def test_02_identity_disambiguation() -> None:
         assert "Pre-write bundle identity validation failed" in err_bundle_id, err_bundle_id
         assert not (vault / "01_AI_Papers/Notes/2026-MixedBundle").exists()
 
+        # Persist CLI --doi and --arxiv-id back into written YAML when draft fields are empty
+        empty_id_brief = tmp_path / "empty_id_brief.md"
+        empty_id_brief.write_text(
+            "---\ntitle: \"CLI Persisted Identity Paper\"\nshort_title: \"CliId\"\npaper_id: \"2026-CliId\"\n"
+            "doc_role: \"brief\"\ndoi: \"\"\narxiv_id: \"\"\ninput_scope: \"full-text\"\n"
+            "year: 2026\ndomain: \"[[Agents]]\"\nstatus: \"skimmed\"\ndate_read: 2026-12-01\n---\n# CliId\n",
+            encoding="utf-8",
+        )
+        r_cli_id = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(empty_id_brief),
+            "--stem", "2026-CliId", "--doi", "10.1109/TAC.2026.909090", "--arxiv-id", "2608.01234v1",
+        ])
+        cli_id_fm = sto.parse_frontmatter_strict(pathlib.Path(r_cli_id["file"]).read_text(encoding="utf-8"))
+        assert cli_id_fm["doi"] == "10.1109/tac.2026.909090" and cli_id_fm["arxiv_id"] == "2608.01234v1", cli_id_fm
+
+        # Same CLI --doi / --arxiv-id persistence on save-bundle when drafts leave them empty
+        b_e = tmp_path / "b_empty_id.md"
+        n_e = tmp_path / "n_empty_id.md"
+        q_e = tmp_path / "q_empty_id.md"
+        for fpath, role_v in ((b_e, "brief"), (n_e, "notes"), (q_e, "advisor-qa")):
+            fpath.write_text(
+                f"---\ntitle: \"Bundle CLI Identity\"\nshort_title: \"BunId\"\npaper_id: \"2026-BunId\"\n"
+                f"doc_role: \"{role_v}\"\ndoi: \"\"\narxiv_id: \"\"\ninput_scope: \"full-text\"\n"
+                f"year: 2026\ndomain: \"[[Agents]]\"\nstatus: \"skimmed\"\ndate_read: 2026-12-01\n---\n# {role_v}\n",
+                encoding="utf-8",
+            )
+        r_bun_id = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-bundle", "--brief-file", str(b_e), "--notes-file", str(n_e), "--qa-file", str(q_e),
+            "--stem", "2026-BunId", "--doi", "10.1109/TRO.2026.121212", "--arxiv-id", "2609.54321",
+        ])
+        for role_k, f_out in r_bun_id["files"].items():
+            fm_out = sto.parse_frontmatter_strict(pathlib.Path(f_out).read_text(encoding="utf-8"))
+            assert fm_out["doi"] == "10.1109/tro.2026.121212" and fm_out["arxiv_id"] == "2609.54321", (role_k, fm_out)
+
+        # Path traversal guard on resolve_qa_note_path / append-sparring
+        recap_f = tmp_path / "recap.md"
+        recap_f.write_text("Sparring recap.\n", encoding="utf-8")
+        outside_md = tmp_path / "outside_secret.md"
+        outside_md.write_text("DO_NOT_TOUCH\n", encoding="utf-8")
+        err_trav1 = run_json_cmd(
+            [PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "append-sparring", "--note", str(outside_md), "--content-file", str(recap_f)],
+            expect_ok=False,
+        )
+        assert "Path traversal blocked" in err_trav1 and outside_md.read_text(encoding="utf-8") == "DO_NOT_TOUCH\n", err_trav1
+        err_trav2 = run_json_cmd(
+            [PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "append-sparring", "--note", "../../../outside_secret.md", "--content-file", str(recap_f)],
+            expect_ok=False,
+        )
+        assert "Path traversal blocked" in err_trav2, err_trav2
+
 
 # ---------------------------------------------------------------------------
 # Group 03: Ideas Non-Overwrite & Zero-to-One Baseline Spec / Data Paradigm
@@ -468,6 +539,16 @@ def test_03_ideas_and_baseline_spec() -> None:
             "save-idea", "--kind", "spark", "--title", "Test Spark", "--slug", "test-spark", "--content-file", str(good_idea),
         ])
         assert i1["idea_path"] != i2["idea_path"], "save-idea overwrote existing file!"
+
+        # Idea with LaTeX backslash & quotes in --title serializes to valid YAML
+        latex_idea = run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault),
+            "save-idea", "--kind", "spark", "--title", r'$\alpha$-Control "Safe" Idea', "--slug", "alpha-idea",
+            "--content-file", str(good_idea),
+        ])
+        import save_to_obsidian as sto
+        latex_idea_fm = sto.parse_frontmatter_strict(pathlib.Path(latex_idea["idea_path"]).read_text(encoding="utf-8"))
+        assert latex_idea_fm["title"] == r'$\alpha$-Control "Safe" Idea', latex_idea_fm
 
         # Baseline spec template, dashboard view & search_papers baseline-hunt helpers
         assert (vault / "99_Templates/Baseline_Spec_Template.md").exists()
@@ -637,6 +718,48 @@ def test_04_search_dedup_and_export() -> None:
         assert 'TS=(("inter-satellite optical" OR "laser link") AND ("attitude maneuver" OR "disturbance")) AND PY=(2021-2026)' == pq["web_of_science"]
         assert "SU %= ('星间激光' + '星间光通信') * ('姿轨控' + '干扰抑制')" in pq["cnki_professional"]
 
+        # dedup accepts `locate --out` ("matches") AND auto-creates missing parent directories on `--out`
+        locate_json = tmp_path / "locate_out.json"
+        locate_json.write_text(
+            json.dumps({
+                "status": "ok",
+                "mode": "known_item_locate",
+                "matches": [
+                    {
+                        "title": "Located Paper Alpha", "authors": ["Lin Chen"], "year": 2025,
+                        "venue": "IEEE TAC", "doi": "10.1109/tac.2025.000001", "arxiv_id": "",
+                        "url": "https://doi.org/10.1109/tac.2025.000001", "abstract": "Located abstract.",
+                        "citation_count": 12, "is_preprint": False, "primary_source": "crossref",
+                        "verified_by": ["crossref"], "best_rank": 1,
+                    }
+                ],
+            }),
+            encoding="utf-8",
+        )
+        nested_out = tmp_path / "nested" / "deep" / "dedup_matches.json"
+        dedup_matches = run_json_cmd([
+            PY, "scripts/search_papers.py", "dedup", str(locate_json), "--out", str(nested_out),
+        ])
+        assert nested_out.exists() and dedup_matches["deduped_count"] == 1, dedup_matches
+
+        # export-queries: dynamic current year when only --from-year is set, and --to-year without --from-year
+        cur_yr = dt.date.today().year
+        exp_from_only = run_json_cmd([
+            PY, "scripts/search_papers.py", "export-queries",
+            "--blocks", "control barrier function|CBF", "--zh-blocks", "控制障碍函数|安全滤波",
+            "--from-year", "2022",
+        ])
+        assert f"AND PY=(2022-{cur_yr})" in exp_from_only["paste_ready_queries"]["web_of_science"]
+        assert f"AND YE BETWEEN ('2022', '{cur_yr}')" in exp_from_only["paste_ready_queries"]["cnki_professional"]
+
+        exp_to_only = run_json_cmd([
+            PY, "scripts/search_papers.py", "export-queries",
+            "--blocks", "control barrier function|CBF", "--zh-blocks", "控制障碍函数|安全滤波",
+            "--to-year", "2024",
+        ])
+        assert "AND PY=(1900-2024)" in exp_to_only["paste_ready_queries"]["web_of_science"]
+        assert "AND YE BETWEEN ('1900', '2024')" in exp_to_only["paste_ready_queries"]["cnki_professional"]
+
 
 # ---------------------------------------------------------------------------
 # Group 05: v1.6 Search Precision (`locate`, title_and_abstract, block_coverage, --exclude)
@@ -751,6 +874,51 @@ def test_05_search_precision() -> None:
         )
         q4 = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[-1]).query)
         assert q4.get("search") == ["control barrier function"], q4
+
+        # Combining BOTH --query AND --blocks preserves --query across engines, OpenAlex filters & relevance gating
+        comb_oa = sp_mod.compile_query_for_source("rendezvous", blocks_2, "openalex")
+        comb_ax = sp_mod.compile_query_for_source("rendezvous", blocks_2, "arxiv")
+        comb_cr = sp_mod.compile_query_for_source("rendezvous", blocks_2, "crossref")
+        comb_flt = sp_mod.compile_openalex_search_filters("rendezvous", blocks_2)
+        assert "rendezvous" in comb_oa and "CBF" in comb_oa, comb_oa
+        assert "all:rendezvous" in comb_ax and "all:CBF" in comb_ax, comb_ax
+        assert "rendezvous" in comb_cr and "CBF" in comb_cr, comb_cr
+        assert len(comb_flt) == 3 and comb_flt[0] == "title_and_abstract.search:rendezvous", comb_flt
+        comb_kept, _ = sp_mod.filter_and_annotate_search_records(
+            [noisy_pool[2]], blocks=blocks_2, clean_q="rendezvous", strict_blocks=True
+        )
+        assert len(comb_kept) == 0, "Strict combined query+blocks must reject paper missing --query term"
+
+        # Forward args.mailto in cmd_verify and oa_core_filters on baseline-hunt type:dataset
+        captured_urls.clear()
+        orig_sleep = sp_mod.time.sleep
+        sp_mod.time.sleep = lambda _s: None
+        try:
+            import io
+            import contextlib
+
+            ver_args = argparse.Namespace(
+                doi=None, arxiv_id=None, title="Guaranteed Safe Spacecraft Docking",
+                first_author="Aero", mailto="researcher@example.edu", timeout=5,
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                sp_mod.cmd_verify(ver_args)
+            oa_cr_urls = [u for u in captured_urls if "openalex.org" in u or "crossref.org" in u]
+            assert len(oa_cr_urls) == 2 and all("mailto=researcher%40example.edu" in u for u in oa_cr_urls), oa_cr_urls
+
+            captured_urls.clear()
+            bh_args = argparse.Namespace(
+                from_paper=None, topic="spacecraft docking", blocks=None, exclude=None,
+                sources="openalex", limit=5, mailto="researcher@example.edu", timeout=5, out=None,
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                sp_mod.cmd_baseline_hunt(bh_args)
+            dataset_urls = [u for u in captured_urls if "type%3Adataset" in u or "type:dataset" in u]
+            assert len(dataset_urls) == 1, captured_urls
+            ds_q = urllib.parse.parse_qs(urllib.parse.urlparse(dataset_urls[0]).query)
+            assert "title_and_abstract.search:" in ds_q["filter"][0] and "search" not in ds_q, ds_q
+        finally:
+            sp_mod.time.sleep = orig_sleep
     finally:
         sp_mod.http_get_bytes = orig_http_get_bytes
 
@@ -872,6 +1040,39 @@ def test_07_daily_steward_and_memory() -> None:
         broken_targets = {b["missing_target"] for b in st_res["health_lint"]["broken_wikilinks"]}
         assert "GhostMissingPaper" in broken_targets and st_res["health_lint"]["yaml_warning_count"] == 0
 
+        # Batch 2 vault-status fixes:
+        # (a) Explicit older date/date_read must NOT fall back to today's mtime
+        old_log = vault / "03_Daily_Logs/2024-01-10 旧日志不应进7天窗.md"
+        old_log.write_text(
+            "---\ntitle: \"2024-01-10 旧日志不应进7天窗\"\nlog_type: \"daily\"\ndate: 2024-01-10\ntags:\n  - daily-log\n---\n# Old\n",
+            encoding="utf-8",
+        )
+        old_brief_dir = vault / "01_AI_Papers/Notes/2024-Old-Paper"
+        old_brief_dir.mkdir(parents=True, exist_ok=True)
+        # (b) Brief-only paper body sibling nav links & attachment embeds/links must NOT be flagged as broken
+        (vault / "01_AI_Papers/Notes/2024-Old-Paper/plot.png").write_bytes(b"\x89PNG\r\n")
+        (vault / "01_AI_Papers/Notes/2024-Old-Paper/data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+        (old_brief_dir / "2024-Old-Paper_Brief.md").write_text(
+            "---\ntitle: \"Old Paper\"\npaper_id: \"2024-Old-Paper\"\ndoc_role: \"brief\"\n"
+            "year: 2024\ndate_read: 2024-01-15\n---\n"
+            "> [[2024-Old-Paper_Notes|深度精读]] | [[2024-Old-Paper_AdvisorQA|导师提问]]\n"
+            "![[plot.png]] [[data.csv]] ![[external_only_fig.png]] ![[external_doc.pdf#page=2]]\n",
+            encoding="utf-8",
+        )
+        # (c) Folder named `99_Templates_Extra` must STILL be scanned (is_relative_to vs startswith)
+        extra_tpl = vault / "99_Templates_Extra"
+        extra_tpl.mkdir(parents=True, exist_ok=True)
+        (extra_tpl / "note.md").write_text("Check [[BrokenInExtraDir]].\n", encoding="utf-8")
+
+        st_res2 = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status", "--days", "7"])
+        assert all(x["name"] != old_log.stem for x in st_res2["recent_logs"]), st_res2["recent_logs"]
+        assert all(x["stem"] != "2024-Old-Paper" for x in st_res2["recent_papers"]), st_res2["recent_papers"]
+        broken2 = {b["missing_target"] for b in st_res2["health_lint"]["broken_wikilinks"]}
+        assert "2024-Old-Paper_Notes" not in broken2 and "2024-Old-Paper_AdvisorQA" not in broken2, broken2
+        assert "plot.png" not in broken2 and "data.csv" not in broken2, broken2
+        assert "external_only_fig.png" not in broken2 and "external_doc.pdf" not in broken2, broken2
+        assert "BrokenInExtraDir" in broken2, broken2
+
 
 # ---------------------------------------------------------------------------
 # Group 08: Cross-Disciplinary Memory & Obsidian Hover Concept Cards
@@ -944,6 +1145,17 @@ def test_08_cross_disciplinary_concepts() -> None:
         broken = {b["missing_target"] for b in st_res["health_lint"]["broken_wikilinks"]}
         assert "MCP" not in broken and "模型上下文协议" not in broken, broken
 
+        # _append_seen_in_frontmatter handles inline list `seen_in: ["[[PaperA]]"]` without duplicating `seen_in:`
+        import save_to_obsidian as sto
+
+        inline_concept = (
+            "---\ntitle: \"Inline SeenIn\"\ntype: \"concept\"\n"
+            "seen_in: [\"[[PaperA]]\"]\ncreated: 2026-12-01\n---\n# Inline\n"
+        )
+        patched_inline = sto._append_seen_in_frontmatter(inline_concept, "PaperB")
+        fm_inline = sto.parse_frontmatter_strict(patched_inline)
+        assert fm_inline["seen_in"] == ["[[PaperA]]", "[[PaperB]]"], (patched_inline, fm_inline)
+
 
 # ---------------------------------------------------------------------------
 # Group 09: Cross-Model Style & Slot-Contract Linter Gate
@@ -981,6 +1193,29 @@ def test_09_style_and_slot_linter() -> None:
             expect_ok=False,
         )
         assert "decorative emoji" in err_slang and "全挂" in err_slang
+
+        # Technical compounds '安全挂载'/'完全挂起'/'操作死区'/'工作死区' must NOT false-trigger slang gate
+        tech_safe = tmp_path / "tech_safe.md"
+        tech_safe.write_text(
+            "实验验证了机械臂安全挂载流程与任务完全挂起恢复机制，并测量了执行器操作死区与伺服工作死区边界。\n",
+            encoding="utf-8",
+        )
+        assert run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault),
+            "save-daily", "--theme", "技术复合词防误报测试", "--date", today_iso, "--content-file", str(tech_safe),
+        ])["status"] == "ok"
+
+        # English apostrophes (`author's ... model's`) must NOT mask banned prose between them
+        apostrophe_bypass = tmp_path / "apostrophe_bypass.md"
+        apostrophe_bypass.write_text(
+            "The author's framework 赋能 the model's downstream generalization.\n",
+            encoding="utf-8",
+        )
+        err_apos = run_json_cmd(
+            [PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "save-daily", "--theme", "撇号防绕过测试", "--date", today_iso, "--content-file", str(apostrophe_bypass)],
+            expect_ok=False,
+        )
+        assert "赋能" in err_apos, err_apos
 
         role_heading = tmp_path / "role_heading.md"
         role_heading.write_text(
@@ -1168,6 +1403,28 @@ def test_10_lifecycle_bib_query_and_config() -> None:
         bib_text = bib_out.read_text(encoding="utf-8")
         assert "@article{cand2026," in bib_text and "@misc{cand2026b," in bib_text
 
+        # Citekey collision suffixes past 25 (`aa`, `ab`, ... instead of `{`, `|`)
+        import save_to_obsidian as sto
+
+        assert sto._alpha_suffix(1) == "b" and sto._alpha_suffix(25) == "z"
+        assert sto._alpha_suffix(26) == "aa" and sto._alpha_suffix(27) == "ab" and sto._alpha_suffix(52) == "ba"
+        many_vault = init_test_vault(tmp_path, name="ManyBibVault")
+        for idx in range(28):
+            stem = f"2026-Many-{idx:02d}"
+            pdir = many_vault / "01_AI_Papers/Notes" / stem
+            pdir.mkdir(parents=True, exist_ok=True)
+            (pdir / f"{stem}_Brief.md").write_text(
+                f"---\ntitle: \"Paper {idx}\"\npaper_id: \"{stem}\"\ndoc_role: \"brief\"\n"
+                f"doi: \"10.1000/many.{idx:02d}\"\nyear: 2026\ndomain: \"[[Many]]\"\ndate_read: 2026-12-02\n---\n"
+                f"```bibtex\n@article{{same2026,\n  title={{Paper {idx}}}\n}}\n```\n",
+                encoding="utf-8",
+            )
+        many_bib = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(many_vault), "export-bib", "--domain", "Many"])
+        assert many_bib["exported_count"] == 28, many_bib
+        assert "@article{same2026z," in many_bib["bibtex"]
+        assert "@article{same2026aa," in many_bib["bibtex"] and "@article{same2026ab," in many_bib["bibtex"]
+        assert "@article{same2026{," not in many_bib["bibtex"]
+
 
 # ---------------------------------------------------------------------------
 # Group 11: Cross-Platform Installer (`install.py` on Windows/macOS/Linux + `install.sh` on POSIX)
@@ -1222,15 +1479,64 @@ def test_11_installers_cross_platform() -> None:
         assert not (copy_proj / ".kimi-code/skills/research-lets-go/.git").exists()
         assert all(r["status"] == "copied" for r in res_cp["results"]), res_cp["results"]
 
-        # 6. POSIX `scripts/install.sh` parity test
+        # 6. Unit checks for install.py Batch 2 fixes: OneDrive reparse tag, virtualenv pip --user, pdfplumber backend
+        import install as inst_mod
+
+        venv_cmds = inst_mod._build_pdf_pip_attempts(in_venv=True)
+        assert all("--user" not in cmd for cmd in venv_cmds), venv_cmds
+        non_venv_cmds = inst_mod._build_pdf_pip_attempts(in_venv=False)
+        assert all("--user" in cmd for cmd in non_venv_cmds), non_venv_cmds
+
+        # Verify is_windows_junction rejects OneDrive cloud reparse tag (0x9000601A) and accepts mount point (0xA0000003)
+        orig_is_win = inst_mod.IS_WINDOWS
+        orig_lstat = inst_mod.os.lstat
+        orig_isj = getattr(inst_mod.os.path, "isjunction", None)
+        try:
+            inst_mod.IS_WINDOWS = True
+            if hasattr(inst_mod.os.path, "isjunction"):
+                delattr(inst_mod.os.path, "isjunction")
+
+            class _FakeStat:
+                def __init__(self, tag: int) -> None:
+                    self.st_reparse_tag = tag
+
+            inst_mod.os.lstat = lambda _p: _FakeStat(0x9000601A)  # OneDrive placeholder
+            assert inst_mod.is_windows_junction(proj) is False
+            inst_mod.os.lstat = lambda _p: _FakeStat(inst_mod.IO_REPARSE_TAG_MOUNT_POINT)
+            assert inst_mod.is_windows_junction(proj) is True
+        finally:
+            inst_mod.IS_WINDOWS = orig_is_win
+            inst_mod.os.lstat = orig_lstat
+            if orig_isj is not None:
+                setattr(inst_mod.os.path, "isjunction", orig_isj)
+
+        # Verify install.ps1 prefers active venv/Conda python and guards 0-byte WindowsApps stub
+        ps1_txt = (REPO_ROOT / "scripts/install.ps1").read_text(encoding="utf-8")
+        assert "VIRTUAL_ENV" in ps1_txt and "CONDA_PREFIX" in ps1_txt and "WindowsApps" in ps1_txt
+
+        # Verify detect_pdf_environment includes pdfplumber in recommended_backend
+        detect_src = inspect.getsource(inst_mod.detect_pdf_environment)
+        assert '"pdfplumber" if py_mods["pdfplumber"]' in detect_src, detect_src
+
+        # 7. POSIX `scripts/install.sh` parity test (including `claude` & `gpt` aliases and missing flag guards)
         if os.name != "nt":
             sh_proj = tmp_path / "sh_project"
             sh_proj.mkdir()
-            for tgt in ("deepseek-harness", "kimi", "zcode"):
+            for tgt in ("deepseek-harness", "kimi", "zcode", "claude", "gpt"):
                 run_ok(["bash", "scripts/install.sh", "--target", tgt, "--scope", "project", "--project-dir", str(sh_proj)])
             assert (sh_proj / ".dsh/skills/research-lets-go/SKILL.md").exists()
             assert (sh_proj / ".kimi-code/agents/rlg-blind-peer-reviewer.md").exists()
             assert (sh_proj / ".zcode/agents/rlg-attribution-auditor.md").exists()
+            assert (sh_proj / ".claude/skills/research-lets-go/SKILL.md").exists()
+            assert (sh_proj / ".agents/skills/research-lets-go/SKILL.md").exists()
+
+            bad_sh = subprocess.run(
+                ["bash", "scripts/install.sh", "--target"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+            )
+            assert bad_sh.returncode != 0 and "--target requires a value" in bad_sh.stderr, bad_sh.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -1319,6 +1625,50 @@ def test_12_pdf_extractor_offline() -> None:
         assert s_meta["stripped"] is True and s_meta["references_start_page"] == 3 and s_meta["appendix_resumed_page"] == 4, (ref_hdr, app_hdr, s_meta)
         assert "Author A, Author B." not in s_txt and "A. Author, B. Coauthor." not in s_txt, (ref_hdr, app_hdr, s_txt)
         assert app_hdr in s_txt and "Preserved appendix payload." in s_txt, (ref_hdr, app_hdr, s_txt)
+
+    # 9. CONCLUSION_HEADING_RE anchored at end-of-line: body prose does NOT false-match
+    assert ep.CONCLUSION_HEADING_RE.match("4. Conclusion") is not None
+    assert ep.CONCLUSION_HEADING_RE.match("6. Conclusions and Future Work") is not None
+    assert ep.CONCLUSION_HEADING_RE.match("5. 结论与展望") is not None
+    assert ep.CONCLUSION_HEADING_RE.match("Conclusion of Theorem 1 shows rapid convergence.") is None
+    assert ep.CONCLUSION_HEADING_RE.match("结论表明该方法在强干扰下依然稳定。") is None
+
+    # 10. cmd_render uses get_pdf_page_count (NOT extract_all_pages) so scanned image-only PDFs render properly
+    render_src = inspect.getsource(ep.cmd_render)
+    assert "get_pdf_page_count" in render_src and "extract_all_pages" not in render_src, render_src
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = pathlib.Path(tmp)
+        nested_txt_out = tmp_p / "sub" / "dir" / "out.txt"
+        ep._write_out_file(str(nested_txt_out), "hello\n")
+        assert nested_txt_out.read_text(encoding="utf-8") == "hello\n"
+
+        # Runtime proof that cmd_render works on scanned PDFs without calling extract_all_pages
+        fake_pdf = tmp_p / "scanned.pdf"
+        fake_pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+        orig_ext = ep.extract_all_pages
+        orig_cnt = ep.get_pdf_page_count
+        orig_ren = ep.render_pages_to_png
+        try:
+            def _boom(*_a: Any, **_kw: Any) -> Any:
+                raise AssertionError("cmd_render must NOT invoke extract_all_pages!")
+
+            ep.extract_all_pages = _boom
+            ep.get_pdf_page_count = lambda _p: 5
+            ep.render_pages_to_png = lambda _p, pages, out_dir, dpi=150: ("pymupdf", [str(out_dir / f"p{x}.png") for x in pages])
+            import io
+            import contextlib
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ep.cmd_render(
+                    argparse.Namespace(pdf=str(fake_pdf), pages="2,4", out_dir=str(tmp_p / "figs"), dpi=150, allow_many=False)
+                )
+            ren_payload = json.loads(buf.getvalue())
+            assert ren_payload["status"] == "ok" and ren_payload["rendered_pages"] == [2, 4], ren_payload
+        finally:
+            ep.extract_all_pages = orig_ext
+            ep.get_pdf_page_count = orig_cnt
+            ep.render_pages_to_png = orig_ren
 
 
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
