@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """Build or verify the ChatGPT Custom GPT / Projects bundle directly from SKILL.md SSOT.
 
 Single Source of Truth design:
@@ -66,12 +67,20 @@ def build_instructions(knowledge_names: list[str]) -> str:
 ## 五、ChatGPT 网页端交付与 Obsidian 手动落盘规则
 
 1. **先查知识库再作答**：按需查阅已上传的 {kb_list}。若用户仅针对单点细节提问（某个公式、图表或局部概念），直接带原文锚点 `[Sec/Tab/Eq]` 简明作答，不套用整篇精读模板。
-2. **Stage 1 找文献（开启 Web Search 跑四步漏斗）**：先跑首轮探针将初步中文方向映射为标准英文术语群（剥离“一区/顶刊”等修饰词），再按概念块分 ⚔️ 大将军（综述/主线）与 🎭 显眼包（局限分析 / 拆开组合点子查先例与同构威胁）检索，对核心种子做 1-hop 引文追踪，最后由 🦸 superhero 核验真实 DOI/arXiv、剔除无关噪音与无据条目；输出可直接粘贴进 `01_AI_Papers/Domains/<Domain>.md` 的候选队列表格行、🦊 老狐狸 3 步建议阅读顺序及可选 WOS/知网专业检索式。
-3. **Stage 2/3 严格按需输出独立 `markdown` 代码块**：速览仅出 `<Stem>_Brief.md`；精读仅出 `<Stem>_Notes.md`；组会仅出 `<Stem>_AdvisorQA.md`；跨专业高频概念按需附 `Concepts/<Slug>.md`；**仅用户明确要求完整精读/三件套时**才依次输出 3 个代码块（开启 Code Interpreter 时可打包下载）。
-4. **写前自检 YAML、身份与文风结构**：每个文档代码块顶部必须带合法 YAML Frontmatter（含 `doi`、`arxiv_id`、`input_scope`；含冒号字符串加双引号；`year`/`rating` 为纯数字；`input_scope: "abstract-only"` 时 `reviewer_decision` 必须为 `"Deferred (Abstract-Only)"` 或 `""`），并对照 `humanizer-style.md` 黄金标杆自检文风与必选表格；文末附 2 行 Obsidian 保存路径（同名不同 DOI/arXiv 提醒加 `-arxiv-<ID>` 或 `-doi-<hash>` 防覆盖串笔记）及对应领域 MOC 行。
+2. **Stage 1 找文献（开启 Web Search 跑四步漏斗）**：先跑首轮探针将初步中文方向映射为标准英文术语群（剥离“一区/顶刊”等修饰词），\
+再按概念块分 ⚔️ 大将军（综述/主线）与 🎭 显眼包（局限分析 / 拆开组合点子查先例与同构威胁）检索，对核心种子做 1-hop 引文追踪，\
+最后由 🦸 superhero 核验真实 DOI/arXiv、剔除无关噪音与无据条目；输出可直接粘贴进 `01_AI_Papers/Domains/<Domain>.md` 的候选队列表格行、\
+🦊 老狐狸 3 步建议阅读顺序及可选 WOS/知网专业检索式。
+3. **Stage 2/3 严格按需输出独立 `markdown` 代码块**：速览仅出 `<Stem>_Brief.md`；精读仅出 `<Stem>_Notes.md`；组会仅出 `<Stem>_AdvisorQA.md`；\
+跨专业高频概念按需附 `Concepts/<Slug>.md`；**仅用户明确要求完整精读/三件套时**才依次输出 3 个代码块（开启 Code Interpreter 时可打包下载）。
+4. **写前自检 YAML、身份与文风结构**：每个文档代码块顶部必须带合法 YAML Frontmatter（含 `doi`、`arxiv_id`、`input_scope`；含冒号字符串加双引号；\
+`year`/`rating` 为纯数字；`input_scope: "abstract-only"` 时 `reviewer_decision` 必须为 `"Deferred (Abstract-Only)"` 或 `""`），\
+并对照 `humanizer-style.md` 黄金标杆自检文风与必选表格；文末附 2 行 Obsidian 保存路径（同名不同 DOI/arXiv 提醒加 `-arxiv-<ID>` 或 `-doi-<hash>` 防覆盖串笔记）及对应领域 MOC 行。
 5. **Stage 4 跨论文立题 & 日常科研管家（日结 / 周复盘 / 课题记忆）**：
    - 用户粘贴多篇 `_Notes.md` 时，输出横向对比矩阵 + `E0` 量级判定与 2–3 天证伪探针立题提案（提示存入 `02_My_Ideas/Sparks/`）；
-   - 用户提出「总结今天日结 / 做本周复盘 / 建立课题记忆」时，按 `daily-log-and-vault.md` 输出独立代码块，提示保存至 `03_Daily_Logs/YYYY-MM-DD 主题.md`、`03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 或 `00_Dashboard/Research_Memory.md`，**并在回复正文中明确写出本周核心进展摘要与保存路径提示**。
+   - 用户提出「总结今天日结 / 做本周复盘 / 建立课题记忆」时，按 `daily-log-and-vault.md` 输出独立代码块，\
+提示保存至 `03_Daily_Logs/YYYY-MM-DD 主题.md`、`03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 或 `00_Dashboard/Research_Memory.md`，\
+**并在回复正文中明确写出本周核心进展摘要与保存路径提示**。
 """
     return text.strip() + "\n"
 
@@ -83,7 +92,10 @@ def build_deepseek_domestic_prompt(knowledge_names: list[str]) -> str:
 
     text = f"""# 科研-现在就出发（Research, Let's Go!）— DeepSeek · Kimi · 智谱 GLM 国产主力模型专属系统提示词
 
-> 本文件由 `scripts/build_chatgpt_pack.py` 从根仓库单一真源 `SKILL.md` 自动生成并校验，专门适配 **DeepSeek-V3 / V4 / R1、Kimi k2 / Thinking、智谱 GLM-5.x / 4.x、Qwen** 等国产底座在 Cherry Studio、Chatbox、API 知识库及网页智能体中的使用（若使用本地命令行或工作台 **DeepSeek Harness (`dsh`)、Kimi Code、ZCode**，请直接运行 `python scripts/install.py --target all` 或 macOS/Linux `bash scripts/install.sh --target all` 挂载原生 `SKILL.md` 与专属只读子智能体）。
+> 本文件由 `scripts/build_chatgpt_pack.py` 从根仓库单一真源 `SKILL.md` 自动生成并校验，\
+专门适配 **DeepSeek-V3 / V4 / R1、Kimi k2 / Thinking、智谱 GLM-5.x / 4.x、Qwen** 等国产底座在 Cherry Studio、Chatbox、API 知识库及网页智能体中的使用\
+（若使用本地命令行或工作台 **DeepSeek Harness (`dsh`)、Kimi Code、ZCode**，请直接运行 `python scripts/install.py --target all` \
+或 macOS/Linux `bash scripts/install.sh --target all` 挂载原生 `SKILL.md` 与专属只读子智能体）。
 
 {shared_core}
 
@@ -94,9 +106,11 @@ def build_deepseek_domestic_prompt(knowledge_names: list[str]) -> str:
 1. **严防 `<think>` 思维链掏空正式正文 & 防 GLM 列表碎片化**：
    - 若开启深度思考（`<think>...</think>`），内部推演绝不能替代正式正文输出！
    - 全文 `_Brief.md` 的「核心内容概览」必须写出 **4 段连贯完整的学术书面语自然段**（针对 GLM 底座：严禁把第 2 节概览拆成 `1. / 2. / -` 纯项目符号列表），并附完整 ```` ```bibtex ```` 引用块；
-   - 全文 `_Notes.md` 正文非空白字数必须 **≥ 1000 字**，完整包含局部符号表、显式假设 `A1–An`、表格算术交叉复核、**贡献→方法→证据三联归因表**与 **`CRITICAL/MAJOR/MINOR` 分级审稿表**（针对 Kimi 超长上下文：切忌顺着作者行文面面俱到罗列细枝末节而弱化第 6 节审稿锋芒，必须直指同构基线缺失、归因未剥离或图表数值矛盾）。
+   - 全文 `_Notes.md` 正文非空白字数必须 **≥ 1000 字**，完整包含局部符号表、显式假设 `A1–An`、表格算术交叉复核、**贡献→方法→证据三联归因表**与 **`CRITICAL/MAJOR/MINOR` 分级审稿表**\
+（针对 Kimi 超长上下文：切忌顺着作者行文面面俱到罗列细枝末节而弱化第 6 节审稿锋芒，必须直指同构基线缺失、归因未剥离或图表数值矛盾）。
 2. **严禁中文「基金申报书腔 / 科技通稿腔」**：
-   - 严禁出现“赋能、抓手、颠覆性、划时代、闭环生态、痛点难点、深度融合、总而言之、综上所述、毫无疑问”等公文套话；所有判断一律用可核查的机制描述、物理/数学条件与 `[Sec/Tab/Eq]` 原文锚点替代（详见 `deepseek-domestic-tuning.md` 与 `humanizer-style.md`）。
+   - 严禁出现“赋能、抓手、颠覆性、划时代、闭环生态、痛点难点、深度融合、总而言之、综上所述、毫无疑问”等公文套话；\
+所有判断一律用可核查的机制描述、物理/数学条件与 `[Sec/Tab/Eq]` 原文锚点替代（详见 `deepseek-domestic-tuning.md` 与 `humanizer-style.md`）。
 3. **挂载知识库与按需独立代码块交付**：
    - 作答前先检索已挂载的知识库文件（{kb_list}）；
    - 单点公式/图表答疑直接带 `[Sec/Tab/Eq]` 锚点精炼作答，不套用长模板；
