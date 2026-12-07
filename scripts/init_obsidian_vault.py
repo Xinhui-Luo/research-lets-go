@@ -76,6 +76,9 @@ views:
       - year
       - domain
       - material_type
+      - reading_priority
+      - rating
+      - reviewer_decision
       - zotero_key
       - status
       - pdf_file
@@ -95,15 +98,17 @@ views:
       - title
       - year
       - domain
+      - reading_priority
+      - rating
       - zotero_key
       - reviewer_decision
       - status
-      - rating
       - pdf_file
       - fulltext_file
       - translation_file
       - brief_link
       - qa_link
+      - date_read
   - type: table
     name: Pending Fulltext (待全文)
     filters:
@@ -115,6 +120,7 @@ views:
       - title
       - year
       - domain
+      - reading_priority
       - zotero_key
       - zotero_uri
       - status
@@ -130,6 +136,9 @@ views:
       - title
       - year
       - domain
+      - reading_priority
+      - rating
+      - status
       - zotero_key
       - pdf_file
       - fulltext_file
@@ -161,10 +170,12 @@ views:
       - file.name
       - year
       - domain
+      - material_type
       - reading_priority
-      - citekey
-      - status
       - rating
+      - citekey
+      - zotero_key
+      - status
       - pdf_file
       - zotero_uri
       - notes_link
@@ -324,7 +335,7 @@ tags:
 
 ### 1. 总控中枢（`{folders['dashboard']}/`）
 - **[[Research_Memory|我的课题主线与约束记忆（先点这里填 3 行！）]]** — 记下你的研究方向、算力/实验硬约束与已排除的死胡同；填好激活后，AI 找文献、自动打 **A/B/C 精读优先级**、写日结都会先对齐它，告别每次重讲背景。
-- **[[Paper_Dashboard.base|AI 论文四视图看板]]** — 按研究领域、精读优先级、审稿结论筛查全部已读论文与跨专业悬停概念卡。
+- **[[Paper_Dashboard.base|AI 论文多视图看板]]** — 零插件原生 Bases 八视图看板（全部文献 / 学术论文 / 待全文 / 工程文档 / 原文与译文 / 速览引用 / 组会问答 / 跨专业悬停概念卡），按研究方向、契合度优先级（A/B/C）、评分与审稿结论筛查全库文献；如需左树右读分栏体验，另可选配 DataviewJS 扩展 `Paper_Console.md`（见仓库 `extras/paper-console/`）。
 - **[[Ideas_Dashboard.base|我的原创想法与待问问题看板]]** — 集中管理闪念、立题卡与组会待请教问题。
 - **[[WorkLog_Dashboard.base|每日科研推进与周复盘台账]]** — 按日期与项目回看每天推进了什么、每周产出了什么。
 
@@ -432,7 +443,7 @@ tags:
 
 ## 四、配套看板与模板在哪？
 
-- **全局检索筛选看板**：[[Paper_Dashboard.base]]（四视图切换：简介引用 / 精读审稿 / 组会问答 / 跨专业悬停术语词典）
+- **全局检索筛选看板**：[[Paper_Dashboard.base]]（零插件原生 Bases 八视图切换：全部文献 / 学术论文精读 / 待全文 / 工程文档 / 原文与译文 / 速览卡片 / 组会问答 / 跨专业悬停术语词典；可选进阶：安装 Dataview 插件并放入 `extras/paper-console/Paper_Console.md` 即可获得整页双栏交互式「论文控制台」）
 - **手动建领域页与概念卡模板**：[[Domain_MOC_Template]] · [[Concept_Card_Template]]（位于 `{folders['templates']}/`；单篇论文笔记建议直接让 AI 通过落盘脚本生成，可自动完成严格 YAML 与身份校验）
 """
 

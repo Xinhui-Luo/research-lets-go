@@ -19,6 +19,7 @@ import os
 import pathlib
 import py_compile
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1699,6 +1700,890 @@ def test_14_mineru_archive_and_artifacts() -> None:
         assert "Evidence isolation guardrail violated" in vs2["health_lint"]["yaml_warnings"][0]["error"]
 
 
+# ---------------------------------------------------------------------------
+# Group 15: Paper_Dashboard.base Columns & Dual/Flat Paper_Console.md Verification
+# ---------------------------------------------------------------------------
+
+def _parse_base_views(base_text: str) -> dict[str, list[str]]:
+    views: dict[str, list[str]] = {}
+    chunks = re.split(r"(?m)^  - type: table\s*$", base_text)
+    for chunk in chunks[1:]:
+        m_name = re.search(r"(?m)^    name:\s*(.+?)\s*$", chunk)
+        if not m_name:
+            continue
+        vname = m_name.group(1).strip()
+        m_order = re.search(r"(?ms)^    order:\s*\n((?:      - .+\n?)+)", chunk)
+        cols = [
+            line.strip()[2:].strip()
+            for line in (m_order.group(1).splitlines() if m_order else [])
+            if line.strip().startswith("- ")
+        ]
+        views[vname] = cols
+    return views
+
+
+def _build_console_node_harness() -> str:
+    return r'''
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf-8"));
+const consoleCodeRaw = fs.readFileSync(cfg.consoleJsPath, "utf-8");
+
+function parseSimpleYaml(fmText) {
+  const out = {};
+  const lines = fmText.split(/\r?\n/);
+  let curListKey = null;
+  for (const rawLine of lines) {
+    if (!rawLine.trim() || rawLine.trim().startsWith("#")) continue;
+    const listMatch = rawLine.match(/^\s+-\s+(.*)$/);
+    if (listMatch && curListKey) {
+      out[curListKey].push(parseScalar(listMatch[1]));
+      continue;
+    }
+    curListKey = null;
+    const kv = rawLine.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    const k = kv[1];
+    const v = kv[2].trim();
+    if (v === "") {
+      out[k] = [];
+      curListKey = k;
+    } else if (v === "[]") {
+      out[k] = [];
+    } else {
+      out[k] = parseScalar(v);
+    }
+  }
+  return out;
+}
+
+function parseScalar(raw) {
+  const s = String(raw || "").trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1);
+  }
+  if (s === "true") return true;
+  if (s === "false") return false;
+  if (/^-?\d+$/.test(s)) return Number(s);
+  return s;
+}
+
+function walkVault(vaultDir) {
+  const files = [];
+  function rec(dir) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) rec(full);
+      else {
+        const rel = path.relative(vaultDir, full).replace(/\\/g, "/");
+        const ext = path.extname(ent.name).replace(/^\./, "");
+        const folder = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+        files.push({
+          absPath: full,
+          path: rel,
+          name: ent.name,
+          basename: ext ? ent.name.slice(0, -(ext.length + 1)) : ent.name,
+          extension: ext,
+          parent: { path: folder },
+        });
+      }
+    }
+  }
+  rec(vaultDir);
+  return files;
+}
+
+function stripTags(html) {
+  return String(html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function makeClassList(el) {
+  const getSet = () => new Set(String(el.className || "").split(/\s+/).filter(Boolean));
+  const saveSet = (set) => { el.className = Array.from(set).join(" "); };
+  return {
+    add(...cls) { const s = getSet(); for (const c of cls) if (c) s.add(c); saveSet(s); },
+    remove(...cls) { const s = getSet(); for (const c of cls) s.delete(c); saveSet(s); },
+    toggle(c, force) {
+      const s = getSet();
+      const has = s.has(c);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) s.add(c); else s.delete(c);
+      saveSet(s);
+      return next;
+    },
+    contains(c) { return getSet().has(c); },
+  };
+}
+
+class MockElement {
+  constructor(tag) {
+    this.tagName = String(tag || "div").toUpperCase();
+    this.className = "";
+    this.classList = makeClassList(this);
+    this.children = [];
+    this.parentElement = null;
+    this.attributes = {};
+    this.listeners = {};
+    this._text = "";
+    this._html = "";
+    this.value = "";
+    this.checked = false;
+    this.disabled = false;
+    this.tabIndex = 0;
+    this.scrollTop = 0;
+    this.clientHeight = 900;
+    this.offsetHeight = 40;
+    this.title = "";
+    this.type = "";
+    this.placeholder = "";
+    this._props = {};
+    this.style = {
+      display: "",
+      setProperty: (k, v) => { this._props[k] = v; },
+      getPropertyValue: (k) => this._props[k] || "",
+    };
+    this.dataset = new Proxy({}, {
+      get: (_, prop) => this.attributes["data-" + String(prop).replace(/[A-Z]/g, m => "-" + m.toLowerCase())] || "",
+      set: (_, prop, val) => {
+        this.attributes["data-" + String(prop).replace(/[A-Z]/g, m => "-" + m.toLowerCase())] = String(val);
+        return true;
+      },
+    });
+  }
+  get textContent() {
+    if (this.children.length) return this.children.map(c => c.textContent).join(" ").replace(/\s+/g, " ").trim();
+    if (this._html) return stripTags(this._html);
+    return this._text;
+  }
+  set textContent(v) {
+    this.children = [];
+    this._html = "";
+    this._text = String(v ?? "");
+  }
+  get innerHTML() {
+    if (this._html) return this._html;
+    if (this.children.length) return this.children.map(c => c.outerHTML).join("");
+    return this._text;
+  }
+  set innerHTML(v) {
+    this.children = [];
+    this._text = "";
+    this._html = String(v ?? "");
+  }
+  get outerHTML() {
+    return `<${this.tagName.toLowerCase()} class="${this.className}">${this.innerHTML}</${this.tagName.toLowerCase()}>`;
+  }
+  empty() {
+    this.children = [];
+    this._text = "";
+    this._html = "";
+  }
+  appendChild(child) {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+  appendText(txt) {
+    const sp = new MockElement("span");
+    sp.textContent = String(txt ?? "");
+    return this.appendChild(sp);
+  }
+  createEl(tag, opts = {}) {
+    const el = new MockElement(tag);
+    if (opts.cls) el.className = opts.cls;
+    if (opts.text !== undefined) el.textContent = opts.text;
+    if (opts.value !== undefined) el.value = String(opts.value);
+    if (opts.type !== undefined) el.type = String(opts.type);
+    if (opts.placeholder !== undefined) el.placeholder = String(opts.placeholder);
+    if (opts.attr) {
+      for (const [k, v] of Object.entries(opts.attr)) el.setAttribute(k, v);
+    }
+    this.appendChild(el);
+    return el;
+  }
+  createDiv(opts) { return this.createEl("div", opts); }
+  createSpan(opts) { return this.createEl("span", opts); }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k] ?? null; }
+  addEventListener(evt, fn) {
+    if (!this.listeners[evt]) this.listeners[evt] = [];
+    this.listeners[evt].push(fn);
+  }
+  async dispatch(evt, evtObj = {}) {
+    const fns = this.listeners[evt] || [];
+    for (const fn of fns) {
+      await fn({ target: this, preventDefault() {}, stopPropagation() {}, ...evtObj });
+    }
+  }
+  matchesSingle(sel) {
+    let rest = sel.trim();
+    const attrMatches = [];
+    rest = rest.replace(/\[([^\]=]+)(?:="([^"]*)")?\]/g, (_, k, v) => {
+      attrMatches.push([k, v]);
+      return "";
+    });
+    const parts = rest.split(".");
+    const tag = parts[0];
+    const classes = parts.slice(1).filter(Boolean);
+    if (tag && this.tagName !== tag.toUpperCase()) return false;
+    for (const c of classes) {
+      if (!this.classList.contains(c)) return false;
+    }
+    for (const [k, v] of attrMatches) {
+      const actual = this.getAttribute(k);
+      if (v === undefined ? actual === null : actual !== v) return false;
+    }
+    return true;
+  }
+  querySelectorAll(selector) {
+    const chain = selector.trim().split(/\s+/);
+    const out = [];
+    const matchChain = (el, idx) => {
+      if (!el.matchesSingle(chain[idx])) return false;
+      if (idx === 0) return true;
+      let p = el.parentElement;
+      while (p) {
+        if (matchChain(p, idx - 1)) return true;
+        p = p.parentElement;
+      }
+      return false;
+    };
+    const walk = (node) => {
+      for (const ch of node.children) {
+        if (matchChain(ch, chain.length - 1)) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  closest(selector) {
+    let cur = this;
+    while (cur) {
+      if (cur.matchesSingle(selector)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+}
+
+async function runConsoleInstance(vaultDir, { reversePages = false, forceLayoutMode = null } = {}) {
+  const allFiles = walkVault(vaultDir);
+  const fileByPath = new Map(allFiles.map(f => [f.path, f]));
+  const pages = [];
+  for (const f of allFiles) {
+    if (f.extension.toLowerCase() !== "md") continue;
+    const raw = fs.readFileSync(f.absPath, "utf-8");
+    const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    const fm = m ? parseSimpleYaml(m[1]) : {};
+    pages.push({
+      ...fm,
+      file: {
+        path: f.path,
+        name: f.basename,
+        folder: f.parent.path,
+        tags: Array.isArray(fm.tags) ? fm.tags : [],
+      },
+    });
+  }
+
+  const previewView = new MockElement("div");
+  previewView.className = "markdown-preview-view rlg-paper-console-wide";
+  previewView.clientHeight = 920;
+  const container = previewView.createDiv({ cls: "block-language-dataviewjs" });
+
+  let disconnectedCount = 0;
+  class MockResizeObserver {
+    constructor(cb) { this.cb = cb; }
+    observe() {}
+    disconnect() { disconnectedCount++; }
+  }
+
+  const cleanups = [];
+  const win = {
+    innerHeight: 960,
+    addEventListener() {},
+    removeEventListener() {},
+    open() {},
+  };
+  const doc = { createElement: (t) => new MockElement(t) };
+  const app = {
+    vault: {
+      getFiles: () => allFiles,
+      getAbstractFileByPath: (p) => fileByPath.get(p) || null,
+      cachedRead: async (af) => fs.readFileSync(af.absPath, "utf-8"),
+    },
+    metadataCache: {
+      getFirstLinkpathDest: (raw) => {
+        const clean = String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
+        return allFiles.find(f => f.path.toLowerCase() === clean || f.name.toLowerCase() === clean || f.basename.toLowerCase() === clean) || null;
+      },
+    },
+    workspace: { openLinkText() {} },
+  };
+  const dv = {
+    app,
+    container,
+    component: {
+      register: (fn) => cleanups.push(fn),
+      addChild() {},
+      removeChild() {},
+    },
+    current: () => ({ file: { path: "00_Dashboard/Paper_Console.md" } }),
+    pages: (query) => {
+      const folder = String(query || "").replace(/^"|"$/g, "");
+      let matched = pages.filter(p => p.file.path === folder || p.file.path.startsWith(folder + "/"));
+      if (reversePages) matched = matched.slice().reverse();
+      return { array: () => matched };
+    },
+    io: {
+      load: async (p) => {
+        const f = fileByPath.get(p);
+        return f ? fs.readFileSync(f.absPath, "utf-8") : "";
+      },
+    },
+    el: (tag, text, opts = {}) => {
+      const target = opts.container || container;
+      return target.createEl(tag, { text });
+    },
+  };
+
+  let code = consoleCodeRaw;
+  if (forceLayoutMode) {
+    code = code.replace(/const LAYOUT_MODE = "auto";/, `const LAYOUT_MODE = "${forceLayoutMode}";`);
+  }
+
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const fn = new AsyncFunction("dv", "app", "window", "document", "ResizeObserver", code);
+  await fn(dv, app, win, doc, MockResizeObserver);
+
+  const getTabCounts = () => {
+    const out = {};
+    for (const btn of container.querySelectorAll(".rlg-tab")) {
+      const k = btn.getAttribute("data-tab");
+      const cnt = Number(btn.querySelector(".rlg-tab-cnt").textContent);
+      out[k] = { count: cnt, isZero: btn.classList.contains("is-zero"), isActive: btn.classList.contains("is-active") };
+    }
+    return out;
+  };
+  const getCardIds = () => container.querySelectorAll(".rlg-item").map(el => el.dataset.id);
+  const getCardById = (id) => container.querySelectorAll(".rlg-item").find(el => el.dataset.id === id);
+
+  return { container, previewView, win, cleanups, getDisconnected: () => disconnectedCount, getTabCounts, getCardIds, getCardById };
+}
+
+async function flush() {
+  await new Promise(r => setTimeout(r, 25));
+}
+
+(async () => {
+  // --- RUN A & B: Dual-dimension vault (normal order vs reversed order -> deterministic aggregation!) ---
+  const dualA = await runConsoleInstance(cfg.dualVault, { reversePages: false });
+  const dualB = await runConsoleInstance(cfg.dualVault, { reversePages: true });
+
+  // Dynamic height set & ResizeObserver cleanup works
+  assert.ok(dualA.container.querySelector(".rlg-wrap").style.getPropertyValue("--rlg-pane-h").endsWith("px"));
+  for (const c of dualA.cleanups) c();
+  assert.strictEqual(dualA.getDisconnected(), 1, "ResizeObserver must disconnect on component unload");
+
+  // Unfiltered dual tab counts: 5 papers (3 academic, 1 pending, 1 eng) + 4 knowledge (3 MOCs + 1 concept)
+  const initA = dualA.getTabCounts();
+  const initB = dualB.getTabCounts();
+  assert.deepStrictEqual(initA, initB, "Tab counts must be independent of page iteration order");
+  assert.strictEqual(initA["全部"].count, 5);
+  assert.strictEqual(initA["学术论文"].count, 3);
+  assert.strictEqual(initA["待全文"].count, 1);
+  assert.strictEqual(initA["工程文档"].count, 1);
+  assert.strictEqual(initA["领域与概念"].count, 4);
+
+  // Unfiltered statsBox shows total & fulltext count (Papers 1, 4, 5 have fulltext/pdf = 3)
+  const statsInit = dualA.container.querySelector(".rlg-stats").textContent;
+  assert.ok(statsInit.includes("共 5 篇") && statsInit.includes("含全文 3"), `Unexpected unfiltered stats: ${statsInit}`);
+
+  // DOMAINS dropdown includes Stage-1 empty Domain MOC "Future-Topic"
+  const domSelA = dualA.container.querySelector('select[data-filter="domain"]');
+  const domOpts = domSelA.children.map(o => o.value);
+  assert.ok(domOpts.includes("Future-Topic"), `DOMAINS missing empty MOC: ${domOpts}`);
+  assert.ok(domOpts.includes("SatNet") && domOpts.includes("Edge-AI"));
+
+  // Deterministic aggregation check on Paper 1 (Notes A/5★ overrides Brief C/2★; Brief title overrides Notes suffix)
+  const p1Id = "01_AI_Papers/Notes/SatNet/学术论文/2025-Zhang-Split";
+  const p3Id = "01_AI_Papers/Notes/SatNet/待全文/2025-Pending-Laser";
+  const p5Id = "01_AI_Papers/Notes/Edge-AI/学术论文/2026-MinerU-Only";
+
+  for (const inst of [dualA, dualB]) {
+    const c1 = inst.getCardById(p1Id);
+    assert.ok(c1, "Paper 1 card missing");
+    assert.strictEqual(c1.querySelector(".rlg-item-title").textContent, "Satellite Split Inference");
+    assert.ok(c1.querySelector(".rlg-pill-prio-a"), "Paper 1 must take priority A from _Notes over C from _Brief");
+    const star1 = c1.querySelector(".rlg-pill-star");
+    assert.ok(star1 && star1.textContent.trim() === "5", "Paper 1 must take rating 5 from _Notes over 2 from _Brief");
+    const tags1 = c1.querySelectorAll(".rlg-res-tag").map(e => e.textContent);
+    assert.deepStrictEqual(tags1, ["速览", "精读", "组会", "原文", "译文"]);
+
+    // Unrated paper (Paper 3) omits star pill cleanly and shows 仅摘要 warn tag
+    const c3 = inst.getCardById(p3Id);
+    assert.ok(c3 && !c3.querySelector(".rlg-pill-star"), "Unrated paper must omit star pill");
+    assert.ok(c3.querySelector(".rlg-res-tag.is-warn")?.textContent === "仅摘要");
+
+    // MinerU-only folder (Paper 5) indexed with folder domain fallback & fulltext role
+    const c5 = inst.getCardById(p5Id);
+    assert.ok(c5, "MinerU-only paper must be indexed");
+    assert.deepStrictEqual(c5.querySelectorAll(".rlg-res-tag").map(e => e.textContent), ["原文"]);
+  }
+
+  // Faceted filter 1: Domain = SatNet -> 全部=3, 学术论文=2, 待全文=1, 工程文档=0 (is-zero), 领域与概念=2
+  domSelA.value = "SatNet";
+  await domSelA.dispatch("change");
+  await flush();
+  const satCounts = dualA.getTabCounts();
+  assert.strictEqual(satCounts["全部"].count, 3);
+  assert.strictEqual(satCounts["学术论文"].count, 2);
+  assert.strictEqual(satCounts["待全文"].count, 1);
+  assert.strictEqual(satCounts["工程文档"].count, 0);
+  assert.strictEqual(satCounts["工程文档"].isZero, true);
+  assert.strictEqual(satCounts["领域与概念"].count, 2);
+  assert.ok(dualA.container.querySelector(".rlg-tabs").classList.contains("is-filtered"));
+  assert.ok(domSelA.classList.contains("is-active-filter"));
+  const scopeSat = dualA.container.querySelector(".rlg-scope-pill");
+  assert.ok(scopeSat && scopeSat.getAttribute("role") === "status" && scopeSat.textContent.includes("当前 3 / 共 5"), scopeSat?.textContent);
+
+  // Faceted filter 2: Domain = Edge-AI (includes Paper 1 via secondary_domains!) -> 全部=3 (P1, P4, P5), 学术=2, 待全文=0, 工程=1, 领域与概念=1
+  domSelA.value = "Edge-AI";
+  await domSelA.dispatch("change");
+  await flush();
+  const edgeCounts = dualA.getTabCounts();
+  assert.strictEqual(edgeCounts["全部"].count, 3);
+  assert.strictEqual(edgeCounts["学术论文"].count, 2);
+  assert.strictEqual(edgeCounts["待全文"].count, 0);
+  assert.strictEqual(edgeCounts["工程文档"].count, 1);
+  assert.strictEqual(edgeCounts["领域与概念"].count, 1);
+
+  // Faceted filter 3: Reset, then Priority = A -> 全部=2 (P1, P3), 学术=1, 待全文=1, 工程=0
+  const resetBtn = dualA.container.querySelector(".rlg-btn-reset");
+  await resetBtn.dispatch("click");
+  await flush();
+  assert.strictEqual(dualA.getTabCounts()["全部"].count, 5);
+  const prioSelA = dualA.container.querySelector('select[data-filter="priority"]');
+  prioSelA.value = "A";
+  await prioSelA.dispatch("change");
+  await flush();
+  const prioCounts = dualA.getTabCounts();
+  assert.strictEqual(prioCounts["全部"].count, 2);
+  assert.strictEqual(prioCounts["学术论文"].count, 1);
+  assert.strictEqual(prioCounts["待全文"].count, 1);
+  assert.strictEqual(prioCounts["工程文档"].count, 0);
+
+  // Faceted filter 4: Reset, then onlyFulltext = true -> P1, P4, P5 (3 total: 2 academic, 0 pending, 1 eng)
+  await resetBtn.dispatch("click");
+  await flush();
+  const ftChk = dualA.container.querySelector('input[data-filter="onlyFulltext"]');
+  ftChk.checked = true;
+  await ftChk.dispatch("change");
+  await flush();
+  const ftCounts = dualA.getTabCounts();
+  assert.strictEqual(ftCounts["全部"].count, 3);
+  assert.strictEqual(ftCounts["学术论文"].count, 2);
+  assert.strictEqual(ftCounts["待全文"].count, 0);
+  assert.strictEqual(ftCounts["工程文档"].count, 1);
+
+  // Reset restores onlyFulltext & sort too!
+  const sortSelA = dualA.container.querySelector('select[data-filter="sort"]');
+  sortSelA.value = "priority";
+  await sortSelA.dispatch("change");
+  await flush();
+  assert.ok(dualA.container.querySelector(".rlg-flat-note").textContent.includes("按契合度"));
+  await resetBtn.dispatch("click");
+  await flush();
+  assert.strictEqual(ftChk.checked, false);
+  assert.strictEqual(sortSelA.value, "default");
+  assert.strictEqual(dualA.getTabCounts()["全部"].count, 5);
+
+  // Sorting orders: priority (A5 -> A0 -> B4 -> C3 -> none), rating (5 -> 4 -> 3 -> 0), year (2026 -> 2025 -> 2024 -> 2023)
+  sortSelA.value = "priority";
+  await sortSelA.dispatch("change");
+  await flush();
+  const byPrio = dualA.getCardIds();
+  assert.strictEqual(byPrio[0], p1Id, `Expected P1 (A, 5★) first, got ${byPrio}`);
+  assert.strictEqual(byPrio[1], p3Id, `Expected P3 (A, unrated) second, got ${byPrio}`);
+  assert.strictEqual(byPrio[4], p5Id, `Expected P5 (no priority) last, got ${byPrio}`);
+
+  sortSelA.value = "rating";
+  await sortSelA.dispatch("change");
+  await flush();
+  const byRating = dualA.getCardIds();
+  assert.strictEqual(byRating[0], p1Id, "5★ first");
+  assert.ok(byRating[1].includes("2024-Li-Sparse"), "4★ second");
+  assert.ok(byRating[2].includes("2023-NASA-Spec"), "3★ third");
+  assert.ok(dualA.container.querySelector(".rlg-flat-note").textContent.includes("按评分"));
+
+  sortSelA.value = "year";
+  await sortSelA.dispatch("change");
+  await flush();
+  const byYear = dualA.getCardIds();
+  assert.strictEqual(byYear[0], p5Id, "2026 first");
+  assert.ok(byYear[4].includes("2023-NASA-Spec"), "2023 last");
+  assert.ok(dualA.container.querySelector(".rlg-flat-note").textContent.includes("按年份"));
+
+  // Search body across _Fulltext and _Translation (5 roles)
+  await resetBtn.dispatch("click");
+  await flush();
+  const bodyChk = dualA.container.querySelector('input[data-filter="searchBody"]');
+  const searchInput = dualA.container.querySelector("input.rlg-input");
+  bodyChk.checked = true;
+  await bodyChk.dispatch("change");
+  await flush();
+  for (const token of ["FULLTEXT_ONLY_TOKEN_99", "译文专属检索词八八"]) {
+    searchInput.value = token;
+    await searchInput.dispatch("keydown", { key: "Enter" });
+    await flush();
+    const sc = dualA.getTabCounts();
+    assert.strictEqual(sc["全部"].count, 1, `Body search failed for ${token}`);
+    assert.strictEqual(sc["学术论文"].count, 1);
+    assert.strictEqual(sc["领域与概念"].count, 0);
+    assert.strictEqual(dualA.getCardIds()[0], p1Id);
+  }
+
+  // Search clear button clears query & restores counts
+  const searchClear = dualA.container.querySelector(".rlg-search-clear");
+  await searchClear.dispatch("click");
+  await flush();
+  assert.strictEqual(searchInput.value, "");
+  assert.strictEqual(dualA.getTabCounts()["全部"].count, 5);
+
+  // Right reader sticky header checks: Paper 1 has 5 enabled role tabs, rating ★5, priority A, citekey & zoteroKey
+  await dualA.getCardById(p1Id).dispatch("click");
+  await flush();
+  const hd1Meta = dualA.container.querySelector(".rlg-hd-meta").textContent;
+  assert.ok(hd1Meta.includes("学术论文") && hd1Meta.includes("A 级") && hd1Meta.includes("5") && hd1Meta.includes("@zhang2025split") && hd1Meta.includes("ZOTKEY01"), hd1Meta);
+  const roleBtns1 = dualA.container.querySelectorAll(".rlg-role-tab");
+  assert.strictEqual(roleBtns1.length, 5);
+  assert.strictEqual(roleBtns1.filter(b => !b.disabled).length, 5);
+  // Alt+4 switches active role tab to 原文 (fulltext)
+  await dualA.container.querySelector(".rlg-wrap").dispatch("keydown", { altKey: true, key: "4" });
+  await flush();
+  assert.ok(dualA.container.querySelector('.rlg-role-tab[data-role="fulltext"]').classList.contains("is-active"));
+
+  // Paper 3 (pending-fulltext, abstract-only, unrated): reader omits star pill, shows warn hint & disables absent roles
+  await dualA.getCardById(p3Id).dispatch("click");
+  await flush();
+  assert.strictEqual(dualA.container.querySelector(".rlg-hd-meta .rlg-pill-star"), null);
+  assert.ok(dualA.container.querySelector(".rlg-role-hint.is-warn").textContent.includes("仅摘要"));
+  assert.strictEqual(dualA.container.querySelector('.rlg-role-tab[data-role="fulltext"]').disabled, true);
+
+  // Knowledge tab: hides paper-only filters & displays evidence-isolated Domain MOC subtitles
+  await resetBtn.dispatch("click");
+  await flush();
+  const knowTabBtn = dualA.container.querySelector('.rlg-tab[data-tab="领域与概念"]');
+  await knowTabBtn.dispatch("click");
+  await flush();
+  assert.strictEqual(prioSelA.parentElement.style.display, "none");
+  assert.strictEqual(ftChk.parentElement.style.display, "none");
+  assert.ok(dualA.container.querySelector(".rlg-stats").textContent.includes("地图 3 · 概念 1"));
+  const satMocCard = dualA.getCardById("01_AI_Papers/Domains/SatNet.md");
+  assert.ok(satMocCard && satMocCard.querySelector(".rlg-item-sub").textContent.includes("学术 2 · 待全文 1 · 工程 0"), satMocCard?.textContent);
+  const edgeMocCard = dualA.getCardById("01_AI_Papers/Domains/Edge-AI.md");
+  assert.ok(edgeMocCard && edgeMocCard.querySelector(".rlg-item-sub").textContent.includes("学术 2 · 待全文 0 · 工程 1"), edgeMocCard?.textContent);
+
+  // --- RUN C: Forced LAYOUT_MODE = "flat" on dual vault -> flat tabs + dynamic counts ---
+  const flatForced = await runConsoleInstance(cfg.dualVault, { forceLayoutMode: "flat" });
+  const ffInit = flatForced.getTabCounts();
+  assert.ok("已精读" in ffInit && "仅速览" in ffInit && "含组会" in ffInit, "Flat mode must show flat tabs");
+  assert.strictEqual(ffInit["全部"].count, 5);
+  assert.strictEqual(ffInit["含组会"].count, 1);
+  const ffDomSel = flatForced.container.querySelector('select[data-filter="domain"]');
+  ffDomSel.value = "Edge-AI";
+  await ffDomSel.dispatch("change");
+  await flush();
+  const ffEdge = flatForced.getTabCounts();
+  assert.strictEqual(ffEdge["全部"].count, 3);
+  assert.strictEqual(ffEdge["含组会"].count, 1);
+
+  // --- RUN D: Pure flat sandbox vault with LAYOUT_MODE = "auto" -> auto-detects flat mode & 3-slot switcher ---
+  const pureFlat = await runConsoleInstance(cfg.flatVault);
+  const pfInit = pureFlat.getTabCounts();
+  assert.ok("已精读" in pfInit && !("学术论文" in pfInit), "Auto mode must select flat layout on pure flat vault");
+  assert.strictEqual(pfInit["全部"].count, 2);
+  assert.strictEqual(pfInit["已精读"].count, 1);
+  assert.strictEqual(pfInit["仅速览"].count, 1);
+  assert.strictEqual(pfInit["含组会"].count, 1);
+  assert.strictEqual(pureFlat.container.querySelectorAll(".rlg-role-tab").length, 3, "Pure flat vault uses 3-slot role switcher");
+  const pfPrio = pureFlat.container.querySelector('select[data-filter="priority"]');
+  pfPrio.value = "A";
+  await pfPrio.dispatch("change");
+  await flush();
+  const pfFiltered = pureFlat.getTabCounts();
+  assert.strictEqual(pfFiltered["全部"].count, 1);
+  assert.strictEqual(pfFiltered["已精读"].count, 1);
+  assert.strictEqual(pfFiltered["仅速览"].count, 0);
+
+  console.log(JSON.stringify({ status: "ok", checks: "all_passed" }));
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+'''
+
+
+def test_15_paper_dashboard_and_console() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+
+        # 1. Verify Paper_Dashboard.base columns & updated docs (default + custom folders)
+        vault = init_test_vault(tmp_path, "DualVault")
+        base_txt = (vault / "00_Dashboard/Paper_Dashboard.base").read_text(encoding="utf-8")
+        views = _parse_base_views(base_txt)
+        assert "reading_priority" in views["All Notes (全部文献与资料)"]
+        assert "rating" in views["All Notes (全部文献与资料)"]
+        assert "reviewer_decision" in views["All Notes (全部文献与资料)"]
+        assert "reading_priority" in views["Academic Papers (学术论文精读)"]
+        assert "rating" in views["Academic Papers (学术论文精读)"]
+        assert "date_read" in views["Academic Papers (学术论文精读)"]
+        assert "reading_priority" in views["Pending Fulltext (待全文)"]
+        assert "reading_priority" in views["Engineering Docs (工程文档)"]
+        assert "rating" in views["Engineering Docs (工程文档)"]
+        assert "status" in views["Engineering Docs (工程文档)"]
+        assert "material_type" in views["Brief & Citations (速览卡片)"]
+        assert "zotero_key" in views["Brief & Citations (速览卡片)"]
+        assert "reading_priority" in views["Brief & Citations (速览卡片)"]
+        assert "rating" in views["Brief & Citations (速览卡片)"]
+
+        welcome_txt = (vault / "00_Dashboard/Welcome_Home.md").read_text(encoding="utf-8")
+        papers_readme_txt = (vault / "01_AI_Papers/README_论文阅读库指南.md").read_text(encoding="utf-8")
+        assert "四视图" not in welcome_txt and "Paper_Console.md" in welcome_txt
+        assert "四视图" not in papers_readme_txt and "Paper_Console.md" in papers_readme_txt
+
+        # Custom folders config check
+        custom_vault = tmp_path / "CustomVault"
+        custom_cfg = tmp_path / "custom.config.json"
+        custom_cfg.write_text(json.dumps({
+            "vault_path": str(custom_vault),
+            "folders": {
+                "dashboard": "Hub",
+                "ai_notes": "Lib/Papers",
+                "ai_domains": "Lib/Domains",
+                "ai_concepts": "Lib/Concepts",
+            },
+        }), encoding="utf-8")
+        run_ok([PY, "scripts/init_obsidian_vault.py", "--config", str(custom_cfg)])
+        custom_base = (custom_vault / "Hub/Paper_Dashboard.base").read_text(encoding="utf-8")
+        assert 'file.inFolder("Lib/Papers")' in custom_base
+        assert 'file.inFolder("Lib/Concepts")' in custom_base
+
+        # 2. Validate extras/paper-console/Paper_Console.md & README.md
+        console_md = REPO_ROOT / "extras/paper-console/Paper_Console.md"
+        console_readme = REPO_ROOT / "extras/paper-console/README.md"
+        assert console_md.is_file() and console_readme.is_file()
+        console_text = console_md.read_text(encoding="utf-8")
+        assert "rlg-paper-console-wide" in console_text
+        m_js = re.search(r"```dataviewjs\r?\n([\s\S]*?)\r?\n```", console_text)
+        assert m_js, "Paper_Console.md missing dataviewjs code block"
+        console_js = m_js.group(1)
+
+        node_exe = shutil.which("node")
+        if not node_exe:
+            return
+
+        # 2a. JS syntax check via `node --check`
+        syntax_js = tmp_path / "console_syntax_check.js"
+        syntax_js.write_text(f"async function __rlgSyntaxCheck() {{\n{console_js}\n}}\n", encoding="utf-8")
+        run_ok([node_exe, "--check", str(syntax_js)])
+
+        # 3. Build rich dual-dimension sandbox vault using real repo scripts
+        # Paper 1: Academic, SatNet + secondary Edge-AI, 5 roles, conflicting sibling priority/rating
+        p1_brief = tmp_path / "p1_brief.md"
+        p1_brief.write_text(
+            "---\ntitle: \"Satellite Split Inference\"\nshort_title: \"SplitInf\"\n"
+            "paper_id: \"2025-Zhang-Split\"\ndoc_role: \"brief\"\n"
+            "authors:\n  - \"Alice Zhang\"\n  - \"Bob Li\"\nvenue: \"IEEE JSAC\"\ncitekey: \"zhang2025split\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"ZOTKEY01\"\npdf_key: \"ZOTPDF01\"\ninput_scope: \"full-text\"\n"
+            "year: 2025\ndomain: \"[[SatNet]]\"\nreading_priority: \"C\"\nstatus: \"skimmed\"\nrating: 2\n"
+            "date_read: 2026-12-01\n---\n# Brief\n",
+            encoding="utf-8",
+        )
+        p1_notes = tmp_path / "p1_notes.md"
+        p1_notes.write_text(
+            "---\ntitle: \"Satellite Split Inference — 精读与审稿审核\"\nshort_title: \"SplitInf\"\n"
+            "paper_id: \"2025-Zhang-Split\"\ndoc_role: \"notes\"\nvenue: \"JSAC Draft\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"ZOTKEY01\"\npdf_key: \"ZOTPDF01\"\ninput_scope: \"full-text\"\n"
+            "reviewer_decision: \"Weak Accept\"\nyear: 2025\ndomain: \"[[SatNet]]\"\n"
+            "secondary_domains:\n  - \"[[Edge-AI]]\"\n"
+            "reading_priority: \"A\"\nstatus: \"deep-read\"\nrating: 5\ndate_read: 2026-12-02\n---\n"
+            "# Notes\n\nBody details for split inference.\n",
+            encoding="utf-8",
+        )
+        p1_qa = tmp_path / "p1_qa.md"
+        p1_qa.write_text(
+            "---\ntitle: \"Satellite Split Inference — 导师核心质询与组会答辩\"\nshort_title: \"SplitInf\"\n"
+            "paper_id: \"2025-Zhang-Split\"\ndoc_role: \"advisor-qa\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"ZOTKEY01\"\ninput_scope: \"full-text\"\nyear: 2025\ndomain: \"[[SatNet]]\"\n"
+            "status: \"prep\"\ndate_read: 2026-12-02\n---\n# QA\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-bundle",
+            "--brief-file", str(p1_brief), "--notes-file", str(p1_notes), "--qa-file", str(p1_qa),
+            "--stem", "2025-Zhang-Split", "--domain", "SatNet", "--material-type", "academic-paper",
+        ])
+        mock_pdf = tmp_path / "p1.pdf"
+        mock_pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+        p1_ft = tmp_path / "p1_ft.md"
+        p1_ft.write_text("# Fulltext\n\nContains FULLTEXT_ONLY_TOKEN_99 in extracted body.\n", encoding="utf-8")
+        p1_tr = tmp_path / "p1_tr.md"
+        p1_tr.write_text("---\ntitle: \"卫星切分推理（中文翻译）\"\n---\n# 译文\n\n这里包含译文专属检索词八八。\n", encoding="utf-8")
+        run_json_cmd([
+            PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+            "--stem", "2025-Zhang-Split", "--title", "Satellite Split Inference", "--domain", "SatNet",
+            "--material-type", "academic-paper", "--year", "2025",
+            "--zotero-key", "ZOTKEY01", "--pdf-key", "ZOTPDF01",
+            "--pdf", str(mock_pdf), "--fulltext-md", str(p1_ft), "--translation-md", str(p1_tr),
+        ])
+
+        # Paper 2: Academic, SatNet, 2024, priority B, rating 4, NO fulltext/pdf
+        p2_notes = tmp_path / "p2_notes.md"
+        p2_notes.write_text(
+            "---\ntitle: \"Sparse Quantized SatNet\"\npaper_id: \"2024-Li-Sparse\"\ndoc_role: \"notes\"\n"
+            "material_type: \"academic-paper\"\ncounted_as_academic_evidence: true\n"
+            "zotero_key: \"ZOTKEY02\"\ninput_scope: \"full-text\"\nyear: 2024\ndomain: \"[[SatNet]]\"\n"
+            "reading_priority: \"B\"\nstatus: \"deep-read\"\nrating: 4\ndate_read: 2026-12-01\n---\n# P2\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(p2_notes),
+            "--stem", "2024-Li-Sparse", "--domain", "SatNet", "--material-type", "academic-paper",
+        ])
+
+        # Paper 3: Pending fulltext, SatNet, 2025, priority A, UNRATED, abstract-only
+        p3_notes = tmp_path / "p3_notes.md"
+        p3_notes.write_text(
+            "---\ntitle: \"Laser Inter-Satellite Survey\"\npaper_id: \"2025-Pending-Laser\"\ndoc_role: \"notes\"\n"
+            "material_type: \"pending-fulltext\"\ncounted_as_academic_evidence: false\n"
+            "zotero_key: \"ZOTKEY03\"\ninput_scope: \"abstract-only\"\n"
+            "reviewer_decision: \"Deferred (Abstract-Only)\"\nyear: 2025\ndomain: \"[[SatNet]]\"\n"
+            "reading_priority: \"A\"\nstatus: \"skimmed\"\ndate_read: 2026-12-01\n---\n# P3\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(p3_notes),
+            "--stem", "2025-Pending-Laser", "--domain", "SatNet", "--material-type", "pending-fulltext",
+        ])
+
+        # Paper 4: Engineering doc, Edge-AI, 2023, priority C, rating 3, WITH fulltext & pdf
+        p4_notes = tmp_path / "p4_notes.md"
+        p4_notes.write_text(
+            "---\ntitle: \"Radiation Hardened SoC Spec\"\npaper_id: \"2023-NASA-Spec\"\ndoc_role: \"notes\"\n"
+            "material_type: \"engineering-doc\"\ncounted_as_academic_evidence: false\n"
+            "zotero_key: \"ZOTKEY04\"\ninput_scope: \"full-text\"\nyear: 2023\ndomain: \"[[Edge-AI]]\"\n"
+            "reading_priority: \"C\"\nstatus: \"deep-read\"\nrating: 3\ndate_read: 2026-12-01\n---\n# P4\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(p4_notes),
+            "--stem", "2023-NASA-Spec", "--domain", "Edge-AI", "--material-type", "engineering-doc",
+        ])
+        p4_ft = tmp_path / "p4_ft.md"
+        p4_ft.write_text("# Spec Fulltext\n\nHardware specs.\n", encoding="utf-8")
+        run_json_cmd([
+            PY, "scripts/mineru_archive.py", "--vault", str(vault), "archive",
+            "--stem", "2023-NASA-Spec", "--title", "Radiation Hardened SoC Spec", "--domain", "Edge-AI",
+            "--material-type", "engineering-doc", "--year", "2023",
+            "--zotero-key", "ZOTKEY04", "--pdf", str(mock_pdf), "--fulltext-md", str(p4_ft),
+        ])
+
+        # Paper 5: MinerU-only folder (no _Notes/_Brief, no YAML domain -> folder domain fallback!)
+        p5_dir = vault / "01_AI_Papers/Notes/Edge-AI/学术论文/2026-MinerU-Only"
+        p5_dir.mkdir(parents=True)
+        (p5_dir / "2026-MinerU-Only_Fulltext.md").write_text(
+            "---\ntitle: \"MinerU Pre-Archived Paper (原文全文)\"\npaper_id: \"2026-MinerU-Only\"\n"
+            "doc_role: \"fulltext\"\nyear: 2026\ninput_scope: \"full-text\"\ndate_read: 2026-12-03\n---\n# Raw\n",
+            encoding="utf-8",
+        )
+
+        # Folder-guide README inside Notes MUST be skipped
+        (vault / "01_AI_Papers/Notes/README_ignore.md").write_text(
+            "---\ntitle: \"Guide\"\ntype: \"folder-guide\"\n---\n# Ignore\n",
+            encoding="utf-8",
+        )
+
+        # Stage-1 empty Domain MOC (0 papers) + Concept card under SatNet
+        (vault / "01_AI_Papers/Domains/Future-Topic.md").write_text(
+            "---\ntitle: \"Future-Topic\"\ntype: \"domain-moc\"\ntags:\n  - domain-moc\n---\n# Future\n",
+            encoding="utf-8",
+        )
+        concept_body = tmp_path / "concept_sl.md"
+        concept_body.write_text(
+            "> [!tip] 核心机制速览（输入 → 输出）\n> - 将神经网络按层切分至星上与地面协同执行。\n\n"
+            "> [!example] 跨学科同构映射与适用边界\n> - 类似分布式控制中的前后级解耦，但受星地链路带宽约束。\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault),
+            "save-concept", "--slug", "Split-Learning", "--name", "切分推理 (Split Learning)",
+            "--aliases", "SL", "--domain", "SatNet", "--from-paper", "2025-Zhang-Split_Notes",
+            "--content-file", str(concept_body),
+        ])
+
+        # 4. Build pure flat sandbox vault (no material_type, no dual folders, no fulltext)
+        flat_vault = init_test_vault(tmp_path, "FlatVault")
+        f1_notes = tmp_path / "f1_notes.md"
+        f1_notes.write_text(
+            "---\ntitle: \"Flat Deep Paper\"\npaper_id: \"2025-Flat-Deep\"\ndoc_role: \"notes\"\n"
+            "arxiv_id: \"2501.00001\"\ninput_scope: \"full-text\"\nyear: 2025\ndomain: \"[[Agents]]\"\n"
+            "reading_priority: \"A\"\nstatus: \"deep-read\"\nrating: 5\ndate_read: 2026-12-01\n---\n# Flat1\n",
+            encoding="utf-8",
+        )
+        f1_qa = tmp_path / "f1_qa.md"
+        f1_qa.write_text(
+            "---\ntitle: \"Flat Deep Paper — 导师核心质询与组会答辩\"\npaper_id: \"2025-Flat-Deep\"\ndoc_role: \"advisor-qa\"\n"
+            "arxiv_id: \"2501.00001\"\ninput_scope: \"full-text\"\nyear: 2025\ndomain: \"[[Agents]]\"\n"
+            "status: \"prep\"\ndate_read: 2026-12-01\n---\n# QA1\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(flat_vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(f1_notes), "--stem", "2025-Flat-Deep", "--domain", "Agents",
+        ])
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(flat_vault), "--no-style-lint",
+            "save-doc", "--role", "advisor-qa", "--file", str(f1_qa), "--stem", "2025-Flat-Deep", "--domain", "Agents",
+        ])
+        f2_brief = tmp_path / "f2_brief.md"
+        f2_brief.write_text(
+            "---\ntitle: \"Flat Skim Paper\"\npaper_id: \"2024-Flat-Skim\"\ndoc_role: \"brief\"\n"
+            "input_scope: \"full-text\"\nyear: 2024\ndomain: \"[[Agents]]\"\n"
+            "reading_priority: \"B\"\nstatus: \"skimmed\"\nrating: 3\ndate_read: 2026-12-01\n---\n# Flat2\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(flat_vault), "--no-style-lint",
+            "save-doc", "--role", "brief", "--file", str(f2_brief), "--stem", "2024-Flat-Skim", "--domain", "Agents",
+        ])
+
+        # 5. Execute Node.js functional verification harness against the exact Paper_Console.md script
+        extracted_js = tmp_path / "paper_console_extracted.js"
+        extracted_js.write_text(console_js, encoding="utf-8")
+        harness_js = tmp_path / "test_console_harness.js"
+        harness_js.write_text(_build_console_node_harness(), encoding="utf-8")
+        harness_cfg = tmp_path / "harness_cfg.json"
+        harness_cfg.write_text(json.dumps({
+            "consoleJsPath": str(extracted_js),
+            "dualVault": str(vault),
+            "flatVault": str(flat_vault),
+        }), encoding="utf-8")
+        node_res = run_json_cmd([node_exe, str(harness_js), str(harness_cfg)])
+        assert node_res["status"] == "ok", node_res
+
+
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("00_static_integrity", "Syntax, SKILL.md frontmatter, privacy lint, multi-agent configs & SSOT parity", test_00_static_integrity),
     ("01_yaml_and_atomic_bundle", "Strict pre-write YAML gate, atomic save-bundle & abstract-only guardrail", test_01_yaml_and_atomic_bundle),
@@ -1715,6 +2600,7 @@ TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("12_pdf_extractor_offline", "Token-saving `extract_pdf.py` (page ranges, reference stripping w/ Appendix, brief slice)", test_12_pdf_extractor_offline),
     ("13_zotero_ssot_and_classification", "Zotero read-only SSOT, dual-dimension classification, MOC/evidence isolation & sync JS", test_13_zotero_ssot_and_classification),
     ("14_mineru_archive_and_artifacts", "Guarded MinerU run, PDF/fulltext/images/translation archival, SHA-256 & health lint", test_14_mineru_archive_and_artifacts),
+    ("15_paper_dashboard_and_console", "Paper_Dashboard.base columns & Dual/Flat Paper_Console.md faceted counts, ranking, sorting", test_15_paper_dashboard_and_console),
 ]
 
 
