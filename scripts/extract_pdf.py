@@ -69,7 +69,12 @@ _CITATION_TEXT_RE = re.compile(
 _CITATION_INITIAL_RE = re.compile(r"(?:^|[\s,(])[A-Z]\.(?:\s|$)")
 _CITATION_MID_SENTENCE_RE = re.compile(r"\.\s+[A-Z]")
 CONCLUSION_HEADING_RE = re.compile(
-    r"^\s*(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+)?(?:conclusions?(?:\s+and\s+future\s+work)?|concluding\s+remarks|discussion\s+and\s+conclusion|结论|总结与展望)\b",
+    r"^\s*(?:\d+(?:\.\d+)?\.?\s+|[IVX]+\.\s+|第[一二三四五六七八九十]+章\s*)?"
+    r"(?:conclusions?(?:\s*(?:&|and)\s*(?:future\s+work|discussion|limitations?|outlook))?"
+    r"|concluding\s+remarks"
+    r"|discussion\s*(?:&|and)\s*conclusions?"
+    r"|summary\s*(?:&|and)\s*conclusions?"
+    r"|结论(?:与展望)?|总结与展望|结语)\s*$",
     re.IGNORECASE,
 )
 
@@ -93,6 +98,7 @@ def detect_backends() -> dict[str, Any]:
             mods[mod] = False
     bins = {
         "pdftotext": shutil.which("pdftotext") or "",
+        "pdfinfo": shutil.which("pdfinfo") or "",
         "pdftoppm": shutil.which("pdftoppm") or "",
     }
     if mods["fitz"]:
@@ -374,6 +380,71 @@ def build_brief_slice(pages: list[tuple[int, str]], max_chars: int = 12000) -> d
     }
 
 
+def _write_out_file(out_arg: str | None, content: str) -> None:
+    """Write output file, automatically creating missing parent directories."""
+    if not out_arg:
+        return
+    out_path = Path(out_arg).expanduser()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+
+
+def get_pdf_page_count(pdf_path: Path) -> int:
+    """Return exact PDF page count without full text extraction (works on scanned image-only PDFs)."""
+    if not pdf_path.exists():
+        raise SystemExit(f"Error: PDF file not found: {pdf_path}")
+
+    backends = detect_backends()
+    if backends["python_modules"]["fitz"]:
+        import fitz  # type: ignore
+
+        with fitz.open(str(pdf_path)) as doc:
+            return len(doc)
+
+    pdfinfo_bin = backends["cli_binaries"].get("pdfinfo") or shutil.which("pdfinfo")
+    if pdfinfo_bin:
+        proc = subprocess.run(
+            [pdfinfo_bin, str(pdf_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
+        m = re.search(r"^Pages:\s*(\d+)\s*$", proc.stdout, flags=re.MULTILINE)
+        if m:
+            return int(m.group(1))
+
+    if backends["python_modules"]["pypdf"]:
+        import pypdf  # type: ignore
+
+        return len(pypdf.PdfReader(str(pdf_path)).pages)
+
+    if backends["python_modules"]["pdfplumber"]:
+        import pdfplumber  # type: ignore
+
+        with pdfplumber.open(str(pdf_path)) as pdf:
+            return len(pdf.pages)
+
+    if backends["cli_binaries"].get("pdftotext"):
+        proc = subprocess.run(
+            ["pdftotext", "-enc", "UTF-8", str(pdf_path), "-"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
+        ff_count = proc.stdout.count("\f")
+        if ff_count > 0:
+            return ff_count
+
+    raise SystemExit(
+        "Error: Unable to determine PDF page count. Install `pymupdf` (`python scripts/install.py --with-pdf-tools`), "
+        "Poppler (`pdfinfo`), or `pypdf`."
+    )
+
+
 def render_pages_to_png(
     pdf_path: Path,
     pages: list[int],
@@ -429,16 +500,14 @@ def cmd_outline(args: argparse.Namespace) -> None:
     info = extract_outline_info(pages)
     payload = {"status": "ok", "pdf": str(Path(args.pdf).expanduser().resolve()), "backend": backend, **info}
     out_str = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(out_str + "\n", encoding="utf-8")
+    _write_out_file(args.out, out_str + "\n")
     print(out_str)
 
 
 def cmd_brief(args: argparse.Namespace) -> None:
     backend, pages = extract_all_pages(Path(args.pdf).expanduser().resolve(), args.backend)
     brief_data = build_brief_slice(pages, max_chars=args.max_chars)
-    if args.out:
-        Path(args.out).expanduser().write_text(brief_data["text"] + "\n", encoding="utf-8")
+    _write_out_file(args.out, brief_data["text"] + "\n")
     if args.json:
         payload = {"status": "ok", "pdf": str(Path(args.pdf).expanduser().resolve()), "backend": backend, **brief_data}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -464,8 +533,7 @@ def cmd_text(args: argparse.Namespace) -> None:
 
     combined = "\n\n".join(f"=== [p.{p}] ===\n{t}" for p, t in filtered if t)
     saved_pct = round(max(0.0, (1.0 - len(combined) / max(1, raw_chars)) * 100.0), 1)
-    if args.out:
-        Path(args.out).expanduser().write_text(combined + "\n", encoding="utf-8")
+    _write_out_file(args.out, combined + "\n")
 
     if args.json:
         payload = {
@@ -487,8 +555,8 @@ def cmd_text(args: argparse.Namespace) -> None:
 
 def cmd_render(args: argparse.Namespace) -> None:
     pdf_path = Path(args.pdf).expanduser().resolve()
-    _, pages = extract_all_pages(pdf_path, "auto")
-    selected = parse_page_spec(args.pages, len(pages))
+    total_pages = get_pdf_page_count(pdf_path)
+    selected = parse_page_spec(args.pages, total_pages)
     if not selected:
         raise SystemExit("Error: No valid pages selected to render.")
     if len(selected) > 6 and not args.allow_many:

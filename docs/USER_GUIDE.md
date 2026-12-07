@@ -20,15 +20,15 @@
    - **完整三件套**：仅当你明确要求「完整精读 / 全套 / 三件套」时，一次性产出全部 3 份互链文档；
    - **仅摘要输入护栏**：若只贴了摘要，只交代作者主张与待全文核查证据清单，**强制暂缓审稿评级**。
 3. **Stage 3 · 组会准备与模拟导师过招**：
-   - 单独产出 `_AdvisorQA.md`（9 类质疑折叠自测 + 连环追问 + 卡壳三连招），随时开 4 种真实导师心态单题实战（每轮只派 2–3 位，不刷屏）。
+   - 单独产出 `_AdvisorQA.md`（9 类质疑折叠自测 + 连环追问 + 组会临场应对策略），随时开 4 种真实导师心态单题实战（每轮只派 2–3 位，不刷屏）。
 4. **Stage 4 · 跨论文横评找 Gap、立题 MVP 与自稿预审**：
    - 读完同领域 2–5 篇 `_Notes.md` 后，自动盘点并织**跨论文横向对比矩阵**（**🦸 superhero**），用五维改进轴与四问探针设计 **1 页立题提案 ＋ 2–3 天最小证伪探针**（**🎭 显眼包**），再由 **🦊 老狐狸** 跑 F1–F10 止损审查（确认后存入 `02_My_Ideas/Sparks/`）；也可顺手让 **👨‍🍳 掌勺大厨 ＋ 🦸 superhero** 预审你自己的实验方案或初稿。
 
 ---
 
-## 二、多平台安装教程（一套真源，四端同步）
+## 二、多平台安装教程（一套真源，全端同步）
 
-所有文件真源都在你克隆下来的仓库根目录（下文统一用 `<SKILL_DIR>` 表示，例如 `./research-lets-go`）。改一处核心规范，本地三端自动生效，ChatGPT 端运行打包脚本即可同步。
+所有文件真源都在你克隆下来的仓库根目录（下文统一用 `<SKILL_DIR>` 表示，例如 `./research-lets-go`）。改一处核心规范，本地 6 大客户端（DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex）自动生效，ChatGPT 与国产 API 知识库端运行打包脚本即可同步。
 
 ### 1. DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex CLI（Windows / macOS / Linux 跨平台安装）
 
@@ -71,9 +71,10 @@ bash <SKILL_DIR>/scripts/install.sh --target codex --scope global
 
 只想在**单个项目仓库**里生效，改用 `--scope project --project-dir /你的项目路径`。
 
-- **Claude Code 可选权限放行**（减少每次检索与写 Obsidian 反复弹窗确认）：在 `~/.claude/settings.json` 的 `permissions.allow` 中加入：
+- **Claude Code 可选权限放行**（减少每次检索、PDF 抽取与写 Obsidian 反复弹窗确认）：在 `~/.claude/settings.json` 的 `permissions.allow` 中加入：
   ```json
   "Bash(python3 <SKILL_DIR>/scripts/search_papers.py*)",
+  "Bash(python3 <SKILL_DIR>/scripts/extract_pdf.py*)",
   "Bash(python3 <SKILL_DIR>/scripts/save_to_obsidian.py*)",
   "Bash(python3 <SKILL_DIR>/scripts/init_obsidian_vault.py*)"
   ```
@@ -130,7 +131,7 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
   > 我现在只有这篇论文的摘要（附上摘要文本），帮我先拆一下作者主张和拿到全文后最该核查哪些证据。
   *效果*：自动标注 `input_scope: "abstract-only"`，只拆作者主张与待核查证据清单，**暂缓审稿评级**。
 
-### 场景 2：跨专业术语解析、公式推导与数据复核（🐰 纯良小白兔 ＋ 🦊 小狐狸 ＋ 🐋 鲸鱼 / 🦸 superhero）
+### 场景 2：跨专业术语解析、公式推导与数据复核（🥫 午餐肉 ＋ 🦊 小狐狸 ＋ 🐋 鲸鱼 / 🦸 superhero）
 
 - **本科跨专业读研，希望结合前置学科体系理解目标领域概念（并生成 Obsidian 鼠标悬停概念卡）**：
   > 我的前置专业背景是【机械工程与经典自动控制】，当前转向【大模型强化学习】方向，请结合我熟悉的理论体系解析文中的 `KL 散度约束`、`PPO Clip` 与 `Reward Hacking`，并将核心复用概念存为悬停概念卡。
@@ -198,7 +199,7 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 | **🦊 小狐狸** | 提炼核心机制输入输出定义、建立前置学科同构映射、解析提问考察意图并优化组会应答表达 |
 | **🎭 显眼包** | 检索方法局限与跨学科先例、开展五维改进轴诊断、设计 `E0` 量级估算与最小证伪实验 |
 | **🐋 鲸鱼** | 界定类比适用边界、辨析跨学科同名异义术语、核查组会汇报中的常见失当表述 |
-| **🐰 纯良小白兔** | 识别跨专业阅读中的前置假设断层、梳理最小前置知识清单、归档待请教导师的研究问题 |
+| **🥫 午餐肉** | 识别跨专业阅读中的前置假设断层、梳理最小前置知识清单、归档待请教导师的研究问题 |
 
 ---
 
@@ -213,14 +214,14 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 - **组会前 15 分钟急救动线**：
   1. 扫一遍 `_Brief.md` 记住关键数字和出处；
   2. 直接打开 **`_AdvisorQA.md`**，**先别点开折叠框**，把 7 道题自己默答一遍再点开核对潜台词和 🐋 鲸鱼排雷；
-  3. 重点背熟「2 条连环追问链」和「卡壳保命三连招」，上台心里就稳了。
+  3. 重点熟悉「2 条连环追问链」和「组会临场应对策略」，上台回应会更从容。
 
 ---
 
 ## 五、常见问题排障（FAQ）
 
 1. **为什么生成的 `_Brief.md` 里没有 A / B / C 评级？**
-   这是刻意设计的护栏：只有你在提问时明确说了自己的研究领域（例如“我的方向是 XX”），才会触发适配判断与 A/B/C 评级；没说就保持客观中立，绝不乱猜你的课题方向。
+   这是刻意设计的护栏：只有你在提问时明确说了自己的研究领域（例如“我的方向是 XX”），或本地 `00_Dashboard/Research_Memory.md` 已激活（`status: "active"`）时，才会触发适配判断与 A/B/C 评级；两者皆无则保持客观中立，绝不乱猜你的课题方向。
 2. **如果 PDF 是扫描图片版，或者图表特别复杂怎么办？**
    🦸 superhero 会在 `_Notes.md` 第 1 节 `Reading Confidence` 里如实标明哪些属于 L1（文本直读）、哪些属于 L2（未做像素读数），并在第 10 节列出需要你亲眼回看 PDF 原页的 Checkbox，绝不替你编数字。
 3. **重复跑同一篇论文，会不会把我之前在笔记底下写的心得和模拟复盘覆盖掉？不同论文撞名呢？**

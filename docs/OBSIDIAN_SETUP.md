@@ -58,7 +58,7 @@
 │   ├── 2026-12-01 多终端耦合建模.md     # 对话即归档日结（按具体推进事项命名）
 │   └── 2026-W49 周复盘与周报草稿.md    # 周末复盘汇总（入库后必在对话框通知）
 └── 99_Templates/                       # 【手动模板工具箱】
-    └── README_模板使用指南.md            # 4 份原生模板用途与 30 秒绑定步骤
+    └── README_模板使用指南.md            # 6 份原生模板用途与 30 秒绑定步骤
 ```
 
 ---
@@ -148,7 +148,7 @@ python3 <SKILL_DIR>/scripts/init_obsidian_vault.py
 
 ## 五、落盘脚本手动命令速查（供调试或二次自动化）
 
-平时这些命令由 Antigravity / Claude Code / Codex 自动调用；需要手动测试或批量整理时也可直接执行：
+平时这些命令由 DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex 自动调用；需要手动测试或批量整理时也可直接执行：
 
 ```bash
 # 1. 初始化或刷新看板（加 --force 会覆盖 00_Dashboard 和 99_Templates，但不动你的论文和想法）
@@ -190,7 +190,7 @@ python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-idea \
   --inspired-by 2026-Wu-SpaceMind_Notes \
   --content-file /tmp/idea.md
 
-# 7. 创建或增量关联一张跨专业悬停概念词卡（带 Obsidian aliases 与本科老本行标记，幂等防重复）
+# 7. 创建或增量关联一张跨专业悬停概念词卡（带 Obsidian aliases 与前置学科背景 prior_background 标记，幂等防重复）
 python3 <SKILL_DIR>/scripts/save_to_obsidian.py save-concept \
   --slug Control-Barrier-Function \
   --name "控制障碍函数 (Control Barrier Function, CBF)" \

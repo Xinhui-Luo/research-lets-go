@@ -38,7 +38,7 @@ To bridge that gap, I consolidated research workflows refined from my own daily 
 
 - **Rigorous analytical standards on the *Reading* side**: 4-source verified paper discovery, cross-disciplinary terminology bridging, *Contribution &rarr; Method &rarr; Evidence* attribution auditing, mock peer review, advisor Q&amp;A sparring, and cross-paper gap synthesis;
 - **Deterministic engineering guardrails on the *Vault* side**: stdlib-only Python scripts act as vault gatekeepers—enforcing pre-write YAML validation, cross-model scholarly prose &amp; slot-contract linting, DOI/arXiv identity disambiguation, `<!-- USER-NOTES-START -->` human-note protection, hover-preview concept dictionaries, and daily/weekly research logs inside a zero-plugin `.md` vault;
-- **One `SKILL.md` Single Source of Truth across platforms**: whether you use **Antigravity, Claude Code, OpenAI Codex CLI, or ChatGPT**, every session feeds and compounds the exact same local Obsidian knowledge graph—turning ephemeral AI chats into durable scholarly assets.
+- **One `SKILL.md` Single Source of Truth across platforms (including first-class domestic harnesses)**: whether you use **DeepSeek Harness (`dsh`), Kimi Code (`kimi`), ZCode (GLM), Antigravity, Claude Code, OpenAI Codex CLI, or ChatGPT**, every session feeds and compounds the exact same local Obsidian knowledge graph—turning ephemeral AI chats into durable scholarly assets.
 
 The project name and its 8 internal role code-names take light inspiration from the complementary team dynamics of the variety show *Natural High* (《现在就出发》), abstracted into distinct academic review lenses (big-picture framing, detail verification, contrarian flaw-finding, and beginner onboarding).
 
@@ -70,10 +70,10 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - Maps every claimed contribution directly to method modules and ablation tables, flagging unablated large-backbone or peripheral gains as *Attribution Unverified*.
 2. **High-Precision Literature Discovery &amp; Known-Item Fast Locate (`scripts/search_papers.py`)**:
    - Stdlib-only CLI across **OpenAlex, arXiv, Crossref, and Semantic Scholar**: `locate` resolves a specific paper in one shot via title-locked queries &amp; acronym-to-initials matching; `probe` anchors fuzzy topics to canonical English terms; `search --blocks` enforces OpenAlex `title_and_abstract.search` intersections, deterministic `block_coverage` gating, title-hit ranking bonuses, and `--exclude` negative filters to eliminate single-word cross-domain noise; plus `snowball` citation chasing and `export-queries` (WOS, Scopus, IEEE, CNKI).
-3. **Demand-Driven Reading &amp; Abstract-Only Guardrail**:
-   - Outputs `_Brief.md`, `_Notes.md`, or `_AdvisorQA.md` on demand; when `input_scope: "abstract-only"`, separates author claims from a full-text verification checklist and **strictly defers peer-review verdicts**.
-4. **Hardened Markdown &amp; Identity Safety (`scripts/save_to_obsidian.py`)**:
-   - Fail-fast pre-write YAML validator + DOI/arXiv identity disambiguation so same-stem papers never overwrite each other or leak `<!-- USER-NOTES-START -->` human notes.
+3. **Token-Saving Local PDF Reading (`scripts/extract_pdf.py`) & Demand-Driven Guardrails**:
+   - Extracts clean `[p.X]` page-anchored slices locally (`outline`, `brief` saving ~65%–85% tokens, `text --strip-references` preserving `Appendix` tables, and selective figure-page `render`) via lightweight `pymupdf` / Poppler / `pypdf` (no heavy LibreOffice required); outputs `_Brief.md`, `_Notes.md`, or `_AdvisorQA.md` on demand, and strictly defers peer-review verdicts when `input_scope: "abstract-only"`.
+4. **Hardened Markdown, Identity Safety & Vault Queries (`scripts/save_to_obsidian.py`)**:
+   - Fail-fast pre-write YAML & style/slot-contract validation + DOI/arXiv identity disambiguation so same-stem papers never overwrite each other or leak `<!-- USER-NOTES-START -->` human notes; includes canonical lifecycle tracking (`skimmed -> deep-read -> cited/dropped`), cross-vault filtering (`query-papers`), deduplicated BibTeX export (`export-bib`), and read-only health lint (`vault-status`).
 5. **Zero-to-One Baseline De-escalation &amp; L0 Simulation Specs (`references/baseline-deconstruction.md`, `baseline-hunt`)**:
    - When an advisor rejects a frontier paper as *"too complex—start from foundational data and minimal bottom-layer simulation"*, peels off stacked modules, traces high-citation foundational root papers &amp; public datasets/benchmarks via `search_papers.py baseline-hunt`, classifies the problem into `Type-A (Public Canonical Toy Dataset)`, `Type-B (Canonical Plant &amp; Standard Test Scenario)`, or `Type-C (Synthetic Ground-Truth Generator)`, and saves a verifiable **L0 Minimal Simulation Spec** into `02_My_Ideas/Sparks/`.
 6. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
@@ -97,6 +97,8 @@ python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-c
 #    add --with-pdf-tools for lightweight ~15MB pymupdf to cut PDF reading tokens by 65%-85%)
 python scripts/install.py --target all --scope global --with-pdf-tools
 # (macOS/Linux also supports `bash scripts/install.sh --target all --scope global`; Windows PowerShell: `scripts/install.ps1`)
+# Check installed links, Obsidian binding, and local PDF backend readiness:
+python scripts/install.py --check-env
 
 # 3. (Optional) Verify locally with the standalone offline regression suite
 python tests/run_regression.py
@@ -115,6 +117,7 @@ python scripts/build_chatgpt_pack.py
 | [eq2word](https://github.com/Xinhui-Luo/eq2word) | Paper equations (screenshots / text / PDF) → native Word OMML | ✅ Open Source |
 | [tab2word](https://github.com/Xinhui-Luo/tab2word) | Zero-dependency academic three-line table converter for Word/WPS (`.docx`) | ✅ Open Source |
 | [journal-presets](https://github.com/Xinhui-Luo/journal-presets) | Machine-readable formatting presets for 27 Control/Robotics/Aerospace journals | ✅ Open Source |
+| [cite-guard](https://github.com/Xinhui-Luo/cite-guard) | Academic citation verification, metadata enrichment, and GB/T 7714 / journal / Word `.docx` export | ✅ Open Source |
 
 ---
 

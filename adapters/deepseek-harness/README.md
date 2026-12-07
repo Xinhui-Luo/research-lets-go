@@ -8,16 +8,22 @@
 
 DeepSeek Harness 基于 Cordis 插件微内核构建，原生支持扫描 `~/.dsh/skills/`（全局）与 `<项目根目录>/.dsh/skills/`（项目级最高优先级）下的 `SKILL.md`，并通过 `@deepseek-ai/dsh-tool-subagent` 提供上下文隔离的真并行子智能体。
 
-### 1. 一键软链安装 Skill 到 `~/.dsh/skills/`
+### 1. 一键安装 Skill 到 `~/.dsh/skills/`（Windows / macOS / Linux 全支持）
 
 在克隆下来的仓库根目录运行：
 
 ```bash
-# 全局安装到 DeepSeek Harness（自动软链至 ~/.dsh/skills/research-lets-go 与 ~/.agents/skills/research-lets-go）
+# 推荐：跨平台 Python 安装器（Windows 免管理员权限自动建目录联接；加 --with-pdf-tools 可装轻量 pymupdf）
+python scripts/install.py --target deepseek-harness --scope global
+
+# Windows PowerShell 包装脚本：
+# powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target deepseek-harness --scope global
+
+# macOS / Linux 亦支持 Bash 软链脚本（自动软链至 ~/.dsh/skills/research-lets-go 与 ~/.agents/skills/research-lets-go）
 bash ./scripts/install.sh --target deepseek-harness --scope global
 
-# 若仅需在单个科研项目目录生效：
-bash ./scripts/install.sh --target deepseek-harness --scope project --project-dir /path/to/your-project
+# 若仅需在单个科研项目目录生效（install.py 与 install.sh 参数一致）：
+python scripts/install.py --target deepseek-harness --scope project --project-dir /path/to/your-project
 ```
 
 同时执行一次本地 Obsidian 知识库绑定（若尚未初始化）：

@@ -20,19 +20,31 @@ PROJECT_DIR="$(pwd)"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target)
+      if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+        echo "Error: --target requires a value." >&2
+        exit 1
+      fi
       TARGET="$2"
       shift 2
       ;;
     --scope)
+      if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+        echo "Error: --scope requires a value (global|project)." >&2
+        exit 1
+      fi
       SCOPE="$2"
       shift 2
       ;;
     --project-dir)
+      if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+        echo "Error: --project-dir requires a directory path." >&2
+        exit 1
+      fi
       PROJECT_DIR="$2"
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--target all|deepseek-harness|kimi|zcode|antigravity|claude-code|codex] [--scope global|project] [--project-dir DIR]"
+      echo "Usage: $0 [--target all|deepseek-harness|kimi|zcode|antigravity|claude-code|claude|codex|gpt] [--scope global|project] [--project-dir DIR]"
       exit 0
       ;;
     *)
@@ -41,6 +53,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$SCOPE" != "global" && "$SCOPE" != "project" ]]; then
+  echo "Unsupported scope: ${SCOPE} (expected: global|project)" >&2
+  exit 1
+fi
 
 link_skill() {
   local dest_parent="$1"
@@ -152,10 +169,10 @@ case "$TARGET" in
   antigravity)
     install_antigravity
     ;;
-  claude-code)
+  claude-code|claude)
     install_claude_code
     ;;
-  codex)
+  codex|gpt)
     install_codex
     ;;
   deepseek-harness|dsh|deepseek)

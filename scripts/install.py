@@ -68,13 +68,26 @@ def _ensure_utf8_stdio() -> None:
                 pass
 
 
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+
+
 def is_windows_junction(path: Path) -> bool:
-    """Detect NTFS directory junctions safely on Windows without following them."""
+    """Detect NTFS directory junctions safely on Windows without following them.
+
+    Uses `os.path.isjunction` (Python 3.12+) or checks `st_reparse_tag == IO_REPARSE_TAG_MOUNT_POINT`
+    so OneDrive / cloud-files reparse points are never misidentified as junctions.
+    """
     if not IS_WINDOWS:
         return False
+    isjunction = getattr(os.path, "isjunction", None)
+    if callable(isjunction):
+        try:
+            return bool(isjunction(path))
+        except OSError:
+            return False
     try:
         st = os.lstat(path)
-        return bool(getattr(st, "st_reparse_tag", 0))
+        return getattr(st, "st_reparse_tag", 0) == IO_REPARSE_TAG_MOUNT_POINT
     except OSError:
         return False
 
@@ -330,7 +343,15 @@ def detect_pdf_environment() -> dict[str, Any]:
     recommended_backend = (
         "pymupdf (fitz)"
         if py_mods["fitz"]
-        else ("poppler (pdftotext)" if cli_bins["pdftotext"] else ("pypdf" if py_mods["pypdf"] else "none"))
+        else (
+            "poppler (pdftotext)"
+            if cli_bins["pdftotext"]
+            else (
+                "pypdf"
+                if py_mods["pypdf"]
+                else ("pdfplumber" if py_mods["pdfplumber"] else "none")
+            )
+        )
     )
     hint = (
         "Fast local PDF extraction is ready! Use `python scripts/extract_pdf.py brief <paper.pdf>` to save 65-85% tokens."
@@ -353,6 +374,22 @@ def detect_pdf_environment() -> dict[str, Any]:
     }
 
 
+def _build_pdf_pip_attempts(in_venv: bool, python_exe: str | None = None) -> list[list[str]]:
+    """Build ordered pip install fallback commands (never passing `--user` inside virtualenvs)."""
+    py = python_exe or sys.executable
+    if in_venv:
+        return [
+            [py, "-m", "pip", "install", "--upgrade", "pymupdf"],
+            [py, "-m", "pip", "install", "pypdf"],
+        ]
+    return [
+        [py, "-m", "pip", "install", "--user", "--upgrade", "pymupdf"],
+        [py, "-m", "pip", "install", "--user", "--break-system-packages", "pymupdf"],
+        [py, "-m", "pip", "install", "--user", "pypdf"],
+        [py, "-m", "pip", "install", "--user", "--break-system-packages", "pypdf"],
+    ]
+
+
 def install_lightweight_pdf_tools(force: bool = False) -> dict[str, Any]:
     """Install lightweight `pymupdf` (~15MB wheel) for fast, token-saving PDF text extraction & selective figure rendering."""
     env_before = detect_pdf_environment()
@@ -368,13 +405,7 @@ def install_lightweight_pdf_tools(force: bool = False) -> dict[str, Any]:
         or hasattr(sys, "real_prefix")
         or bool(os.environ.get("CONDA_PREFIX"))
     )
-    attempts = [
-        [sys.executable, "-m", "pip", "install", "--upgrade", "pymupdf"]
-        if in_venv
-        else [sys.executable, "-m", "pip", "install", "--user", "--upgrade", "pymupdf"],
-        [sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "pymupdf"],
-        [sys.executable, "-m", "pip", "install", "--user", "pypdf"],
-    ]
+    attempts = _build_pdf_pip_attempts(in_venv)
     last_err = ""
     for cmd in attempts:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")

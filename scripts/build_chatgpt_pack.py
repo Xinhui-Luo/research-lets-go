@@ -5,7 +5,7 @@ Single Source of Truth design:
   - Extracts the exact <!-- SHARED-CORE-START --> ... <!-- SHARED-CORE-END --> block
     from SKILL.md verbatim (converting relative ./references/... links into flat
     Knowledge filenames) so local Agents and ChatGPT can NEVER drift out of sync.
-  - Copies all references/*.md into adapters/gpt/chatgpt-dist/knowledge/ (10 core files,
+  - Copies all references/*.md into adapters/gpt/chatgpt-dist/knowledge/ (13 core files,
     well within ChatGPT's 20-file Knowledge limit with ample room for future expansion).
   - Use `--check` in CI to assert zero drift between SKILL.md / references/ and
     adapters/gpt/chatgpt-dist/.
@@ -57,7 +57,7 @@ def build_instructions(knowledge_names: list[str]) -> str:
 
     text = f"""# 科研-现在就出发（Research, Let's Go!）— ChatGPT 适配指令
 
-> 本指令核心规则直接从仓库真源 `SKILL.md` 自动抽取，与本地 Antigravity / Claude Code / Codex 端严格一致。
+> 本指令核心规则直接从仓库真源 `SKILL.md` 自动抽取，与本地 DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / Codex 端严格一致。
 
 {shared_core}
 
@@ -83,7 +83,7 @@ def build_deepseek_domestic_prompt(knowledge_names: list[str]) -> str:
 
     text = f"""# 科研-现在就出发（Research, Let's Go!）— DeepSeek · Kimi · 智谱 GLM 国产主力模型专属系统提示词
 
-> 本文件由 `scripts/build_chatgpt_pack.py` 从根仓库单一真源 `SKILL.md` 自动生成并校验，专门适配 **DeepSeek-V3 / V4 / R1、Kimi k2 / Thinking、智谱 GLM-5.x / 4.x、Qwen** 等国产底座在 Cherry Studio、Chatbox、API 知识库及网页智能体中的使用（若使用本地命令行或工作台 **DeepSeek Harness (`dsh`)、Kimi Code、ZCode**，请直接运行 `bash scripts/install.sh --target all` 软链原生 `SKILL.md` 与专属只读子智能体）。
+> 本文件由 `scripts/build_chatgpt_pack.py` 从根仓库单一真源 `SKILL.md` 自动生成并校验，专门适配 **DeepSeek-V3 / V4 / R1、Kimi k2 / Thinking、智谱 GLM-5.x / 4.x、Qwen** 等国产底座在 Cherry Studio、Chatbox、API 知识库及网页智能体中的使用（若使用本地命令行或工作台 **DeepSeek Harness (`dsh`)、Kimi Code、ZCode**，请直接运行 `python scripts/install.py --target all` 或 macOS/Linux `bash scripts/install.sh --target all` 挂载原生 `SKILL.md` 与专属只读子智能体）。
 
 {shared_core}
 

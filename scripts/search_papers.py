@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import datetime as dt
 import json
 import math
 import re
@@ -187,6 +188,28 @@ def _sanitize_oa_filter_term(term: str) -> str:
     return t
 
 
+def _write_out_file(out_arg: str | None, text: str) -> None:
+    """Write JSON/text output to `--out`, automatically creating missing parent directories."""
+    if not out_arg:
+        return
+    out_path = Path(out_arg).expanduser()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(text, encoding="utf-8")
+
+
+def _effective_blocks_for_relevance(blocks: list[list[str]], query: str) -> list[list[str]]:
+    """Combine `--blocks` with extra units from `--query` when both are provided."""
+    if not blocks:
+        return []
+    eff = [list(b) for b in blocks]
+    if query:
+        for unit in _extract_query_units(query):
+            u_low = unit.lower()
+            if not any(any(t.lower() == u_low for t in b) for b in eff):
+                eff.append([unit])
+    return eff
+
+
 def compile_openalex_search_filters(
     query: str | None,
     blocks: list[list[str]],
@@ -200,27 +223,33 @@ def compile_openalex_search_filters(
     excl_clean = [_sanitize_oa_filter_term(x) for x in (exclude_terms or []) if _sanitize_oa_filter_term(x)]
     not_suffix = f" NOT ({' OR '.join(excl_clean)})" if excl_clean else ""
 
-    clauses: list[str] = []
-    if blocks:
-        for idx, blk in enumerate(blocks):
-            sanitized = [_sanitize_oa_filter_term(t) for t in blk if _sanitize_oa_filter_term(t)]
-            if not sanitized:
-                continue
-            inner = " OR ".join(sanitized)
-            expr = f"({inner})" if len(sanitized) > 1 else inner
-            if not_suffix and idx == len(blocks) - 1:
-                expr = f"({expr}{not_suffix})"
-            clauses.append(f"{filter_key}:{expr}")
-        return clauses
-
+    raw_exprs: list[str] = []
     clean_q, _ = strip_meta_noise(query or "")
     # Remove colons/commas that break OpenAlex filter key:value,key:value parsing
     q_sanitized = re.sub(r"[,:]+", " ", clean_q)
     q_sanitized = re.sub(r"\s+", " ", q_sanitized).strip()
-    if not q_sanitized:
+    if q_sanitized:
+        raw_exprs.append(q_sanitized)
+
+    if blocks:
+        for blk in blocks:
+            sanitized = [_sanitize_oa_filter_term(t) for t in blk if _sanitize_oa_filter_term(t)]
+            if not sanitized:
+                continue
+            inner = " OR ".join(sanitized)
+            raw_exprs.append(f"({inner})" if len(sanitized) > 1 else inner)
+
+    if not raw_exprs:
         return []
-    expr = f"({q_sanitized}){not_suffix}" if not_suffix else q_sanitized
-    clauses.append(f"{filter_key}:{expr}")
+
+    clauses: list[str] = []
+    for idx, expr in enumerate(raw_exprs):
+        if not_suffix and idx == len(raw_exprs) - 1:
+            if blocks:
+                expr = f"({expr}{not_suffix})"
+            else:
+                expr = f"({expr}){not_suffix}"
+        clauses.append(f"{filter_key}:{expr}")
     return clauses
 
 
@@ -230,11 +259,19 @@ def compile_query_for_source(
     source: str,
     exclude_terms: list[str] | None = None,
 ) -> str:
-    """Compile either structured concept blocks or a raw query into native syntax per engine."""
+    """Compile structured concept blocks, raw query, or both combined into native syntax per engine."""
     excl = parse_exclude_terms(exclude_terms)
+    clean_q, _ = strip_meta_noise(query or "")
     if blocks:
         if source == "openalex":
-            parts = []
+            parts: list[str] = []
+            if clean_q:
+                q_part = (
+                    f"({clean_q})"
+                    if (" " in clean_q and not (clean_q.startswith("(") and clean_q.endswith(")")))
+                    else clean_q
+                )
+                parts.append(q_part)
             for blk in blocks:
                 inner = " OR ".join(_quote_if_phrase(t) for t in blk)
                 parts.append(f"({inner})" if len(blk) > 1 else inner)
@@ -245,6 +282,9 @@ def compile_query_for_source(
             return base
         if source == "arxiv":
             parts = []
+            if clean_q:
+                q_ax = compile_arxiv_raw_query(clean_q)
+                parts.append(f"({q_ax})" if " " in q_ax else q_ax)
             for blk in blocks:
                 inner = " OR ".join(f"all:{_quote_if_phrase(t)}" for t in blk)
                 parts.append(f"({inner})" if len(blk) > 1 else inner)
@@ -253,13 +293,18 @@ def compile_query_for_source(
                 not_part = " OR ".join(f"all:{_quote_if_phrase(x)}" for x in excl)
                 base = f"({base}) ANDNOT ({not_part})"
             return base
-        # Crossref & Semantic Scholar rank best with concise primary phrases from each block
-        primary_terms = []
+        # Crossref & Semantic Scholar rank best with concise primary phrases from each block (+ query if supplied)
+        primary_terms: list[str] = []
+        if clean_q:
+            plain_q = re.sub(r"\b(?:AND|OR|NOT|ANDNOT)\b", " ", clean_q)
+            plain_q = re.sub(r"[()]+", " ", plain_q)
+            plain_q = re.sub(r"\s+", " ", plain_q).strip()
+            if plain_q:
+                primary_terms.append(plain_q)
         for blk in blocks:
             primary_terms.extend(blk[:2])
         return " ".join(primary_terms)
 
-    clean_q, _ = strip_meta_noise(query or "")
     if source == "arxiv":
         base = compile_arxiv_raw_query(clean_q)
         if excl:
@@ -442,11 +487,12 @@ def annotate_record_relevance(
     out = dict(rec)
     title_lower, title_stems, full_lower, full_stems = _record_text_blobs(rec)
 
-    if blocks:
-        n_blocks = len(blocks)
+    eff_blocks = _effective_blocks_for_relevance(blocks, query)
+    if eff_blocks:
+        n_blocks = len(eff_blocks)
         full_hits = 0
         title_hits = 0
-        for blk in blocks:
+        for blk in eff_blocks:
             if any(_term_matches_text(term, full_lower, full_stems) for term in blk):
                 full_hits += 1
             if any(_term_matches_text(term, title_lower, title_stems) for term in blk):
@@ -1126,9 +1172,14 @@ def deduplicate_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique
 
 
-def rank_records(records: list[dict[str, Any]], sort: str = "balanced", current_year: int = 2026) -> list[dict[str, Any]]:
+def rank_records(
+    records: list[dict[str, Any]],
+    sort: str = "balanced",
+    current_year: int | None = None,
+) -> list[dict[str, Any]]:
     if not records:
         return []
+    eff_year = current_year if current_year is not None else dt.date.today().year
     if sort == "recent":
         return sorted(
             records,
@@ -1159,7 +1210,7 @@ def rank_records(records: list[dict[str, Any]], sort: str = "balanced", current_
         rank_val = max(1, int(r.get("best_rank") or 20))
         engine_rel = 1.0 / (1.0 + 0.25 * (rank_val - 1))
         year = int(r.get("year") or 0)
-        age = max(0, current_year - year) if year else 15
+        age = max(0, eff_year - year) if year else 15
         recency_score = max(0.0, 1.0 - min(age, 15) / 15.0)
         cite_score = math.log1p(max(0, int(r.get("citation_count") or 0))) / max_log_cite
         n_sources = len(r.get("verified_by") or [])
@@ -1430,8 +1481,7 @@ def cmd_locate(args: argparse.Namespace) -> None:
             "matches": merged_id[: args.limit],
         }
         text = json.dumps(payload, ensure_ascii=False, indent=2)
-        if args.out:
-            Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+        _write_out_file(args.out, text + "\n")
         print(text)
         return
 
@@ -1445,7 +1495,7 @@ def cmd_locate(args: argparse.Namespace) -> None:
     if "openalex" in sources:
         try:
             oa_blocks = [[u] for u in q_units[:7]] if q_units else []
-            title_filters = compile_openalex_search_filters(clean_q, oa_blocks, field_scope="title") + oa_author_filter
+            title_filters = compile_openalex_search_filters(None if oa_blocks else clean_q, oa_blocks, field_scope="title") + oa_author_filter
             candidates.extend(
                 search_openalex(
                     clean_q,
@@ -1501,7 +1551,7 @@ def cmd_locate(args: argparse.Namespace) -> None:
         if "openalex" in sources:
             try:
                 oa_blocks = [[u] for u in q_units[:6]] if q_units else []
-                ta_filters = compile_openalex_search_filters(clean_q, oa_blocks, field_scope="title_and_abstract") + oa_author_filter
+                ta_filters = compile_openalex_search_filters(None if oa_blocks else clean_q, oa_blocks, field_scope="title_and_abstract") + oa_author_filter
                 candidates.extend(
                     search_openalex(
                         clean_q,
@@ -1575,8 +1625,7 @@ def cmd_locate(args: argparse.Namespace) -> None:
         "matches": final_matches,
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    _write_out_file(args.out, text + "\n")
     print(text)
 
 
@@ -1692,8 +1741,9 @@ def filter_and_annotate_search_records(
         }
 
     kept: list[dict[str, Any]] = []
-    if blocks:
-        n_b = len(blocks)
+    eff_blocks = _effective_blocks_for_relevance(blocks, clean_q)
+    if eff_blocks:
+        n_b = len(eff_blocks)
         if strict_blocks:
             min_b = n_b
         elif n_b <= 2:
@@ -1843,8 +1893,7 @@ def cmd_search(args: argparse.Namespace) -> None:
         "papers": ranked,
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    _write_out_file(args.out, text + "\n")
     print(text)
 
 
@@ -2033,8 +2082,7 @@ def cmd_snowball(args: argparse.Namespace) -> None:
         "papers": ranked,
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    _write_out_file(args.out, text + "\n")
     print(text)
 
 
@@ -2129,8 +2177,8 @@ def cmd_verify(args: argparse.Namespace) -> None:
         if args.first_author:
             oa_title_filters.append(f"raw_author_name.search:{_sanitize_oa_filter_term(args.first_author)}")
         for fn_name, fn in [
-            ("openalex", lambda qq: search_openalex(qq, limit=6, timeout=args.timeout, extra_filters=oa_title_filters)),
-            ("crossref", lambda qq: search_crossref(qq, limit=6, timeout=args.timeout, title_only=True, author_hint=args.first_author)),
+            ("openalex", lambda qq: search_openalex(qq, limit=6, mailto=args.mailto, timeout=args.timeout, extra_filters=oa_title_filters)),
+            ("crossref", lambda qq: search_crossref(qq, limit=6, mailto=args.mailto, timeout=args.timeout, title_only=True, author_hint=args.first_author)),
             ("arxiv", lambda qq: search_arxiv(_compile_arxiv_title_query(qq, author_hint=args.first_author), limit=6, timeout=args.timeout)),
         ]:
             try:
@@ -2181,13 +2229,17 @@ def cmd_verify(args: argparse.Namespace) -> None:
 def cmd_dedup(args: argparse.Namespace) -> None:
     all_records: list[dict[str, Any]] = []
     for file_str in args.inputs:
-        data = json.loads(Path(file_str).expanduser().read_text(encoding="utf-8"))
+        data = json.loads(Path(file_str).expanduser().read_text(encoding="utf-8-sig"))
         if isinstance(data, dict) and isinstance(data.get("papers"), list):
             all_records.extend(data["papers"])
+        elif isinstance(data, dict) and isinstance(data.get("matches"), list):
+            all_records.extend(data["matches"])
         elif isinstance(data, list):
             all_records.extend(data)
         else:
-            raise SystemExit(f"Error: Expected JSON list or object with 'papers' list in {file_str}")
+            raise SystemExit(
+                f"Error: Expected JSON list or object with 'papers' or 'matches' list in {file_str}"
+            )
 
     deduped = deduplicate_records(all_records)
     exclude_terms = parse_exclude_terms(getattr(args, "exclude", None))
@@ -2208,8 +2260,7 @@ def cmd_dedup(args: argparse.Namespace) -> None:
         "papers": ranked,
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    _write_out_file(args.out, text + "\n")
     print(text)
 
 
@@ -2222,6 +2273,7 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
     if not en_blocks and not zh_blocks:
         raise SystemExit("Error: Provide --blocks (English) and/or --zh-blocks (Chinese).")
 
+    cur_year = dt.date.today().year
     strategies: dict[str, str] = {}
     if en_blocks:
         en_excl_or = " OR ".join(f'"{x}"' for x in en_excl)
@@ -2231,9 +2283,10 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
         if en_excl_or:
             wos_core = f"({wos_core}) NOT ({en_excl_or})"
         wos_str = f"TS=({wos_core})"
-        if args.from_year:
-            to_y = args.to_year or 2026
-            wos_str += f" AND PY=({args.from_year}-{to_y})"
+        if args.from_year or args.to_year:
+            from_y = args.from_year if args.from_year is not None else min(1900, args.to_year)
+            to_y = args.to_year if args.to_year is not None else max(cur_year, from_y)
+            wos_str += f" AND PY=({from_y}-{to_y})"
         strategies["web_of_science"] = wos_str
 
         # Scopus (TITLE-ABS-KEY)
@@ -2264,9 +2317,10 @@ def cmd_export_queries(args: argparse.Namespace) -> None:
         cnki_str = f"SU %= {' * '.join(cnki_groups)}"
         if zh_excl_plus:
             cnki_str += f" - ({zh_excl_plus})"
-        if args.from_year:
-            to_y = args.to_year or 2026
-            cnki_str += f" AND YE BETWEEN ('{args.from_year}', '{to_y}')"
+        if args.from_year or args.to_year:
+            from_y = args.from_year if args.from_year is not None else min(1900, args.to_year)
+            to_y = args.to_year if args.to_year is not None else max(cur_year, from_y)
+            cnki_str += f" AND YE BETWEEN ('{from_y}', '{to_y}')"
         strategies["cnki_professional"] = cnki_str
 
         # Wanfang 万方专业检索
@@ -2567,6 +2621,7 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
                     work_type="dataset",
                     mailto=args.mailto,
                     timeout=args.timeout,
+                    extra_filters=oa_core_filters,
                 ):
                     if _matches_core_tokens(rec, core_tokens):
                         rec["angles"] = ["public-dataset"]
@@ -2576,10 +2631,11 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
                 errors["openalex_datasets"] = str(exc)
             try:
                 time.sleep(0.25)
+                bench_q_prefix = clean_topic if blocks else None
                 bench_blocks = (blocks if blocks else [[clean_topic]]) + [["dataset", "benchmark", "testbed", "standard test"]]
-                bench_q = compile_query_for_source(None, bench_blocks, "openalex", exclude_terms=exclude_terms)
+                bench_q = compile_query_for_source(bench_q_prefix, bench_blocks, "openalex", exclude_terms=exclude_terms)
                 bench_filters = compile_openalex_search_filters(
-                    None, bench_blocks, exclude_terms=exclude_terms, field_scope="title_and_abstract"
+                    bench_q_prefix, bench_blocks, exclude_terms=exclude_terms, field_scope="title_and_abstract"
                 )
                 for rec in search_openalex(
                     bench_q,
@@ -2598,9 +2654,10 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
 
         if "arxiv" in sources:
             try:
+                ax_q_prefix = clean_topic if blocks else None
                 ax_blocks = (blocks if blocks else [[clean_topic]]) + [["benchmark", "dataset", "testbed"]]
                 for rec in search_arxiv(
-                    compile_query_for_source(None, ax_blocks, "arxiv", exclude_terms=exclude_terms),
+                    compile_query_for_source(ax_q_prefix, ax_blocks, "arxiv", exclude_terms=exclude_terms),
                     limit=max(5, args.limit // 2),
                     timeout=args.timeout,
                 ):
@@ -2655,8 +2712,7 @@ def cmd_baseline_hunt(args: argparse.Namespace) -> None:
         ),
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8")
+    _write_out_file(args.out, text + "\n")
     print(text)
 
 

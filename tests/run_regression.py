@@ -982,6 +982,17 @@ def test_09_style_and_slot_linter() -> None:
         )
         assert "decorative emoji" in err_slang and "全挂" in err_slang
 
+        role_heading = tmp_path / "role_heading.md"
+        role_heading.write_text(
+            "## 前置知识核查（🥫 午餐肉 ＋ 🦊 小狐狸）\n"
+            "已完成该节离散时间状态方程与前置符号定义核对，确认无隐含假设缺口。\n",
+            encoding="utf-8",
+        )
+        assert run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault),
+            "save-daily", "--theme", "角色图标放行测试", "--date", today_iso, "--content-file", str(role_heading),
+        ])["status"] == "ok"
+
         bad_concept = tmp_path / "bad_concept.md"
         bad_concept.write_text("普通段落定义，缺少置顶悬停框。\n", encoding="utf-8")
         err_cc = run_json_cmd(

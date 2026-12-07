@@ -128,18 +128,52 @@ def load_config(vault_override: str | None) -> tuple[Path, dict[str, str]]:
     return Path(vault_str).expanduser().resolve(), folders
 
 
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+
+
+def _guard_windows_reserved(name: str, max_len: int) -> str:
+    """Prefix Windows reserved device names (e.g. CON, NUL, COM1, LPT9) even before a dot."""
+    base = name.split(".", 1)[0].strip().upper()
+    if base in WINDOWS_RESERVED_NAMES:
+        name = f"note-{name}"[:max_len].rstrip(" .-")
+    return name or "Untitled"
+
+
 def sanitize_slug(raw: str, max_len: int = 80) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|]+', "-", raw.strip())
     cleaned = re.sub(r"\s+", "-", cleaned)
     cleaned = re.sub(r"-{2,}", "-", cleaned).strip(".-")
-    return (cleaned or "Untitled")[:max_len]
+    cleaned = (cleaned or "Untitled")[:max_len].rstrip(" .-")
+    return _guard_windows_reserved(cleaned or "Untitled", max_len)
 
 
 def sanitize_human_filename(raw: str, max_len: int = 96) -> str:
     """Preserve single spaces (e.g. 'YYYY-MM-DD 主题') while stripping illegal path chars."""
     cleaned = re.sub(r'[\\/:*?"<>|]+', "-", raw.strip())
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
-    return (cleaned or "Untitled")[:max_len]
+    cleaned = (cleaned or "Untitled")[:max_len].rstrip(" .")
+    return _guard_windows_reserved(cleaned or "Untitled", max_len)
+
+
+def _yaml_escape(value: Any) -> str:
+    """Escape a scalar string for YAML double-quoted serialization (backslashes first)."""
+    return (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+        .replace("\t", "\\t")
+    )
+
+
+def _yaml_quote(value: Any) -> str:
+    """Serialize any scalar as a valid YAML double-quoted string."""
+    return f'"{_yaml_escape(value)}"'
 
 
 def strip_wikilink(value: str) -> str:
@@ -637,6 +671,13 @@ BANNED_COLLOQUIAL_PHRASES: tuple[str, ...] = (
     "贴脑门",
 )
 
+BANNED_COLLOQUIAL_PATTERNS: dict[str, re.Pattern[str]] = {
+    # Avoid false-matching technical compounds like '安全挂载' / '完全挂起' / '全挂车'
+    "全挂": re.compile(r"(?<![安完])全挂(?![载起钩架靠接车牌号])"),
+    # Avoid false-matching technical compounds like '操作死区' / '工作死区' / '协作死锁'
+    "作死": re.compile(r"(?<![操工动协运制写创])作死(?![区锁循点角亡机态线链程])"),
+}
+
 ALLOWED_ROLE_ICON_CHARS: tuple[str, ...] = (
     "🦊",
     "👨‍🍳",
@@ -647,7 +688,8 @@ ALLOWED_ROLE_ICON_CHARS: tuple[str, ...] = (
     "⚔",
     "🎭",
     "🐋",
-    "🐰",
+    "🥫",  # 午餐肉
+    "🐰",  # legacy alias preserved for backward compatibility with existing vault notes
     "\ufe0f",
     "\u200d",
 )
@@ -658,7 +700,7 @@ MD_TABLE_SEP_RE = re.compile(r"^\s*\|[\s:\-|]+\|\s*$", re.MULTILINE)
 
 
 QUOTED_OR_CODE_SPAN_RE = re.compile(
-    r"`[^`\n]+`|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』|《[^》\n]*》|\"[^\"\n]*\"|'[^'\n]*'"
+    r"`[^`\n]+`|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』|《[^》\n]*》|\"[^\"\n]*\"|(?<![A-Za-z])'[^'\n]*'(?![A-Za-z])"
 )
 
 
@@ -733,7 +775,9 @@ def validate_markdown_style_and_structure(
                         "rewrite in concrete, factual scholarly prose (see references/humanizer-style.md)."
                     )
             for slang in BANNED_COLLOQUIAL_PHRASES:
-                if slang in prose_line:
+                pat = BANNED_COLLOQUIAL_PATTERNS.get(slang)
+                matched = bool(pat.search(prose_line)) if pat is not None else (slang in prose_line)
+                if matched:
                     errors.append(
                         f"Line {line_no}: colloquial/casual expression {slang!r} detected; "
                         "rewrite in formal scholarly Chinese (see references/humanizer-style.md)."
@@ -1046,32 +1090,43 @@ def write_note_safely(path: Path, content: str, allow_preserve_user_notes: bool)
     return preserved
 
 
-def _upsert_frontmatter_scalars(md_text: str, updates: dict[str, str]) -> str:
+def _upsert_frontmatter_scalars(
+    md_text: str,
+    updates: dict[str, str],
+    only_if_empty: set[str] | None = None,
+) -> str:
     """Safely update or insert string scalar fields inside YAML frontmatter."""
-    if not updates or not md_text.startswith("---\n"):
+    if not updates:
         return md_text
-    end_idx = md_text.find("\n---\n", 4)
+    normalized = md_text.replace("\r\n", "\n")
+    if not normalized.startswith("---\n"):
+        return md_text
+    end_idx = normalized.find("\n---\n", 4)
     if end_idx == -1:
         return md_text
-    fm_block = md_text[4:end_idx]
-    rest = md_text[end_idx:]
+    fm_block = normalized[4:end_idx]
+    rest = normalized[end_idx:]
     lines = fm_block.split("\n")
     found_keys: set[str] = set()
     out_lines: list[str] = []
+    fill_only = only_if_empty or set()
     for line in lines:
         m = re.match(r"^([A-Za-z0-9_-]+):[ \t]*(.*)$", line)
         if m and m.group(1) in updates:
             k = m.group(1)
-            safe_val = str(updates[k]).replace("\\", "\\\\").replace('"', '\\"')
-            out_lines.append(f'{k}: "{safe_val}"')
             found_keys.add(k)
+            if k in fill_only:
+                existing_raw = _strip_unquoted_comment(m.group(2).strip())
+                if existing_raw not in ("", '""', "''", "null", "~"):
+                    out_lines.append(line)
+                    continue
+            out_lines.append(f"{k}: {_yaml_quote(updates[k])}")
         else:
             out_lines.append(line)
     for k, v in updates.items():
         if k not in found_keys:
-            safe_val = str(v).replace("\\", "\\\\").replace('"', '\\"')
-            out_lines.append(f'{k}: "{safe_val}"')
-    return f"---\n" + "\n".join(out_lines) + rest
+            out_lines.append(f"{k}: {_yaml_quote(v)}")
+    return "---\n" + "\n".join(out_lines) + rest
 
 
 def normalize_lifecycle_status(raw_status: str | None, has_full_notes: bool = False) -> str:
@@ -1130,6 +1185,7 @@ def _sync_sibling_metadata(
     stem: str,
     updates: dict[str, str],
     skip_paths: set[Path] | None = None,
+    only_if_empty: set[str] | None = None,
 ) -> None:
     if not updates or not paper_dir.exists():
         return
@@ -1139,7 +1195,7 @@ def _sync_sibling_metadata(
         if not sib.exists() or sib.resolve() in skip:
             continue
         raw = sib.read_text(encoding="utf-8-sig")
-        patched = _upsert_frontmatter_scalars(raw, updates)
+        patched = _upsert_frontmatter_scalars(raw, updates, only_if_empty=only_if_empty)
         if patched != raw:
             sib.write_text(patched, encoding="utf-8")
 
@@ -1308,7 +1364,7 @@ def update_domain_moc(
 
     if not moc_path.exists():
         content = f"""---
-title: "{domain_name} MOC"
+title: {_yaml_quote(f"{domain_name} MOC")}
 type: "domain-moc"
 tags:
   - domain-moc
@@ -1498,6 +1554,13 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
             {"cli": [f"Flag '--zotero-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_uri!r}."]}
         )
 
+    cli_norm_doi = normalize_doi(args.doi) if args.doi else ""
+    if args.doi and not cli_norm_doi:
+        _emit_validation_failure({"cli": [f"Flag '--doi' has invalid DOI format: {args.doi!r}."]})
+    cli_ax_base, cli_ax_raw = normalize_arxiv(args.arxiv_id) if args.arxiv_id else ("", "")
+    if args.arxiv_id and not cli_ax_base:
+        _emit_validation_failure({"cli": [f"Flag '--arxiv-id' has invalid arXiv ID format: {args.arxiv_id!r}."]})
+
     role = str(fm["doc_role"])
     incoming_id = extract_paper_identity(fm, cli_doi=args.doi, cli_arxiv_id=args.arxiv_id)
     requested_stem = _derive_requested_stem(args.stem, [fm], args.year)
@@ -1520,6 +1583,10 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
         scalar_updates["pdf_file"] = str(args.pdf_file)
     if getattr(args, "zotero_uri", None) is not None:
         scalar_updates["zotero_uri"] = str(args.zotero_uri)
+    if cli_norm_doi and not str(fm.get("doi") or "").strip():
+        scalar_updates["doi"] = cli_norm_doi
+    if cli_ax_raw and not str(fm.get("arxiv_id") or "").strip():
+        scalar_updates["arxiv_id"] = cli_ax_raw
 
     final_md = rewrite_stem_references(raw_md, requested_stem, final_stem)
     final_md = _upsert_frontmatter_scalars(final_md, scalar_updates)
@@ -1529,7 +1596,13 @@ def cmd_save_doc(args: argparse.Namespace) -> None:
         target_path, final_md, allow_preserve_user_notes=is_same_paper
     )
     if is_same_paper:
-        _sync_sibling_metadata(paper_dir, final_stem, scalar_updates, skip_paths={target_path})
+        _sync_sibling_metadata(
+            paper_dir,
+            final_stem,
+            scalar_updates,
+            skip_paths={target_path},
+            only_if_empty={"doi", "arxiv_id"},
+        )
 
     domain_raw = args.domain or fm.get("domain")
     moc_info = None
@@ -1651,6 +1724,13 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
             {"cli": [f"Flag '--zotero-uri' must start with 'zotero://' or 'http(s)://', got {args.zotero_uri!r}."]}
         )
 
+    cli_norm_doi = normalize_doi(args.doi) if args.doi else ""
+    if args.doi and not cli_norm_doi:
+        _emit_validation_failure({"cli": [f"Flag '--doi' has invalid DOI format: {args.doi!r}."]})
+    cli_ax_base, cli_ax_raw = normalize_arxiv(args.arxiv_id) if args.arxiv_id else ("", "")
+    if args.arxiv_id and not cli_ax_base:
+        _emit_validation_failure({"cli": [f"Flag '--arxiv-id' has invalid arXiv ID format: {args.arxiv_id!r}."]})
+
     requested_stem = _derive_requested_stem(args.stem, [fm_brief, fm_notes, fm_qa], args.year)
     final_stem, is_same_paper, disambig_from = resolve_paper_stem(
         notes_root, requested_stem, incoming_id
@@ -1679,10 +1759,26 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
         scalar_updates["pdf_file"] = str(args.pdf_file)
     if getattr(args, "zotero_uri", None) is not None:
         scalar_updates["zotero_uri"] = str(args.zotero_uri)
+    if cli_norm_doi:
+        scalar_updates["doi"] = cli_norm_doi
+    if cli_ax_raw:
+        scalar_updates["arxiv_id"] = cli_ax_raw
 
-    brief_md = _upsert_frontmatter_scalars(rewrite_stem_references(brief_md, requested_stem, final_stem), scalar_updates)
-    notes_md = _upsert_frontmatter_scalars(rewrite_stem_references(notes_md, requested_stem, final_stem), scalar_updates)
-    qa_md = _upsert_frontmatter_scalars(rewrite_stem_references(qa_md, requested_stem, final_stem), scalar_updates)
+    brief_md = _upsert_frontmatter_scalars(
+        rewrite_stem_references(brief_md, requested_stem, final_stem),
+        scalar_updates,
+        only_if_empty={"doi", "arxiv_id"},
+    )
+    notes_md = _upsert_frontmatter_scalars(
+        rewrite_stem_references(notes_md, requested_stem, final_stem),
+        scalar_updates,
+        only_if_empty={"doi", "arxiv_id"},
+    )
+    qa_md = _upsert_frontmatter_scalars(
+        rewrite_stem_references(qa_md, requested_stem, final_stem),
+        scalar_updates,
+        only_if_empty={"doi", "arxiv_id"},
+    )
 
     brief_path = paper_dir / f"{final_stem}_Brief.md"
     notes_path = paper_dir / f"{final_stem}_Notes.md"
@@ -1745,10 +1841,25 @@ def cmd_save_bundle(args: argparse.Namespace) -> None:
     )
 
 
-def resolve_qa_note_path(notes_root: Path, note_ref: str) -> Path:
-    ref_path = Path(note_ref)
+def resolve_qa_note_path(notes_root: Path, note_ref: str, vault_root: Path | None = None) -> Path:
+    """Resolve an AdvisorQA note path strictly inside `vault_root` (blocks path traversal)."""
+    boundary = (vault_root or notes_root).expanduser().resolve()
+    ref_path = Path(note_ref).expanduser()
     if ref_path.is_absolute():
-        return ref_path
+        resolved = ref_path.resolve()
+        if not resolved.is_relative_to(boundary):
+            raise ValidationError(
+                f"Path traversal blocked: --note {note_ref!r} resolves outside vault root ({boundary})."
+            )
+        return resolved
+
+    if ".." in ref_path.parts or "/" in note_ref or "\\" in note_ref:
+        resolved_rel = (notes_root / ref_path).resolve()
+        if not resolved_rel.is_relative_to(boundary):
+            raise ValidationError(
+                f"Path traversal blocked: --note {note_ref!r} resolves outside vault root ({boundary})."
+            )
+        return resolved_rel
 
     stem = ref_path.stem if ref_path.suffix == ".md" else note_ref
     clean_stem = re.sub(r"_(Brief|Notes|AdvisorQA)$", "", stem)
@@ -1758,9 +1869,19 @@ def resolve_qa_note_path(notes_root: Path, note_ref: str) -> Path:
         notes_root / f"{stem}.md",
     ]
     for cand in candidates:
+        resolved = cand.resolve()
+        if not resolved.is_relative_to(boundary):
+            raise ValidationError(
+                f"Path traversal blocked: --note {note_ref!r} resolves outside vault root ({boundary})."
+            )
         if cand.exists():
-            return cand
-    return candidates[0]
+            return resolved
+    first_resolved = candidates[0].resolve()
+    if not first_resolved.is_relative_to(boundary):
+        raise ValidationError(
+            f"Path traversal blocked: --note {note_ref!r} resolves outside vault root ({boundary})."
+        )
+    return first_resolved
 
 
 def cmd_save_candidates(args: argparse.Namespace) -> None:
@@ -1806,7 +1927,7 @@ def cmd_save_candidates(args: argparse.Namespace) -> None:
 
     if not moc_path.exists():
         content = f"""---
-title: "{domain_clean} MOC"
+title: {_yaml_quote(f"{domain_clean} MOC")}
 type: "domain-moc"
 tags:
   - domain-moc
@@ -1988,7 +2109,10 @@ def cmd_list_domain(args: argparse.Namespace) -> None:
 def cmd_append_sparring(args: argparse.Namespace) -> None:
     vault_path, folders = load_config(args.vault)
     notes_root = vault_path / folders["ai_notes"]
-    target = resolve_qa_note_path(notes_root, args.note)
+    try:
+        target = resolve_qa_note_path(notes_root, args.note, vault_root=vault_path)
+    except ValidationError as exc:
+        _emit_validation_failure({"append_sparring": [str(exc)]}, reason=str(exc))
 
     if not target.exists():
         raise SystemExit(f"Error: AdvisorQA note not found: {target}")
@@ -2041,17 +2165,16 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
     else:
         inspired_yaml = ""
         if args.inspired_by:
-            items = "\n".join(f'  - "[[{strip_wikilink(p)}]]"' for p in args.inspired_by)
+            items = "\n".join(f"  - {_yaml_quote(f'[[{strip_wikilink(p)}]]')}" for p in args.inspired_by)
             inspired_yaml = f"inspired_by:\n{items}\n"
-        domain_line = f'domain: "[[{strip_wikilink(args.domain)}]]"\n' if args.domain else ""
+        domain_line = f"domain: {_yaml_quote(f'[[{strip_wikilink(args.domain)}]]')}\n" if args.domain else ""
         paradigm_val = (args.data_paradigm or "").strip()
         if not paradigm_val and args.kind == "baseline-spec":
             m_par = re.search(r"\b(Type-[ABC])\b", body)
             paradigm_val = m_par.group(1) if m_par else "Type-B"
-        paradigm_line = f'data_paradigm: "{paradigm_val}"\n' if paradigm_val else ""
+        paradigm_line = f"data_paradigm: {_yaml_quote(paradigm_val)}\n" if paradigm_val else ""
         status_map = {"question": "open", "baseline-spec": "l0-spec"}
         status_default = status_map.get(args.kind, "seed")
-        safe_title = args.title.replace('"', '\\"')
         scratchpad = ""
         if args.kind == "baseline-spec" and USER_MARKER not in body:
             scratchpad = (
@@ -2060,10 +2183,10 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
             )
         final_content = (
             f"---\n"
-            f'title: "{safe_title}"\n'
-            f'idea_type: "{args.kind}"\n'
+            f"title: {_yaml_quote(args.title)}\n"
+            f"idea_type: {_yaml_quote(args.kind)}\n"
             f"{paradigm_line}"
-            f'status: "{status_default}"\n'
+            f"status: {_yaml_quote(status_default)}\n"
             f"{domain_line}"
             f"{inspired_yaml}"
             f"created: {today}\n"
@@ -2091,35 +2214,60 @@ def cmd_save_idea(args: argparse.Namespace) -> None:
 
 
 def _append_seen_in_frontmatter(md_text: str, paper_clean: str) -> str:
-    """Insert a new `seen_in` wikilink entry into YAML frontmatter if present."""
-    if not paper_clean or not md_text.startswith("---\n"):
+    """Insert a new `seen_in` wikilink entry into YAML frontmatter without duplicating keys."""
+    if not paper_clean:
         return md_text
-    end_idx = md_text.find("\n---\n", 4)
+    normalized = md_text.replace("\r\n", "\n")
+    if not normalized.startswith("---\n"):
+        return md_text
+    end_idx = normalized.find("\n---\n", 4)
     if end_idx == -1:
         return md_text
-    fm_block = md_text[4:end_idx]
-    rest = md_text[end_idx:]
-    entry_line = f'  - "[[{paper_clean}]]"'
-    if f"[[{paper_clean}]]" in fm_block:
+    fm_block = normalized[4:end_idx]
+    rest = normalized[end_idx:]
+    target_link = f"[[{paper_clean}]]"
+    entry_line = f"  - {_yaml_quote(target_link)}"
+    if target_link in fm_block:
         return md_text
-    if re.search(r"^seen_in:[ \t]*\[[ \t]*\][ \t]*$", fm_block, flags=re.MULTILINE):
-        fm_block = re.sub(
-            r"^seen_in:[ \t]*\[[ \t]*\][ \t]*$",
-            f"seen_in:\n{entry_line}",
-            fm_block,
-            count=1,
-            flags=re.MULTILINE,
-        )
-    elif re.search(r"^seen_in:[ \t]*$", fm_block, flags=re.MULTILINE):
-        fm_block = re.sub(
-            r"^(seen_in:[ \t]*(?:\n[ \t]*-[ \t]+.*)*)",
-            rf"\1\n{entry_line}",
-            fm_block,
-            count=1,
-            flags=re.MULTILINE,
-        )
-    else:
-        fm_block = fm_block.rstrip() + f"\nseen_in:\n{entry_line}"
+
+    # 1. Inline list form: `seen_in: []` or `seen_in: ["[[PaperA]]", ...]`
+    m_inline = re.search(r"^seen_in:[ \t]*(\[[^\n]*\])[ \t]*$", fm_block, flags=re.MULTILINE)
+    if m_inline:
+        try:
+            existing_items = _parse_yaml_scalar(m_inline.group(1), 1)
+        except ValidationError:
+            existing_items = None
+        if isinstance(existing_items, list):
+            if any(strip_wikilink(str(item)) == paper_clean for item in existing_items):
+                return md_text
+            block_lines = ["seen_in:"] + [f"  - {_yaml_quote(item)}" for item in existing_items] + [entry_line]
+            fm_block = fm_block[: m_inline.start()] + "\n".join(block_lines) + fm_block[m_inline.end() :]
+            return f"---\n{fm_block}{rest}"
+
+    # 2. Block list or bare key form: `seen_in:` followed by optional `- ...` items
+    m_block = re.search(r"^seen_in:[ \t]*(?:\n[ \t]*-[ \t]+.*)*", fm_block, flags=re.MULTILINE)
+    if m_block and re.match(r"^seen_in:[ \t]*(?:$|\n)", m_block.group(0)):
+        fm_block = fm_block[: m_block.end()] + f"\n{entry_line}" + fm_block[m_block.end() :]
+        return f"---\n{fm_block}{rest}"
+
+    # 3. Single scalar form: `seen_in: "[[PaperA]]"`
+    m_scalar = re.search(r"^seen_in:[ \t]+(.+)$", fm_block, flags=re.MULTILINE)
+    if m_scalar:
+        try:
+            existing_val = _parse_yaml_scalar(m_scalar.group(1), 1)
+        except ValidationError:
+            existing_val = m_scalar.group(1).strip().strip('"').strip("'")
+        items_out: list[str] = ["seen_in:"]
+        if existing_val is not None and str(existing_val).strip():
+            if strip_wikilink(str(existing_val)) == paper_clean:
+                return md_text
+            items_out.append(f"  - {_yaml_quote(existing_val)}")
+        items_out.append(entry_line)
+        fm_block = fm_block[: m_scalar.start()] + "\n".join(items_out) + fm_block[m_scalar.end() :]
+        return f"---\n{fm_block}{rest}"
+
+    # 4. No `seen_in` key yet
+    fm_block = fm_block.rstrip() + f"\nseen_in:\n{entry_line}"
     return f"---\n{fm_block}{rest}"
 
 
@@ -2179,13 +2327,11 @@ def cmd_save_concept(args: argparse.Namespace) -> None:
                     aliases_list.append(cleaned_a)
             aliases_yaml = "aliases: []\n"
             if aliases_list:
-                items = "\n".join(f'  - "{a.replace(chr(34), chr(92) + chr(34))}"' for a in aliases_list)
+                items = "\n".join(f"  - {_yaml_quote(a)}" for a in aliases_list)
                 aliases_yaml = f"aliases:\n{items}\n"
 
-            prior_bg = (args.prior_background or "").replace('"', '\\"')
-            domain_line = f'domain: "[[{strip_wikilink(args.domain)}]]"\n' if args.domain else 'domain: ""\n'
-            from_line = f'seen_in:\n  - "[[{paper_clean}]]"\n' if paper_clean else "seen_in: []\n"
-            safe_name = args.name.replace('"', '\\"')
+            domain_line = f"domain: {_yaml_quote(f'[[{strip_wikilink(args.domain)}]]')}\n" if args.domain else 'domain: ""\n'
+            from_line = f"seen_in:\n  - {_yaml_quote(f'[[{paper_clean}]]')}\n" if paper_clean else "seen_in: []\n"
             body_clean = re.sub(rf"^#\s+{re.escape(args.name)}\s*\n+", "", body).strip()
             user_tail = (
                 ""
@@ -2194,10 +2340,10 @@ def cmd_save_concept(args: argparse.Namespace) -> None:
             )
             final_content = (
                 f"---\n"
-                f'title: "{safe_name}"\n'
+                f"title: {_yaml_quote(args.name)}\n"
                 f'type: "concept"\n'
                 f"{aliases_yaml}"
-                f'prior_background: "{prior_bg}"\n'
+                f"prior_background: {_yaml_quote(args.prior_background or '')}\n"
                 f"{domain_line}"
                 f"{from_line}"
                 f"created: {today}\n"
@@ -2295,14 +2441,12 @@ def cmd_memory(args: argparse.Namespace) -> None:
             _emit_validation_failure({"research_memory": [str(exc)]})
         final_content = body + "\n"
     else:
-        prior_val = (args.prior_background or "").replace('"', '\\"')
-        target_val = (args.target_field or "").replace('"', '\\"')
         final_content = (
             "---\n"
             'title: "我的课题主线与约束记忆（Research Memory）"\n'
             'type: "research-memory"\n'
-            f'prior_background: "{prior_val}"\n'
-            f'target_field: "{target_val}"\n'
+            f"prior_background: {_yaml_quote(args.prior_background or '')}\n"
+            f"target_field: {_yaml_quote(args.target_field or '')}\n"
             'status: "active"\n'
             "tags:\n"
             "  - dashboard\n"
@@ -2355,16 +2499,14 @@ def cmd_save_daily(args: argparse.Namespace) -> None:
             _emit_validation_failure({"daily_log": [str(exc)]})
         final_content = body + "\n"
     else:
-        safe_title = heading_title.replace('"', '\\"')
-        proj_str = (args.project or "").replace('"', '\\"')
-        dom_line = f'domain: "[[{strip_wikilink(args.domain)}]]"\n' if args.domain else 'domain: ""\n'
+        dom_line = f"domain: {_yaml_quote(f'[[{strip_wikilink(args.domain)}]]')}\n" if args.domain else 'domain: ""\n'
         papers_yaml = "related_papers: []\n"
         if args.related_papers:
-            items = "\n".join(f'  - "[[{strip_wikilink(p)}]]"' for p in args.related_papers)
+            items = "\n".join(f"  - {_yaml_quote(f'[[{strip_wikilink(p)}]]')}" for p in args.related_papers)
             papers_yaml = f"related_papers:\n{items}\n"
         ideas_yaml = "related_ideas: []\n"
         if args.related_ideas:
-            items = "\n".join(f'  - "[[{strip_wikilink(i)}]]"' for i in args.related_ideas)
+            items = "\n".join(f"  - {_yaml_quote(f'[[{strip_wikilink(i)}]]')}" for i in args.related_ideas)
             ideas_yaml = f"related_ideas:\n{items}\n"
 
         # Strip duplicate H1 if caller already included `# YYYY-MM-DD ...`
@@ -2372,10 +2514,10 @@ def cmd_save_daily(args: argparse.Namespace) -> None:
         user_tail = "" if USER_MARKER in body_clean else f"\n\n---\n\n{USER_MARKER}\n## 个人随手备注（手写保护区）\n\n- \n"
         final_content = (
             "---\n"
-            f'title: "{safe_title}"\n'
+            f"title: {_yaml_quote(heading_title)}\n"
             'log_type: "daily"\n'
             f"date: {log_date}\n"
-            f'project: "{proj_str}"\n'
+            f"project: {_yaml_quote(args.project or '')}\n"
             f"{dom_line}"
             f"{papers_yaml}"
             f"{ideas_yaml}"
@@ -2441,14 +2583,13 @@ def cmd_save_weekly(args: argparse.Namespace) -> None:
             _emit_validation_failure({"weekly_review": [str(exc)]})
         final_content = body + "\n"
     else:
-        safe_title = heading_title.replace('"', '\\"')
         body_clean = re.sub(rf"^#\s+{re.escape(heading_title)}\s*\n+", "", body).strip()
         user_tail = "" if USER_MARKER in body_clean else f"\n\n---\n\n{USER_MARKER}\n## 导师反馈与下周调整（手写保护区）\n\n- \n"
         final_content = (
             "---\n"
-            f'title: "{safe_title}"\n'
+            f"title: {_yaml_quote(heading_title)}\n"
             'log_type: "weekly"\n'
-            f'week: "{week_id}"\n'
+            f"week: {_yaml_quote(week_id)}\n"
             f"date: {today.isoformat()}\n"
             "tags:\n"
             "  - weekly-review\n"
@@ -2491,6 +2632,34 @@ def cmd_save_weekly(args: argparse.Namespace) -> None:
             indent=2,
         )
     )
+
+
+ATTACHMENT_EXTS = frozenset({".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".pdf", ".csv", ".bib"})
+EMBED_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".pdf"})
+
+
+def _parse_iso_date_or_none(raw: Any) -> dt.date | None:
+    if isinstance(raw, dt.date) and not isinstance(raw, dt.datetime):
+        return raw
+    text = str(raw or "").strip()
+    if len(text) >= 10:
+        try:
+            return dt.date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _alpha_suffix(index: int) -> str:
+    """Convert 1-based citekey collision index to lowercase letters: 1->'b', 25->'z', 26->'aa', 27->'ab', ..."""
+    chars: list[str] = []
+    n = index
+    while True:
+        chars.append(chr(ord("a") + (n % 26)))
+        n = n // 26 - 1
+        if n < 0:
+            break
+    return "".join(reversed(chars))
 
 
 def _strip_code_spans(md_text: str) -> str:
@@ -2537,19 +2706,15 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 log_date_str = str(fm.get("date") or "")
                 log_type = str(fm.get("log_type") or "daily")
             except Exception:
+                pass
+            if not log_date_str:
                 m_d = re.match(r"^(\d{4}-\d{2}-\d{2})", p.stem)
                 if m_d:
                     log_date_str = m_d.group(1)
-            in_window = False
-            if log_date_str:
-                try:
-                    in_window = dt.date.fromisoformat(log_date_str[:10]) >= cutoff
-                except ValueError:
-                    pass
-            if not in_window:
-                mtime_date = dt.date.fromtimestamp(p.stat().st_mtime)
-                in_window = mtime_date >= cutoff
-            if in_window:
+            parsed_log_date = _parse_iso_date_or_none(log_date_str)
+            if parsed_log_date is None:
+                parsed_log_date = dt.date.fromtimestamp(p.stat().st_mtime)
+            if parsed_log_date >= cutoff:
                 recent_logs.append(
                     {
                         "name": p.stem,
@@ -2568,16 +2733,10 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 fm = parse_frontmatter_strict(p.read_text(encoding="utf-8-sig"))
             except Exception:
                 continue
-            d_read = str(fm.get("date_read") or "")
-            in_win = False
-            if d_read:
-                try:
-                    in_win = dt.date.fromisoformat(d_read[:10]) >= cutoff
-                except ValueError:
-                    pass
-            if not in_win:
-                in_win = dt.date.fromtimestamp(p.stat().st_mtime) >= cutoff
-            if in_win:
+            parsed_read_date = _parse_iso_date_or_none(fm.get("date_read"))
+            if parsed_read_date is None:
+                parsed_read_date = dt.date.fromtimestamp(p.stat().st_mtime)
+            if parsed_read_date >= cutoff:
                 stem = str(fm.get("paper_id") or p.parent.name)
                 entry = recent_papers.setdefault(
                     stem,
@@ -2606,12 +2765,7 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 status_val = str(fm.get("status") or "")
             except Exception:
                 pass
-            c_date = None
-            if created_str:
-                try:
-                    c_date = dt.date.fromisoformat(created_str[:10])
-                except ValueError:
-                    pass
+            c_date = _parse_iso_date_or_none(created_str)
             if c_date is None:
                 c_date = dt.date.fromtimestamp(p.stat().st_mtime)
             if c_date >= cutoff:
@@ -2627,19 +2781,23 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
         for f in vault_path.rglob("*"):
             if not f.is_file() or any(part.startswith(".") for part in f.relative_to(vault_path).parts):
                 continue
-            if f.suffix in {".md", ".base", ".canvas"}:
+            ext_low = f.suffix.lower()
+            if ext_low in {".md", ".base", ".canvas"}:
                 known_targets.add(f.stem.lower())
                 known_targets.add(f.name.lower())
                 rel_no_ext = f.relative_to(vault_path).with_suffix("").as_posix().lower()
                 known_targets.add(rel_no_ext)
                 known_targets.add(f.relative_to(vault_path).as_posix().lower())
-                if f.suffix == ".md" and not str(f.resolve()).startswith(str(templates_dir)):
+                if ext_low == ".md" and not f.resolve().is_relative_to(templates_dir):
                     scannable_md.append(f)
+            elif ext_low in ATTACHMENT_EXTS:
+                known_targets.add(f.name.lower())
+                known_targets.add(f.relative_to(vault_path).as_posix().lower())
 
     broken_links: list[dict[str, str]] = []
     yaml_warnings: list[dict[str, str]] = []
     style_warnings: list[dict[str, Any]] = []
-    wikilink_re = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
+    wikilink_re = re.compile(r"(!?)\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
 
     ai_lint_prefixes = tuple(
         p.rstrip("/") + "/"
@@ -2687,6 +2845,19 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
             if s_errs:
                 style_warnings.append({"file": rel_str, "errors": s_errs})
 
+        # Optional sibling navigation links (`[[<Stem>_Notes|...]]` / `[[<Stem>_AdvisorQA|...]]` / `[[<Stem>_Brief|...]]`)
+        # inside a paper note are intentionally allowed on demand-driven single-doc saves (e.g. Brief-only papers).
+        own_sibling_targets: set[str] = set()
+        if str(fm_cur.get("doc_role") or "") in ROLE_SUFFIX:
+            stems_for_doc = {
+                str(fm_cur.get("paper_id") or "").strip(),
+                re.sub(r"_(?:Brief|Notes|AdvisorQA)$", "", md_file.stem),
+            }
+            for s in stems_for_doc:
+                if s:
+                    for suf in ROLE_SUFFIX.values():
+                        own_sibling_targets.add(f"{s}{suf}".lower())
+
         # Strip frontmatter before scanning body links, or scan non-code body:
         # Note: in Brief/Notes frontmatter, sibling links like notes_link: "[[Stem_Notes]]" might point to
         # an optional unread mode in single-doc mode — so only flag BODY wikilinks as broken!
@@ -2697,11 +2868,20 @@ def cmd_vault_status(args: argparse.Namespace) -> None:
                 body_part = raw_txt[end_idx + 5 :]
         clean_body = _strip_code_spans(body_part)
         for m in wikilink_re.finditer(clean_body):
-            target = m.group(1).rstrip("\\").strip()
+            is_embed = bool(m.group(1))
+            target = m.group(2).rstrip("\\").strip()
             if not target or target.startswith("<") or "填写" in target:
                 continue
-            if target.lower() not in known_targets:
-                broken_links.append({"file": rel_str, "missing_target": target})
+            target_low = target.lower()
+            if target_low in known_targets:
+                continue
+            target_ext = Path(target).suffix.lower()
+            if is_embed and target_ext in EMBED_MEDIA_EXTS:
+                continue
+            target_base_no_ext = re.sub(r"\.md$", "", target_low.rsplit("/", 1)[-1])
+            if own_sibling_targets and target_base_no_ext in own_sibling_targets:
+                continue
+            broken_links.append({"file": rel_str, "missing_target": target})
 
     print(
         json.dumps(
@@ -3000,10 +3180,10 @@ def cmd_export_bib(args: argparse.Namespace) -> None:
         if m_head:
             orig_key = m_head.group(2).strip()
             final_key = orig_key
-            suffix_ord = ord("b")
+            collision_idx = 1
             while final_key.lower() in used_citekeys:
-                final_key = f"{orig_key}{chr(suffix_ord)}"
-                suffix_ord += 1
+                final_key = f"{orig_key}{_alpha_suffix(collision_idx)}"
+                collision_idx += 1
             used_citekeys.add(final_key.lower())
             if final_key != orig_key:
                 entry_str = (

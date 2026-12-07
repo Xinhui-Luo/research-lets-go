@@ -4,6 +4,26 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- **Obsidian persistence, YAML escaping, linter & vault-status hardening (`scripts/save_to_obsidian.py`)**:
+  - Persist CLI `--doi` and `--arxiv-id` flags into frontmatter `scalar_updates` whenever a draft's `doi` / `arxiv_id` field is empty (with format validation and non-clobbering sibling sync);
+  - Escape backslashes before double quotes in `_yaml_quote` across all generated YAML double-quoted strings so LaTeX titles (e.g. `$\alpha$-Control`) always serialize to valid YAML;
+  - Hardened `vault-status`: exempted paper sibling navigation links (`[[<Stem>_Notes|...]]` / `[[<Stem>_AdvisorQA|...]]`) on single-doc saves, indexed vault attachments (`.png/.jpg/.jpeg/.svg/.webp/.gif/.pdf/.csv/.bib`) and exempted image/PDF embeds (`![[...]]`), switched template exclusion to `Path.is_relative_to`, and restricted `mtime` fallback strictly to missing `date` / `date_read` fields;
+  - Refined style linter: added boundary regexes for `'全挂'` (exempting `安全挂载`/`完全挂起`) and `'作死'` (exempting `操作死区`/`工作死区`), and tightened `QUOTED_OR_CODE_SPAN_RE` so English apostrophes (`author's ... model's`) never mask prose between them;
+  - Added path-traversal guard (`is_relative_to(vault_root)`) in `resolve_qa_note_path`; trimmed trailing dots/spaces after `[:max_len]` slicing and guarded Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`) in `sanitize_slug` / `sanitize_human_filename`; handled inline lists (`seen_in: ["[[PaperA]]"]`) in `_append_seen_in_frontmatter` without duplicating keys; upgraded `export-bib` citekey collision suffixes past `z` to bijective base-26 (`aa`, `ab`, ...).
+- **Search & PDF extractor CLI robustness (`scripts/search_papers.py`, `scripts/extract_pdf.py`)**:
+  - Auto-created missing parent directories for all `--out` writes in both scripts;
+  - Combined `--query` and `--blocks` when both are provided instead of silently dropping `--query`; forwarded `oa_core_filters` on `baseline-hunt` `type:dataset` queries; forwarded `args.mailto` in `cmd_verify`; accepted `locate --out` `"matches"` payloads in `cmd_dedup`; replaced hardcoded `2026` with `dt.date.today().year` and supported `--to-year` without `--from-year` in WOS/CNKI exports;
+  - Added `get_pdf_page_count` (`fitz` / `pdfinfo` / `pypdf`) for `extract_pdf.py render` so scanned image-only PDFs render without full text extraction, and anchored `CONCLUSION_HEADING_RE` at end-of-line to prevent body-sentence false matches.
+- **Cross-platform installer reliability (`scripts/install.py`, `scripts/install.ps1`, `scripts/install.sh`)**:
+  - Checked `os.path.isjunction` / `IO_REPARSE_TAG_MOUNT_POINT` (`0xA0000003`) in `is_windows_junction` so OneDrive cloud placeholders are never treated as junctions; stopped passing `--user` to `pip` inside virtualenvs; included `pdfplumber` in `recommended_backend`;
+  - Updated `install.ps1` to prefer active virtualenv/Conda `python` over `py -3` and skip 0-byte `WindowsApps\python.exe` stubs; added `claude` and `gpt` target aliases plus missing-value guards under `set -u` in `install.sh`.
+- **Docs, adapters, GitHub templates & CI parity**:
+  - Synced `README_EN.md`, `README.md`, `SKILL.md` (required `--title`/`--name` flags + Windows temp-dir note), `adapters/*/README.md` (cross-platform `install.py`/`install.ps1` + Claude Code `extract_pdf.py` allowlist), `docs/USER_GUIDE.md`, `docs/OBSIDIAN_SETUP.md`, `scripts/init_obsidian_vault.py`, `references/obsidian-format.md`, `references/cross-paper-ideation.md`, `scripts/build_chatgpt_pack.py`, and `.github/` templates;
+  - Added `tests/test_regression.py` (`unittest` discovery wrapper) and expanded `.github/workflows/ci.yml` to `ubuntu-latest` + `macos-latest` + `windows-latest` across Python `3.9` and `3.12` with Windows PowerShell syntax validation.
+
 ## [1.6.2] - 2026-12-07
 
 ### Fixed
