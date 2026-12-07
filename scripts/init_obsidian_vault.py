@@ -72,6 +72,7 @@ views:
         - doc_role == "brief"
     order:
       - file.name
+      - title
       - year
       - domain
       - reading_priority
@@ -79,6 +80,7 @@ views:
       - status
       - rating
       - pdf_file
+      - zotero_key
       - zotero_uri
       - notes_link
       - qa_link
@@ -90,13 +92,19 @@ views:
         - doc_role == "notes"
     order:
       - file.name
+      - title
       - year
       - domain
+      - reading_priority
       - reviewer_decision
       - status
       - rating
+      - pdf_file
+      - zotero_key
+      - zotero_uri
       - brief_link
       - qa_link
+      - date_read
   - type: table
     name: Advisor Q&A Prep
     filters:
@@ -251,7 +259,7 @@ tags:
 
 ### 1. 总控中枢（`{folders['dashboard']}/`）
 - **[[Research_Memory|我的课题主线与约束记忆（先点这里填 3 行！）]]** — 记下你的研究方向、算力/实验硬约束与已排除的死胡同；填好激活后，AI 找文献、自动打 **A/B/C 精读优先级**、写日结都会先对齐它，告别每次重讲背景。
-- **[[Paper_Dashboard.base|AI 论文四视图看板]]** — 按研究领域、精读优先级、审稿结论筛查全部已读论文与跨专业悬停概念卡。
+- **[[Paper_Dashboard.base|AI 论文四视图看板]]** — 按研究领域、精读优先级、审稿结论筛查全部已读论文与跨专业悬停概念卡（零插件默认工作台；如需带侧边栏筛选、站内正文预览与可视化「自定义」抽屉的交互式双栏控制台，可选将仓库 `extras/paper-console/Paper_Console.md` 复制到本目录并启用 Dataview 插件的 JavaScript Queries）。
 - **[[Ideas_Dashboard.base|我的原创想法与待问问题看板]]** — 集中管理闪念、立题卡与组会待请教问题。
 - **[[WorkLog_Dashboard.base|每日科研推进与周复盘台账]]** — 按日期与项目回看每天推进了什么、每周产出了什么。
 
@@ -357,7 +365,7 @@ tags:
 
 ## 四、配套看板与模板在哪？
 
-- **全局检索筛选看板**：[[Paper_Dashboard.base]]（四视图切换：简介引用 / 精读审稿 / 组会问答 / 跨专业悬停术语词典）
+- **全局检索筛选看板**：[[Paper_Dashboard.base]]（零插件原生四视图切换：简介引用 / 精读审稿 / 组会问答 / 跨专业悬停术语词典）；如需双栏交互式控制台与可视化布局自定义，可选将仓库 `extras/paper-console/Paper_Console.md` 复制到 `{folders['dashboard']}/`（需启用 Dataview 插件）。
 - **手动建领域页与概念卡模板**：[[Domain_MOC_Template]] · [[Concept_Card_Template]]（位于 `{folders['templates']}/`；单篇论文笔记建议直接让 AI 通过落盘脚本生成，可自动完成严格 YAML 与身份校验）
 """
 

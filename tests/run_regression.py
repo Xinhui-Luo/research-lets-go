@@ -2387,8 +2387,27 @@ def test_14_optional_paper_console() -> None:
         assert m_js, "Paper_Console.md missing dataviewjs code block"
         console_js = m_js.group(1)
 
-        # Build flat test vault and place Paper_Console.md in 00_Dashboard/ -> vault-status MUST stay 100% clean
+        # Build flat test vault and verify native zero-plugin Paper_Dashboard.base upgrades & guide pointers
         vault = init_test_vault(tmp_path, "ConsoleVault")
+        base_text = (vault / "00_Dashboard/Paper_Dashboard.base").read_text(encoding="utf-8")
+        idx_v1 = base_text.find("name: All Papers (Brief & Citations)")
+        idx_v2 = base_text.find("name: Deep Notes & Peer Review")
+        idx_v3 = base_text.find("name: Advisor Q&A Prep")
+        assert 0 < idx_v1 < idx_v2 < idx_v3, "Paper_Dashboard.base must keep 4-view order with Brief first"
+        v1_block = base_text[idx_v1:idx_v2]
+        v2_block = base_text[idx_v2:idx_v3]
+        for col in ("- title", "- reading_priority", "- pdf_file", "- zotero_key", "- zotero_uri", "- date_read"):
+            assert col in v1_block, f"View 1 missing column {col}"
+            assert col in v2_block, f"View 2 missing column {col}"
+        welcome_text = (vault / "00_Dashboard/Welcome_Home.md").read_text(encoding="utf-8")
+        papers_readme = (vault / "01_AI_Papers/README_论文阅读库指南.md").read_text(encoding="utf-8")
+        assert "extras/paper-console/Paper_Console.md" in welcome_text and "Paper_Dashboard.base" in welcome_text
+        assert "extras/paper-console/Paper_Console.md" in papers_readme and "Paper_Dashboard.base" in papers_readme
+        vs_fresh = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status"])
+        assert vs_fresh["health_lint"]["yaml_warning_count"] == 0, vs_fresh["health_lint"]
+        assert vs_fresh["health_lint"]["broken_wikilink_count"] == 0, vs_fresh["health_lint"]
+
+        # Place optional Paper_Console.md in 00_Dashboard/ -> vault-status MUST stay 100% clean
         shutil.copy2(console_md, vault / "00_Dashboard/Paper_Console.md")
 
         f1_notes = tmp_path / "f1_notes.md"

@@ -4,6 +4,28 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.1] - 2026-12-08
+
+### Added
+- **Optional Customizable DataviewJS Paper Console (`extras/paper-console/Paper_Console.md`, `extras/paper-console/README.md`)** (contributed by `@drhhhao` in #3, enhanced with visual customization):
+  - Added opt-in dual-pane interactive Obsidian paper console under `extras/paper-console/` (zero impact on the default zero-plugin workflow; users opt in by copying `Paper_Console.md` into `00_Dashboard/` with Obsidian Dataview JS queries enabled);
+  - Auto-adapts to both the standard flat `01_AI_Papers/Notes/<Stem>/` layout (3 role slots: Brief / Deep Notes / Advisor Q&A) and optional dual-dimension layouts (5 role slots including Fulltext / Translation), with dynamic faceted tabs, 4-layer progressive chunk rendering, and 12-item LRU rendered-DOM cache;
+  - Added an in-page visual **`自定义` (Customize)** settings drawer (persisted per-vault in `localStorage`) supporting layout mode (`auto` / `flat` / `dual`), 3-slot vs 5-slot switcher, domain-tree vs flat list navigation, max console width, sidebar width slider + draggable split-pane divider (double-click to reset), density (`comfortable` / `compact`), reader font size, default role/sort, 10 visibility toggles, live custom folder re-indexing without reload, and one-click reset;
+  - Hardened search highlighting (`highlightText`) to match against raw text before HTML-escaping so titles containing `&`, `<`, or `>` never trigger false entity matches or break markup.
+- **Expanded Offline Regression Suite (`tests/run_regression.py`)**:
+  - Added Group 14 (`14_optional_paper_console`) with an end-to-end Node.js DOM harness covering flat auto-detection, entity-safe search highlighting, Customize Drawer live controls, `localStorage` reload persistence, live custom-folder re-indexing, one-click reset, `ResizeObserver` cleanup, `vault-status` health lint, and native `Paper_Dashboard.base` column assertions; plus a Group 12 check for `_import_pymupdf()`.
+
+### Improved
+- **Zero-Plugin Native `Paper_Dashboard.base` & Vault Guide Upgrades (`scripts/init_obsidian_vault.py`)**:
+  - Enriched View 1 (`All Papers (Brief & Citations)`) with `title` and `zotero_key`, and enriched View 2 (`Deep Notes & Peer Review`) with `title`, `reading_priority`, `pdf_file`, `zotero_key`, `zotero_uri`, and `date_read` while preserving the default four-view order (`All Papers` first);
+  - Added concise optional pointers to `extras/paper-console/Paper_Console.md` in `00_Dashboard/Welcome_Home.md` and `01_AI_Papers/README_论文阅读库指南.md` without introducing broken wikilinks in default vaults.
+- **Documentation Parity (`README.md`, `README_EN.md`, `CONTRIBUTING.md`)**:
+  - Documented the optional Paper Console in both Chinese and English READMEs and clarified contribution boundaries for optional `extras/` adapters in `CONTRIBUTING.md`.
+
+### Fixed
+- **PyMuPDF Priority-Import Deprecation Warning (`scripts/extract_pdf.py`, `scripts/install.py`)**:
+  - Added `_import_pymupdf()` preferring `import pymupdf` over legacy `import fitz` across all 4 call sites (including `get_pdf_page_count` and installer backend probing), eliminating PyMuPDF 1.24+ deprecation warnings while keeping legacy compatibility.
+
 ## [1.7.0] - 2026-12-07
 
 ### Added
