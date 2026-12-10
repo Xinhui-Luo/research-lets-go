@@ -18,8 +18,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
+from typing import Any
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FOLDERS = {
@@ -259,7 +264,7 @@ tags:
 
 ### 1. 总控中枢（`{folders['dashboard']}/`）
 - **[[Research_Memory|我的课题主线与约束记忆（先点这里填 3 行！）]]** — 记下你的研究方向、算力/实验硬约束与已排除的死胡同；填好激活后，AI 找文献、自动打 **A/B/C 精读优先级**、写日结都会先对齐它，告别每次重讲背景。
-- **[[Paper_Dashboard.base|AI 论文四视图看板]]** — 按研究领域、精读优先级、审稿结论筛查全部已读论文与跨专业悬停概念卡（零插件默认工作台；如需带侧边栏筛选、站内正文预览与可视化「自定义」抽屉的交互式双栏控制台，可选将仓库 `extras/paper-console/Paper_Console.md` 复制到本目录并启用 Dataview 插件的 JavaScript Queries）。
+- **[[Paper_Dashboard.base|AI 论文四视图看板]]** — 按研究领域、精读优先级、审稿结论筛查全部已读论文与跨专业悬停概念卡（零插件默认工作台；如需带侧边栏筛选、站内正文预览与可视化「自定义」抽屉的交互式双栏控制台，可选将仓库 `extras/paper-console/Paper_Console.md` 复制到本目录并启用 Dataview 插件的 JavaScript Queries；如需带 8 位出发伙伴透明像素山海画卷与随手灵感速记的柔和首页启动台，亦可选复制 `extras/departure-home/Departure_Home.md` 到本目录）。
 - **[[Ideas_Dashboard.base|我的原创想法与待问问题看板]]** — 集中管理闪念、立题卡与组会待请教问题。
 - **[[WorkLog_Dashboard.base|每日科研推进与周复盘台账]]** — 按日期与项目回看每天推进了什么、每周产出了什么。
 
@@ -815,6 +820,168 @@ def _ensure_utf8_stdio() -> None:
                 pass
 
 
+DATAVIEW_RELEASE_BASE = "https://github.com/blacksmithgu/obsidian-dataview/releases/latest/download"
+DATAVIEW_PLUGIN_FILES = ("main.js", "manifest.json", "styles.css")
+
+
+def patch_dataview_folder_consts(md_text: str, mapping: dict[str, str]) -> str:
+    """Safely rewrite top-level `const FOO_DIR = "...";` lines for custom vault folder mappings."""
+    out = md_text
+    for const_name, rel_val in mapping.items():
+        clean_val = str(rel_val).strip().strip("/")
+        pattern = re.compile(rf'^(const\s+{re.escape(const_name)}\s*=\s*)"[^"]*"(\s*;)', re.MULTILINE)
+        out = pattern.sub(lambda m, v=clean_val: f"{m.group(1)}{json.dumps(v, ensure_ascii=False)}{m.group(2)}", out, count=1)
+    return out
+
+
+def install_dataview_plugin(
+    vault_path: Path,
+    *,
+    force: bool = False,
+    source_dir: str | None = None,
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """Install official Obsidian Dataview plugin into `<vault>/.obsidian/plugins/dataview/` and enable JS queries.
+
+    Non-destructive: preserves existing community plugins and existing Dataview settings.
+    Never aborts vault initialization if offline; returns a structured status dict instead.
+    """
+    obs_dir = vault_path / ".obsidian"
+    plugin_dir = obs_dir / "plugins" / "dataview"
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+
+    has_existing = (plugin_dir / "main.js").is_file() and (plugin_dir / "manifest.json").is_file()
+    install_status = "already-installed"
+    error_detail = ""
+
+    if not has_existing or force:
+        if source_dir:
+            src_root = Path(source_dir).expanduser().resolve()
+            missing = [f for f in DATAVIEW_PLUGIN_FILES if not (src_root / f).is_file()]
+            if missing:
+                return {
+                    "status": "source-missing",
+                    "plugin_dir": str(plugin_dir),
+                    "error": f"Missing Dataview files in {src_root}: {', '.join(missing)}",
+                }
+            for fname in DATAVIEW_PLUGIN_FILES:
+                shutil.copy2(src_root / fname, plugin_dir / fname)
+            install_status = "installed-local"
+        else:
+            downloaded_tmp: list[tuple[Path, Path]] = []
+            try:
+                for fname in DATAVIEW_PLUGIN_FILES:
+                    url = f"{DATAVIEW_RELEASE_BASE}/{fname}"
+                    req = urllib.request.Request(url, headers={"User-Agent": "research-lets-go-installer/1.8"})
+                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                        raw = resp.read()
+                    if not raw:
+                        raise RuntimeError(f"Empty response for {fname}")
+                    tmp_path = plugin_dir / f".{fname}.tmp"
+                    tmp_path.write_bytes(raw)
+                    downloaded_tmp.append((tmp_path, plugin_dir / fname))
+                for tmp_path, dest_path in downloaded_tmp:
+                    tmp_path.replace(dest_path)
+                install_status = "downloaded"
+            except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as exc:
+                for tmp_path, _ in downloaded_tmp:
+                    try:
+                        if tmp_path.exists():
+                            tmp_path.unlink()
+                    except OSError:
+                        pass
+                error_detail = str(exc)
+                if not has_existing:
+                    return {
+                        "status": "download-failed",
+                        "plugin_dir": str(plugin_dir),
+                        "error": error_detail,
+                        "hint": "Network unavailable or GitHub unreachable. Install 'Dataview' inside Obsidian Settings -> Community plugins and enable 'Enable JavaScript Queries'.",
+                    }
+
+    # Register "dataview" in .obsidian/community-plugins.json (preserving all existing plugins)
+    cp_path = obs_dir / "community-plugins.json"
+    plugins_list: list[str] = []
+    if cp_path.is_file():
+        try:
+            loaded = json.loads(cp_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                plugins_list = [str(x) for x in loaded if isinstance(x, str)]
+        except Exception:
+            plugins_list = []
+    if "dataview" not in plugins_list:
+        plugins_list.append("dataview")
+    cp_path.write_text(json.dumps(plugins_list, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # Merge enableDataviewJs flags into .obsidian/plugins/dataview/data.json (preserving existing settings)
+    dv_data_path = plugin_dir / "data.json"
+    dv_data: dict[str, Any] = {}
+    if dv_data_path.is_file():
+        try:
+            loaded_data = json.loads(dv_data_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_data, dict):
+                dv_data = loaded_data
+        except Exception:
+            dv_data = {}
+    dv_data.setdefault("allowHtml", True)
+    dv_data["enableDataviewJs"] = True
+    dv_data["enableInlineDataviewJs"] = True
+    dv_data["enableInlineDataview"] = True
+    dv_data_path.write_text(json.dumps(dv_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    out: dict[str, Any] = {
+        "status": install_status,
+        "plugin_dir": str(plugin_dir),
+        "enableDataviewJs": True,
+        "note": "If this is a brand-new vault, turn off Obsidian Restricted Mode once (Settings -> Community plugins) to activate Dataview.",
+    }
+    if error_detail:
+        out["warning"] = error_detail
+    return out
+
+
+def seed_departure_workspace(vault_path: Path, departure_rel: str) -> str:
+    """Seed a clean starter `.obsidian/workspace.json` pinning Departure_Home in Reading View (fresh vaults only)."""
+    ws_path = vault_path / ".obsidian" / "workspace.json"
+    if ws_path.exists():
+        return "preserved-existing"
+    ws_path.parent.mkdir(parents=True, exist_ok=True)
+    ws_payload = {
+        "main": {
+            "id": "rlg-main-split",
+            "type": "split",
+            "children": [
+                {
+                    "id": "rlg-main-tabs",
+                    "type": "tabs",
+                    "children": [
+                        {
+                            "id": "rlg-departure-leaf",
+                            "type": "leaf",
+                            "state": {
+                                "type": "markdown",
+                                "pinned": True,
+                                "state": {
+                                    "file": departure_rel.replace("\\", "/"),
+                                    "mode": "preview",
+                                    "source": False,
+                                },
+                                "icon": "lucide-file",
+                                "title": "Departure_Home",
+                            },
+                        }
+                    ],
+                }
+            ],
+            "direction": "vertical",
+        },
+        "active": "rlg-departure-leaf",
+        "lastOpenFiles": [departure_rel.replace("\\", "/")],
+    }
+    ws_path.write_text(json.dumps(ws_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return "seeded-pinned"
+
+
 def main() -> None:
     _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Initialize Research, Let's Go! Obsidian vault structure.")
@@ -832,6 +999,30 @@ def main() -> None:
         "--force",
         action="store_true",
         help="Overwrite starter dashboard, folder READMEs, and template files if they exist (never overwrites Research_Memory.md).",
+    )
+    parser.add_argument(
+        "--with-extras",
+        action="store_true",
+        help="Also install optional DataviewJS extensions (Departure_Home.md + Paper_Console.md) and official Obsidian Dataview plugin with JS queries enabled.",
+    )
+    parser.add_argument(
+        "--with-departure-home",
+        action="store_true",
+        help="Install optional Departure_Home.md translucent-pixel launchpad into dashboard (and Dataview unless --no-dataview).",
+    )
+    parser.add_argument(
+        "--with-paper-console",
+        action="store_true",
+        help="Install optional Paper_Console.md interactive dual-pane console into dashboard (and Dataview unless --no-dataview).",
+    )
+    parser.add_argument(
+        "--no-dataview",
+        action="store_true",
+        help="When installing extras, skip downloading/configuring .obsidian/plugins/dataview/ (copy .md files only).",
+    )
+    parser.add_argument(
+        "--dataview-source-dir",
+        help=argparse.SUPPRESS,
     )
     args = parser.parse_args()
 
@@ -874,6 +1065,36 @@ def main() -> None:
         (vault_path / folders["templates"] / "Domain_MOC_Template.md", DOMAIN_MOC_TEMPLATE, args.force),
     ]
 
+    install_departure = bool(args.with_extras or args.with_departure_home)
+    install_console = bool(args.with_extras or args.with_paper_console)
+    if install_departure:
+        src_dep = SKILL_ROOT / "extras" / "departure-home" / "Departure_Home.md"
+        if src_dep.is_file():
+            dep_content = patch_dataview_folder_consts(
+                src_dep.read_text(encoding="utf-8"),
+                {
+                    "DASHBOARD_DIR": folders["dashboard"],
+                    "NOTES_DIR": folders["ai_notes"],
+                    "IDEA_INBOX_DIR": folders["idea_inbox"],
+                    "IDEA_SPARKS_DIR": folders["idea_sparks"],
+                    "IDEA_QUESTIONS_DIR": folders["idea_questions"],
+                    "DAILY_LOGS_DIR": folders["daily_logs"],
+                },
+            )
+            starter_files.append((vault_path / folders["dashboard"] / "Departure_Home.md", dep_content, args.force))
+    if install_console:
+        src_con = SKILL_ROOT / "extras" / "paper-console" / "Paper_Console.md"
+        if src_con.is_file():
+            con_content = patch_dataview_folder_consts(
+                src_con.read_text(encoding="utf-8"),
+                {
+                    "NOTES_DIR": folders["ai_notes"],
+                    "DOMAINS_DIR": folders["ai_domains"],
+                    "CONCEPTS_DIR": folders["ai_concepts"],
+                },
+            )
+            starter_files.append((vault_path / folders["dashboard"] / "Paper_Console.md", con_content, args.force))
+
     written = []
     skipped = []
     for file_path, content, allow_force in starter_files:
@@ -884,13 +1105,33 @@ def main() -> None:
         else:
             skipped.append(rel_path)
 
-    result = {
+    extras_report: dict[str, Any] | None = None
+    if install_departure or install_console:
+        extras_report = {
+            "departure_home": install_departure,
+            "paper_console": install_console,
+        }
+        if args.no_dataview:
+            extras_report["dataview"] = {"status": "skipped-by-flag"}
+        else:
+            extras_report["dataview"] = install_dataview_plugin(
+                vault_path,
+                force=args.force,
+                source_dir=args.dataview_source_dir,
+            )
+        if install_departure:
+            dep_rel = f"{folders['dashboard'].strip('/')}/Departure_Home.md"
+            extras_report["workspace"] = seed_departure_workspace(vault_path, dep_rel)
+
+    result: dict[str, Any] = {
         "vault": str(vault_path),
         "saved_config": saved_config_path,
         "created_dirs": created_dirs,
         "written_files": written,
         "skipped_files": skipped,
     }
+    if extras_report is not None:
+        result["extras"] = extras_report
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

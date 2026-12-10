@@ -2482,6 +2482,406 @@ def test_14_optional_paper_console() -> None:
         assert node_res["status"] == "ok", node_res
 
 
+def _build_departure_node_harness() -> str:
+    return r'''
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const jsSrc = fs.readFileSync(cfg.homeJsPath, "utf8");
+const vaultRoot = cfg.vaultDir;
+
+class MiniNode {
+  constructor(tag) {
+    this.tagName = String(tag || "DIV").toUpperCase();
+    this.children = [];
+    this.parent = null;
+    this.className = "";
+    this.textContent = "";
+    this.innerHTML = "";
+    this.value = "";
+    this.disabled = false;
+    this.attrs = {};
+    this.listeners = {};
+    this.isConnected = true;
+    this.clientHeight = 760;
+    this.scrollHeight = 80;
+    this.style = {
+      _vars: {},
+      setProperty(k, v) { this._vars[k] = v; },
+    };
+    this.classList = {
+      _set: new Set(),
+      add: (...cs) => cs.forEach(c => this.classList._set.add(c)),
+      remove: (...cs) => cs.forEach(c => this.classList._set.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (this.classList._set.has(c)) this.classList._set.delete(c);
+          else this.classList._set.add(c);
+        } else if (force) this.classList._set.add(c);
+        else this.classList._set.delete(c);
+      },
+      contains: (c) => this.classList._set.has(c),
+    };
+  }
+  empty() { this.children = []; this.textContent = ""; this.innerHTML = ""; return this; }
+  createEl(tag, opts = {}) {
+    const el = new MiniNode(tag);
+    el.parent = this;
+    if (opts.cls) {
+      el.className = opts.cls;
+      String(opts.cls).split(/\s+/).filter(Boolean).forEach(c => el.classList.add(c));
+    }
+    if (opts.text !== undefined) el.textContent = String(opts.text);
+    if (opts.attr) Object.assign(el.attrs, opts.attr);
+    this.children.push(el);
+    return el;
+  }
+  createDiv(opts) { return this.createEl("div", opts); }
+  createSpan(opts) { return this.createEl("span", opts); }
+  insertBefore(node) { this.children.unshift(node); return node; }
+  addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  removeEventListener() {}
+  focus() {}
+  contains(t) {
+    if (t === this) return true;
+    return this.children.some(c => c && typeof c.contains === "function" && c.contains(t));
+  }
+  closest() { return null; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 1280, height: 760 }; }
+  getContext() {
+    let drawCalls = 0;
+    this._drawCalls = () => drawCalls;
+    return {
+      save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, setTransform() {},
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+      quadraticCurveTo() {}, bezierCurveTo() {}, arc() {}, ellipse() {}, roundRect() {},
+      clip() {}, clearRect() {},
+      fill() { drawCalls++; },
+      stroke() { drawCalls++; },
+      fillRect() { drawCalls++; },
+      fillText() { drawCalls++; },
+      createLinearGradient() { return { addColorStop() {} }; },
+      createRadialGradient() { return { addColorStop() {} }; },
+    };
+  }
+  findAll(pred, out = []) {
+    if (pred(this)) out.push(this);
+    for (const ch of this.children) {
+      if (ch && typeof ch.findAll === "function") ch.findAll(pred, out);
+    }
+    return out;
+  }
+  async click() {
+    for (const fn of (this.listeners.click || [])) {
+      await fn({ target: this, metaKey: false, ctrlKey: false, preventDefault() {} });
+    }
+  }
+}
+
+global.document = {
+  hidden: false,
+  body: { classList: { contains: () => false } },
+  createTextNode: (t) => ({ textContent: t }),
+  addEventListener() {},
+  removeEventListener() {},
+};
+global.window = { devicePixelRatio: 1, innerHeight: 760, addEventListener() {}, removeEventListener() {} };
+const store = {};
+global.localStorage = {
+  getItem: (k) => (k in store ? store[k] : null),
+  setItem: (k, v) => { store[k] = String(v); },
+};
+
+const openedLinks = [];
+const wsHandlers = {};
+let offrefCalls = 0;
+const registeredCleanups = [];
+const mockLeaf = {
+  pinned: false,
+  view: { file: { path: "00_Dashboard/Departure_Home.md" }, containerEl: { contains: () => true } },
+  _vs: { type: "markdown", pinned: false, state: { file: "00_Dashboard/Departure_Home.md", mode: "source", source: false } },
+  setPinned(v) { this.pinned = Boolean(v); this._vs.pinned = Boolean(v); },
+  getViewState() { return this._vs; },
+  async setViewState(next) { this._vs = next; this.pinned = Boolean(next.pinned); },
+};
+const mockApp = {
+  vault: {
+    getName: () => "TestDepartureVault",
+    getAbstractFileByPath(rel) {
+      return fs.existsSync(path.join(vaultRoot, rel)) ? { path: rel } : null;
+    },
+    async createFolder(rel) {
+      fs.mkdirSync(path.join(vaultRoot, rel), { recursive: true });
+    },
+    async create(rel, content) {
+      const full = path.join(vaultRoot, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, "utf8");
+      return { path: rel };
+    },
+  },
+  workspace: {
+    openLinkText(p) { openedLinks.push(p); },
+    getLeavesOfType(t) { return t === "markdown" ? [mockLeaf] : []; },
+    on(ev, fn) {
+      const ref = { ev, fn };
+      (wsHandlers[ev] ||= []).push(fn);
+      return ref;
+    },
+    offref() { offrefCalls++; },
+  },
+};
+
+const root = new MiniNode("div");
+let extraPaperMode = false;
+const dv = {
+  app: mockApp,
+  container: root,
+  component: { register(fn) { registeredCleanups.push(fn); } },
+  current: () => ({ file: { path: "00_Dashboard/Departure_Home.md" } }),
+  page: (p) => (p.includes("Research_Memory") ? { status: "active", target_field: "Space Robotics" } : null),
+  pages: (q) => ({
+    array: () => {
+      if (q.includes("01_AI_Papers/Notes")) {
+        const list = [{
+          doc_role: "notes",
+          title: "SpaceMind Control",
+          file: { path: "01_AI_Papers/Notes/2026-Wu-SpaceMind/2026-Wu-SpaceMind_Notes.md", folder: "01_AI_Papers/Notes/2026-Wu-SpaceMind", name: "2026-Wu-SpaceMind_Notes" },
+        }];
+        if (extraPaperMode) {
+          list.push({
+            doc_role: "brief",
+            title: "Second Paper",
+            file: { path: "01_AI_Papers/Notes/2026-Lin-Second/2026-Lin-Second_Brief.md", folder: "01_AI_Papers/Notes/2026-Lin-Second", name: "2026-Lin-Second_Brief" },
+          });
+        }
+        return list;
+      }
+      return [];
+    },
+  }),
+};
+
+(async () => {
+  const fn = new Function("dv", "app", `return (async () => {\n${jsSrc}\n})();`);
+  await fn(dv, mockApp);
+
+  const canvas = root.findAll(n => n.tagName === "CANVAS")[0];
+  assert(canvas && canvas._drawCalls() > 120, "Scene canvas must render scenic landscape and all 8 animals");
+  assert.strictEqual(mockLeaf.pinned, true, "Launchpad should auto-pin its tab on mount");
+  assert.strictEqual(mockLeaf._vs.state.mode, "preview", "Live Preview should auto-switch to Reading View");
+
+  // Cycle palette, grid, pin & pause controls
+  const palBtn = root.findAll(n => n.attrs["data-action"] === "cycle-palette")[0];
+  const gridBtn = root.findAll(n => n.attrs["data-action"] === "toggle-grid")[0];
+  const pinBtn = root.findAll(n => n.attrs["data-action"] === "toggle-pin")[0];
+  const pauseBtn = root.findAll(n => n.attrs["data-action"] === "toggle-pause")[0];
+  assert(pinBtn.textContent.includes("已固定"), "Pin button should show pinned state");
+  await pinBtn.click();
+  assert.strictEqual(mockLeaf.pinned, false, "Clicking pin button should unpin leaf");
+  await pinBtn.click();
+  assert.strictEqual(mockLeaf.pinned, true, "Clicking pin button again should re-pin leaf");
+  await palBtn.click();
+  assert(palBtn.textContent.includes("山海青"), "Palette button should cycle to 山海青");
+  await gridBtn.click();
+  assert(gridBtn.textContent.includes("疏格"), "Grid toggle should switch to 疏格");
+  await pauseBtn.click();
+  assert(pauseBtn.textContent.includes("继续动画"), "Pause toggle should switch label");
+
+  // Link an existing paper & save a quick idea with quotes
+  const linkBtn = root.findAll(n => n.attrs["data-action"] === "toggle-picker")[0];
+  await linkBtn.click();
+  const pickerItems = root.findAll(n => n.classList.contains("rlg-dh-picker-item"));
+  assert(pickerItems.length === 1, "Picker should list existing paper note");
+  await pickerItems[0].click();
+
+  const ta = root.findAll(n => n.tagName === "TEXTAREA")[0];
+  const saveBtn = root.findAll(n => n.attrs["data-action"] === "save-idea")[0];
+  ta.value = '把 "CBF" 安全层下沉到内环\n需要做一个 2 天 Toy 验证';
+  await saveBtn.click();
+  assert.strictEqual(ta.value, "", "Textarea should clear after save");
+
+  // Save duplicate title -> must auto-increment suffix and never overwrite
+  ta.value = '把 "CBF" 安全层下沉到内环';
+  await saveBtn.click();
+
+  // Clicking 长文写作 with empty textarea must create clean "随手长文灵感" note & open it
+  const longBtn = root.findAll(n => n.attrs["data-action"] === "long-write")[0];
+  await longBtn.click();
+  assert(openedLinks.some(p => p.includes("随手长文灵感")), "Long-write should open newly created note");
+
+  const inboxFiles = fs.readdirSync(path.join(vaultRoot, "02_My_Ideas/Inbox")).filter(f => f.endsWith(".md"));
+  assert.strictEqual(inboxFiles.length, 3, "Should create 2 quick ideas + 1 blank long-write note without overwrite");
+  const longFile = inboxFiles.find(f => f.includes("随手长文灵感"));
+  const longText = fs.readFileSync(path.join(vaultRoot, "02_My_Ideas/Inbox", longFile), "utf8");
+  assert(longText.includes('title: "随手长文灵感"'), "Blank long-write must use clean title");
+
+  // Re-focusing pinned tab must refresh live vault counts
+  extraPaperMode = true;
+  for (const fn of (wsHandlers["active-leaf-change"] || [])) fn(mockLeaf);
+  const footSpan = root.findAll(n => n.classList.contains("rlg-dh-card-foot"))[0].children[0];
+  assert(footSpan.textContent.includes("论文 2"), "Refocusing pinned tab must refresh live paper count");
+
+  // Deterministic teardown via dv.component.register(cleanup)
+  assert.strictEqual(registeredCleanups.length, 1, "Must register cleanup with dv.component");
+  registeredCleanups[0]();
+  assert(offrefCalls >= 2, "Cleanup must unregister workspace event listeners");
+
+  console.log(JSON.stringify({ status: "ok", drawCalls: canvas._drawCalls(), inboxFiles }));
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+'''
+
+
+def test_15_optional_departure_home() -> None:
+    import shutil
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        home_md = REPO_ROOT / "extras/departure-home/Departure_Home.md"
+        home_readme = REPO_ROOT / "extras/departure-home/README.md"
+        assert home_md.is_file() and home_readme.is_file()
+
+        home_text = home_md.read_text(encoding="utf-8")
+        readme_text = home_readme.read_text(encoding="utf-8")
+        assert "rlg-departure-home" in home_text
+        for animal_id in ("sloth", "bird", "leopard", "bear", "fox", "rabbit", "goose", "whale"):
+            assert f'id: "{animal_id}"' in home_text, f"Missing companion animal {animal_id}"
+        for animal_name in ("悠悠懒", "呆呆鸟", "闪闪豹", "敦敦熊", "忽忽狐", "颠颠兔", "喔喔鹅", "懵懵鲸"):
+            assert animal_name in home_text and animal_name in readme_text, f"Missing animal name {animal_name}"
+
+        m_js = re.search(r"```dataviewjs\r?\n([\s\S]*?)\r?\n```", home_text)
+        assert m_js, "Departure_Home.md missing dataviewjs code block"
+        home_js = m_js.group(1)
+
+        vault = init_test_vault(tmp_path, "DepartureVault")
+        welcome_text = (vault / "00_Dashboard/Welcome_Home.md").read_text(encoding="utf-8")
+        assert "extras/departure-home/Departure_Home.md" in welcome_text
+        shutil.copy2(home_md, vault / "00_Dashboard/Departure_Home.md")
+
+        # Add one paper note so inspired_by wikilink resolves cleanly in vault-status
+        p_note = tmp_path / "p_note.md"
+        p_note.write_text(
+            "---\ntitle: \"SpaceMind Control\"\npaper_id: \"2026-Wu-SpaceMind\"\ndoc_role: \"notes\"\n"
+            "arxiv_id: \"2604.14399\"\ninput_scope: \"full-text\"\nyear: 2026\n"
+            "domain: \"[[Space-Robotics]]\"\nstatus: \"deep-read\"\ndate_read: 2026-12-10\n---\n# SpaceMind\n",
+            encoding="utf-8",
+        )
+        run_json_cmd([
+            PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "--no-style-lint",
+            "save-doc", "--role", "notes", "--file", str(p_note), "--stem", "2026-Wu-SpaceMind", "--domain", "Space-Robotics",
+        ])
+
+        node_exe = shutil.which("node")
+        if node_exe:
+            syntax_js = tmp_path / "departure_syntax_check.js"
+            syntax_js.write_text(f"async function __rlgDepartureCheck() {{\n{home_js}\n}}\n", encoding="utf-8")
+            run_ok([node_exe, "--check", str(syntax_js)])
+
+            extracted_js = tmp_path / "departure_extracted.js"
+            extracted_js.write_text(home_js, encoding="utf-8")
+            harness_js = tmp_path / "test_departure_harness.js"
+            harness_js.write_text(_build_departure_node_harness(), encoding="utf-8")
+            harness_cfg = tmp_path / "departure_cfg.json"
+            harness_cfg.write_text(
+                json.dumps({"homeJsPath": str(extracted_js), "vaultDir": str(vault)}),
+                encoding="utf-8",
+            )
+            node_res = run_json_cmd([node_exe, str(harness_js), str(harness_cfg)])
+            assert node_res["status"] == "ok", node_res
+            assert len(node_res["inboxFiles"]) == 3, node_res
+
+        # Verify vault-status stays 100% clean with Departure_Home.md + newly saved Inbox notes
+        vs = run_json_cmd([PY, "scripts/save_to_obsidian.py", "--vault", str(vault), "vault-status"])
+        assert vs["health_lint"]["yaml_warning_count"] == 0, vs["health_lint"]
+        assert vs["health_lint"]["broken_wikilink_count"] == 0, vs["health_lint"]
+
+        # Verify init_obsidian_vault.py --with-extras (custom folder patching, offline Dataview merge & pinned workspace)
+        fake_dv_src = tmp_path / "fake_dataview_release"
+        fake_dv_src.mkdir()
+        (fake_dv_src / "main.js").write_text("/* dataview stub */\n", encoding="utf-8")
+        (fake_dv_src / "manifest.json").write_text('{"id":"dataview","version":"0.5.68"}\n', encoding="utf-8")
+        (fake_dv_src / "styles.css").write_text("/* dv */\n", encoding="utf-8")
+
+        custom_vault = tmp_path / "CustomExtrasVault"
+        custom_cfg = tmp_path / "custom_extras.config.json"
+        custom_cfg.write_text(
+            json.dumps({
+                "vault_path": str(custom_vault),
+                "folders": {
+                    "dashboard": "Research/Hub",
+                    "ai_notes": "Research/Papers/Notes",
+                    "ai_domains": "Research/Papers/Domains",
+                    "ai_concepts": "Research/Papers/Concepts",
+                    "idea_inbox": "Research/Ideas/Inbox",
+                    "idea_sparks": "Research/Ideas/Sparks",
+                    "idea_questions": "Research/Ideas/Questions",
+                    "daily_logs": "Research/Logs",
+                    "templates": "Research/Templates",
+                },
+            }),
+            encoding="utf-8",
+        )
+        init_res = run_json_cmd([
+            PY, "scripts/init_obsidian_vault.py",
+            "--config-file", str(custom_cfg),
+            "--with-extras",
+            "--dataview-source-dir", str(fake_dv_src),
+        ])
+        assert init_res["extras"]["dataview"]["status"] == "installed-local", init_res
+        assert init_res["extras"]["workspace"] == "seeded-pinned", init_res
+
+        installed_dep = (custom_vault / "Research/Hub/Departure_Home.md").read_text(encoding="utf-8")
+        installed_con = (custom_vault / "Research/Hub/Paper_Console.md").read_text(encoding="utf-8")
+        assert 'const DASHBOARD_DIR = "Research/Hub";' in installed_dep
+        assert 'const IDEA_INBOX_DIR = "Research/Ideas/Inbox";' in installed_dep
+        assert 'const NOTES_DIR = "Research/Papers/Notes";' in installed_con
+        assert 'const CONCEPTS_DIR = "Research/Papers/Concepts";' in installed_con
+
+        cp_list = json.loads((custom_vault / ".obsidian/community-plugins.json").read_text(encoding="utf-8"))
+        assert "dataview" in cp_list, cp_list
+        dv_cfg = json.loads((custom_vault / ".obsidian/plugins/dataview/data.json").read_text(encoding="utf-8"))
+        assert dv_cfg["enableDataviewJs"] is True, dv_cfg
+        ws_seeded = json.loads((custom_vault / ".obsidian/workspace.json").read_text(encoding="utf-8"))
+        ws_leaf = ws_seeded["main"]["children"][0]["children"][0]["state"]
+        assert ws_leaf["pinned"] is True and ws_leaf["state"]["file"] == "Research/Hub/Departure_Home.md"
+        assert ws_leaf["state"]["mode"] == "preview"
+
+        # Non-destructive merge check: existing plugin, custom Dataview setting & existing workspace MUST survive
+        (custom_vault / ".obsidian/community-plugins.json").write_text('["obsidian-git"]\n', encoding="utf-8")
+        (custom_vault / ".obsidian/plugins/dataview/data.json").write_text('{"refreshInterval": 5000}\n', encoding="utf-8")
+        (custom_vault / ".obsidian/workspace.json").write_text('{"sentinel": true}\n', encoding="utf-8")
+        init_res2 = run_json_cmd([
+            PY, "scripts/init_obsidian_vault.py",
+            "--config-file", str(custom_cfg),
+            "--with-extras",
+            "--dataview-source-dir", str(fake_dv_src),
+        ])
+        assert init_res2["extras"]["dataview"]["status"] == "already-installed", init_res2
+        assert init_res2["extras"]["workspace"] == "preserved-existing", init_res2
+        cp_merged = json.loads((custom_vault / ".obsidian/community-plugins.json").read_text(encoding="utf-8"))
+        assert cp_merged == ["obsidian-git", "dataview"], cp_merged
+        dv_merged = json.loads((custom_vault / ".obsidian/plugins/dataview/data.json").read_text(encoding="utf-8"))
+        assert dv_merged["refreshInterval"] == 5000 and dv_merged["enableDataviewJs"] is True
+        assert json.loads((custom_vault / ".obsidian/workspace.json").read_text(encoding="utf-8")) == {"sentinel": True}
+
+        # --no-dataview mode skips .obsidian/plugins/dataview cleanly
+        nodv_vault = tmp_path / "NoDvVault"
+        nodv_res = run_json_cmd([
+            PY, "scripts/init_obsidian_vault.py",
+            "--vault", str(nodv_vault),
+            "--with-departure-home",
+            "--no-dataview",
+        ])
+        assert nodv_res["extras"]["dataview"]["status"] == "skipped-by-flag", nodv_res
+        assert (nodv_vault / "00_Dashboard/Departure_Home.md").is_file()
+        assert not (nodv_vault / ".obsidian/plugins/dataview").exists()
+
+
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("00_static_integrity", "Syntax, SKILL.md frontmatter, privacy lint, multi-agent configs & SSOT parity", test_00_static_integrity),
     ("01_yaml_and_atomic_bundle", "Strict pre-write YAML gate, atomic save-bundle & abstract-only guardrail", test_01_yaml_and_atomic_bundle),
@@ -2498,6 +2898,7 @@ TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("12_pdf_extractor_offline", "Token-saving `extract_pdf.py` (page ranges, reference stripping w/ Appendix, brief slice)", test_12_pdf_extractor_offline),
     ("13_zotero_read_only_ssot", "Optional read-only Zotero SSOT bridge, library scoping, vault dedup & sync JS", test_13_zotero_read_only_ssot),
     ("14_optional_paper_console", "Optional DataviewJS Paper Console, entity-safe highlight & live Customize Drawer", test_14_optional_paper_console),
+    ("15_optional_departure_home", "Optional DataviewJS Departure Home 8-animal scenic launchpad & Inbox capture", test_15_optional_departure_home),
 ]
 
 

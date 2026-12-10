@@ -4,6 +4,19 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.0] - 2026-12-10
+
+### Added
+- **Optional Translucent Glass-Pixel Launchpad (`extras/departure-home/Departure_Home.md`, `extras/departure-home/README.md`)**:
+  - Added a single-file Obsidian DataviewJS launchpad rendering a serene, breathable **translucent glass-pixel panoramic camp-to-cove scene** featuring all 8 companion animals (**悠悠懒 / 呆呆鸟 / 闪闪豹 / 敦敦熊 / 忽忽狐 / 颠颠兔 / 喔喔鹅 / 懵懵鲸**) mapped 1-to-1 to the 8 `research-lets-go` collaboration roles (zero real names), with Light & Dark dual-mode harmony, 3 switchable palettes (`浅彩粉` / `山海青` / `暖墨纸`), `细格` / `疏格` pixel-grid toggle, and zero-idle-wakeup animation pause;
+  - Built-in minimalist **「随手记一句小灵感」** quick-capture card writing strictly YAML-valid Inbox notes to `02_My_Ideas/Inbox/` (with non-overwrite collision numbering, optional `+ 关联论文/想法` `inspired_by` linking, `长文写作 ↗`, slide-over recent Inbox drawer, and floating pixel inspiration lanterns) plus a single-row live vault dock (`Paper_Dashboard.base`, auto-detected `Paper_Console.md`, `Ideas_Dashboard.base`, `WorkLog_Dashboard.base`, `Research_Memory.md`, `Welcome_Home.md`);
+  - Automatically hides note inline title, YAML properties box, and `.view-header` breadcrumb bar in Reading View & Live Preview (leaving raw Source Mode untouched for editing), smoothly transitions Live Preview → Reading View, auto-pins the launchpad tab once per leaf (`📌 已固定` toggle synced with native Obsidian pin state), defeats Obsidian global `app.css` button overrides cleanly, and refreshes live counts/greetings when returning to the pinned tab via `active-leaf-change` with deterministic teardown through `dv.component.register`.
+- **One-Command Extras & Dataview Auto-Installer (`scripts/init_obsidian_vault.py --with-extras`)**:
+  - Added `--with-extras` (plus granular `--with-departure-home`, `--with-paper-console`, and `--no-dataview`) so users initializing a vault can install `Departure_Home.md` and `Paper_Console.md` (with automatic custom-folder constant patching), download and register the official Obsidian **Dataview** plugin (`main.js`, `manifest.json`, `styles.css` from `blacksmithgu/obsidian-dataview` GitHub Releases, merging `community-plugins.json` and `enableDataviewJs: true` non-destructively with graceful offline fallback), and seed a fresh vault's `.obsidian/workspace.json` with `Departure_Home.md` pre-pinned in Reading View (never touching existing workspaces);
+  - Preserved 100% zero-plugin offline default behavior when `--with-extras` is not passed.
+- **Expanded Offline Regression Suite (`tests/run_regression.py`)**:
+  - Added Group 15 (`15_optional_departure_home`) verifying `Departure_Home.md` JS syntax, headless Node DOM+Canvas rendering of all 8 animals, auto-pin/auto-preview, palette/grid/pause/pin controls, Inbox quick-capture & blank long-write YAML cleanliness via `vault-status`, pinned-tab refocus refresh, deterministic `dv.component.register` cleanup, AND `init_obsidian_vault.py --with-extras` (custom-folder patching, non-destructive Dataview plugin merge, and fresh vs existing `workspace.json` preservation).
+
 ## [1.7.1] - 2026-12-08
 
 ### Added

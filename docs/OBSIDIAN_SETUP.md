@@ -72,8 +72,13 @@
 1. **在 Obsidian 中创建新库**：打开 Obsidian → 点击左下角仓库切换 → **Create new vault**，选好目录（例如 `/path/to/ResearchVault`）。
 2. **一步完成建库、原生看板生成与本地路径绑定**（`obsidian.config.local.json` 已在 `.gitignore` 中，绝不提交泄露本机隐私路径）：
    ```bash
+   # 标准零插件开箱建库：
    python3 <SKILL_DIR>/scripts/init_obsidian_vault.py --vault "/path/to/ResearchVault" --save-config
+
+   # 若希望一步自动装好「出发山海透明像素启动台 + 论文控制台 + 官方 Dataview 插件（自动开启 JS 查询并预置固定启动台）」：
+   python3 <SKILL_DIR>/scripts/init_obsidian_vault.py --vault "/path/to/ResearchVault" --save-config --with-extras
    ```
+   > 加 `--with-extras` 建新库后，首次打开 Obsidian 时只需在 **设置 → 第三方插件** 点一次「关闭安全模式 / 启用第三方插件」，`Dataview` 与全屏固定的 `Departure_Home` 启动台即可直接生效（离线环境可加 `--no-dataview` 只复制 `.md` 文件）。
 3. 回到 Obsidian，打开 `00_Dashboard/Welcome_Home.md`（按顶部「3 步冷启动」5 分钟上手）与 `00_Dashboard/Paper_Dashboard.base`，即可看到四视图论文与概念看板。
 
 ---

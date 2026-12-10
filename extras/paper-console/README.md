@@ -30,6 +30,8 @@
 
 ## 3 步快速启用
 
+> **一键安装快捷方式**：也可在初始化或更新工作台时直接运行 `python3 scripts/init_obsidian_vault.py --vault "/你的/Obsidian库路径" --save-config --with-extras`（或 `--with-paper-console`），脚本会自动复制并按自定义目录适配 `Paper_Console.md`，同时自动安装并开启官方 Dataview 插件的 JS 查询。
+
 1. 在 Obsidian 中打开 **设置 → 第三方插件 → 社区插件市场**，安装并启用 **Dataview**。
 2. 进入 **设置 → Dataview**，开启 **`Enable JavaScript Queries`**。
 3. 将 [`Paper_Console.md`](./Paper_Console.md) 复制到你的 Obsidian 工作台 `00_Dashboard/` 目录下（可按需重命名为 `论文控制台.md`），在 Obsidian 中打开并切换到**阅读视图（Reading View）**即可使用。

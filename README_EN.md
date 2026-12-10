@@ -82,8 +82,8 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent`), Kimi Code (`~/.kimi-code/agents/rlg-*.md`), ZCode (`~/.zcode/agents/rlg-*.md`), OpenAI Codex (`spawn_agent`), Claude Code (`Task` / `rlg-*`), and Antigravity (`invoke_subagent`)**—plus dedicated tuning (`references/deepseek-domestic-tuning.md`) for DeepSeek, Kimi, and GLM models.
 8. **Single Source of Truth Across Local &amp; ChatGPT**:
    - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
-9. **Optional Interactive Obsidian Paper Console (`extras/paper-console/`)**:
-   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer (layout, width, density, font size, visible fields, default sort, and custom folders saved in `localStorage`).
+9. **Optional Interactive Obsidian Extensions (`extras/paper-console/` &amp; `extras/departure-home/`)**:
+   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer; and optionally drop `extras/departure-home/Departure_Home.md` into `00_Dashboard/` as a translucent glass-pixel-art launchpad featuring all 8 companion animals in a unified airy paper mountain-camp-to-cove scene plus 1-line quick idea capture into `02_My_Ideas/Inbox/`.
 
 ---
 
@@ -93,7 +93,10 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
 # 1. Clone and initialize your local Obsidian vault + git-ignored local config in one step
 git clone https://github.com/Xinhui-Luo/research-lets-go.git
 cd research-lets-go
+# Zero-plugin native Bases default:
 python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-config
+# Or one-command install with Departure Home launchpad + Paper Console + official Dataview plugin (JS queries auto-enabled):
+python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-config --with-extras
 
 # 2. Cross-platform install (Windows / macOS / Linux — uses admin-free NTFS Junctions on Windows;
 #    add --with-pdf-tools for lightweight ~15MB pymupdf to cut PDF reading tokens by 65%-85%)
