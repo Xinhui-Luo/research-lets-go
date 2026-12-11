@@ -2673,11 +2673,21 @@ const dv = {
   assert.strictEqual(mockLeaf.pinned, true, "Launchpad should auto-pin its tab on mount");
   assert.strictEqual(mockLeaf._vs.state.mode, "preview", "Live Preview should auto-switch to Reading View");
 
-  // Cycle palette, grid, pin & pause controls
+  // Cycle scene, palette, grid, pin & pause controls
+  const sceneBtn = root.findAll(n => n.attrs["data-action"] === "cycle-scene")[0];
   const palBtn = root.findAll(n => n.attrs["data-action"] === "cycle-palette")[0];
   const gridBtn = root.findAll(n => n.attrs["data-action"] === "toggle-grid")[0];
   const pinBtn = root.findAll(n => n.attrs["data-action"] === "toggle-pin")[0];
   const pauseBtn = root.findAll(n => n.attrs["data-action"] === "toggle-pause")[0];
+  assert(sceneBtn && sceneBtn.textContent.includes("山海营地"), "Scene button should default to 山海营地");
+  await sceneBtn.click();
+  assert(sceneBtn.textContent.includes("海边咖啡馆"), "Scene button should cycle to 海边咖啡馆");
+  await sceneBtn.click();
+  assert(sceneBtn.textContent.includes("科研实验室"), "Scene button should cycle to 科研实验室");
+  await sceneBtn.click();
+  assert(sceneBtn.textContent.includes("静谧书房"), "Scene button should cycle to 静谧书房");
+  await sceneBtn.click();
+  assert(sceneBtn.textContent.includes("山海营地"), "Scene button should wrap back to 山海营地");
   assert(pinBtn.textContent.includes("已固定"), "Pin button should show pinned state");
   await pinBtn.click();
   assert.strictEqual(mockLeaf.pinned, false, "Clicking pin button should unpin leaf");

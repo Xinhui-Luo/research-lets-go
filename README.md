@@ -212,7 +212,7 @@ research-lets-go/
 │   ├── install.sh                     # macOS / Linux Bash 一键软链脚本
 │   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT / DeepSeek 专属提示词与知识库包
 ├── extras/
-│   ├── departure-home/                # 可选进阶扩展：Obsidian DataviewJS「出发山海」8 伙伴透明像素风启动台 + 随手灵感速记
+│   ├── departure-home/                # 可选进阶扩展：Obsidian DataviewJS「出发山海」4 套日夜透明像素场景启动台 + 随手灵感速记
 │   └── paper-console/                 # 可选进阶扩展：Obsidian DataviewJS 交互式论文控制台（页内可视化自定义 + 拖拽分栏）
 ├── tests/
 │   └── run_regression.py              # 跨平台 16 组离线回归测试（支持 --list / --group / --filter 独立单跑）

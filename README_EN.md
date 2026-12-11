@@ -83,7 +83,7 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
 8. **Single Source of Truth Across Local &amp; ChatGPT**:
    - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
 9. **Optional Interactive Obsidian Extensions (`extras/paper-console/` &amp; `extras/departure-home/`)**:
-   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer; and optionally drop `extras/departure-home/Departure_Home.md` into `00_Dashboard/` as a translucent glass-pixel-art launchpad featuring all 8 companion animals in a unified airy paper mountain-camp-to-cove scene plus 1-line quick idea capture into `02_My_Ideas/Inbox/`.
+   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer; and optionally drop `extras/departure-home/Departure_Home.md` into `00_Dashboard/` as a translucent glass-pixel-art launchpad with **4 switchable Day/Night scenes** (Mountain Camp, Seaside Cafe, Research Lab, Cozy Study) featuring all 8 companion animals interacting warmly around a clean quick-capture box into `02_My_Ideas/Inbox/`.
 
 ---
 

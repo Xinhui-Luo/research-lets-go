@@ -4,6 +4,16 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.1] - 2026-12-11
+
+### Improved
+- **Departure Home Upgraded to 4 Switchable Day/Night Translucent Glass-Pixel Scenes (`extras/departure-home/Departure_Home.md`, `extras/departure-home/README.md`)**:
+  - Upgraded the launchpad artwork from procedural shapes to **4 pixel-aligned Day/Night translucent glass-pixel panoramas** with warm, close-knit 8-animal interactions around a calm, non-distracting open center: **山海营地 (Mountain Camp)**, **海边咖啡馆 (Seaside Cafe)**, **科研实验室 (Research Lab)**, and **静谧书房 (Cozy Study)**;
+  - Added a top-right **`场景 · xxx`** one-click scene switcher persisted per-vault in `localStorage`, per-scene 8-animal hover hitboxes, and tailored subtle ambient pixel micro-animations (campfire/coffee/flask/tea steam, warm lamps/embers, hovering mini-drone LED, whale mist droplets, stars/fireflies/leaves, and floating inspiration lanterns);
+  - Embedded all 8 `240×135` WebP sprites inline (~78 KB total, lazy-decoded on demand, zero external image dependencies, 100% offline single-file) with a pre-baked offscreen glass-pixel mosaic cache for ultra-low CPU usage while preserving Light/Dark auto-sync, 3 palette washes (`浅彩粉` / `山海青` / `暖墨纸`), and `细格` / `疏格` grid density toggle.
+- **Regression Coverage (`tests/run_regression.py`)**:
+  - Extended Group 15 (`15_optional_departure_home`) to verify 4-scene cycling (`山海营地 → 海边咖啡馆 → 科研实验室 → 静谧书房 → 山海营地`) alongside all existing launchpad & `--with-extras` checks.
+
 ## [1.8.0] - 2026-12-10
 
 ### Added
