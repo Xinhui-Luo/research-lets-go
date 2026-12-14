@@ -88,6 +88,10 @@ description: >-
    - **仅三类边界必须停下先征询用户**：(a) 写入或修改 `02_My_Ideas/Sparks/`（原创想法主权区）；(b) 删除或覆盖非本次目标的已有库文件；(c) 关键输入缺失（既未给论文/方向，也无法从 `Research_Memory.md` 确定目标）；
    - **用户当轮显式指令优先**：若用户直接提出的输出形式、落盘与否或分析范围与本 Skill 默认路由存在冲突，始终以用户当轮显式指令为准；
    - **推理深度与持久模式匹配**：轻量通道（单点答疑 / `locate` / `_Brief` / 日结）使用常规推理档位（如 GPT-6.3 `medium`，不开启 Persistent Mode）；仅在重型精读归因、三件套、逆向降维或批量跨论文综合时切至 `high`（批量任务按需开启 Persistent Mode，并以落盘校验通过为明确完成判据）。
+5. **科研全家桶跨 Skill 接力（Research Skill Suite Handoff，可选）**：
+   - 本仓库主攻科研前半程；若同机或同插件已安装姊妹 Skill，进入论文写作/投稿后半程时按需接力（前半程无需预加载其脚本）：
+     - `export-bib` 导出 `references.bib` 后需防幻觉验真或国标/期刊排版 → 接力 `cite-guard`（联动 `journal-presets`）；
+     - 需将论文公式或实验表转为 Word 原生可编辑 OMML / 三线表 → 分别接力 `eq2word` / `tab2word`（共用 `journal-presets` 27 个期刊规范）。
 
 ---
 

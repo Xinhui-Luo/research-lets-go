@@ -144,18 +144,20 @@ python3 scripts/init_obsidian_vault.py --vault "/你的/Obsidian库绝对路径"
 ```bash
 # 推荐（Windows / macOS / Linux 通用，Windows 免管理员权限自动创建目录联接与硬链）
 # 加 --with-pdf-tools 可顺手安装约 15MB 轻量 pymupdf，配合 scripts/extract_pdf.py 省 65%–85% 读 PDF Token
+# 若同级目录已克隆姊妹技能（journal-presets / cite-guard / eq2word / tab2word），追加 --with-suite 可一键装齐 5 技能全家桶
 python scripts/install.py --target all --scope global --with-pdf-tools
 
 # Windows PowerShell 也可直接运行包装脚本：
 # powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target all --with-pdf-tools
 
-# macOS / Linux 亦兼容原 Bash 安装脚本（也可单装：--target deepseek-harness | kimi | zcode | antigravity | claude-code | codex）
+# macOS / Linux 亦兼容原 Bash 安装脚本（也可单装：--target deepseek-harness | kimi | zcode | antigravity | claude-code | codex；同样支持 --with-suite）
 bash scripts/install.sh --target all --scope global
 
 # 检查本机安装链接、Obsidian 配置与省 Token PDF 解析后端就绪状态
 python scripts/install.py --check-env
 
-# 网页端与国产 API 客户端（ChatGPT Projects & Plugins / Cherry Studio / Kimi+ / 智谱清言）：一键生成指令与 14 份知识库上传包（加 --plugin-zip 可导出 ChatGPT Plugins ZIP）
+# 网页端与国产 API 客户端（ChatGPT Projects & Plugins / Cherry Studio / Kimi+ / 智谱清言）：
+# 一键生成指令与 14 份知识库上传包（加 --plugin-zip 导出单技能插件 ZIP；加 --suite-plugin-zip 导出 5 技能全家桶插件 ZIP）
 python scripts/build_chatgpt_pack.py
 ```
 
@@ -246,6 +248,8 @@ research-lets-go/
 | [tab2word](https://github.com/Xinhui-Luo/tab2word) | 论文表格截图/LaTeX/CSV → Word 原生标准学术三线表（零依赖） | ✅ 已开源 |
 | [journal-presets](https://github.com/Xinhui-Luo/journal-presets) | 控制·机器人·航空航天 27 个中英文期刊机器可读排版规范底座 | ✅ 已开源 |
 | [cite-guard](https://github.com/Xinhui-Luo/cite-guard) | 参考文献防幻觉验真 + 元数据补全 + GB/T 7714 / 期刊格式与 Word `.docx` 导出 | ✅ 已开源 |
+
+> **全家桶一键整合（独立仓库、零上下文膨胀）**：将上述仓库克隆至同一父目录后，本地 CLI 运行 `python scripts/install.py --target all --scope global --with-suite` 一键全部挂载；ChatGPT 端运行 `python scripts/build_chatgpt_pack.py --suite-plugin-zip` 导出单份 **Agent Plugins 1.0 多技能插件 ZIP**（5 个技能各自按需独立加载，`export-bib` 与写作阶段无缝接力）。
 
 ---
 

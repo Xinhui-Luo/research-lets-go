@@ -35,7 +35,9 @@
 本地终端（Windows PowerShell / CMD、macOS、Linux 通用）直接运行：
 
 ```bash
-# 推荐：跨平台一键安装到全部 6 大客户端（Windows 免管理员权限自动建目录联接；--with-pdf-tools 可选装约 15MB 轻量 pymupdf 省 PDF 读文 Token）
+# 推荐：跨平台一键安装到全部 6 大客户端（Windows 免管理员权限自动建目录联接；
+# --with-pdf-tools 可选装约 15MB 轻量 pymupdf 省 PDF 读文 Token；
+# --with-suite 可顺手把同级目录的 journal-presets / cite-guard / eq2word / tab2word 一并挂载）
 python <SKILL_DIR>/scripts/install.py --target all --scope global --with-pdf-tools
 
 # Windows PowerShell 也可直接运行：
@@ -84,7 +86,7 @@ bash <SKILL_DIR>/scripts/install.sh --target codex --scope global
 > OpenAI 已于 2026-12-11 下线标准版 Custom GPTs，现推荐通过 **ChatGPT Plugins（一键 ZIP 导入）** 或 **ChatGPT Projects** 使用：
 
 - **方式 A · ChatGPT Plugins 一键导入（推荐）**：
-  运行 `python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py --plugin-zip`，在 ChatGPT 的 **Plugins → Upload ZIP** 上传生成的 `adapters/gpt/research-lets-go-chatgpt-plugin.zip` 即可（内含标准 `plugin.json`、`SKILL.md` 与全部 14 份规范）。
+  运行 `python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py --plugin-zip`（或加 `--suite-plugin-zip` 一次性打入同级 5 技能全家桶），在 ChatGPT 的 **Plugins → Upload ZIP** 上传生成的 `adapters/gpt/research-lets-go-chatgpt-plugin.zip`（或 `research-skill-suite-plugin.zip`）即可。
 - **方式 B · ChatGPT Projects 手工配置**：
   运行自动打包脚本生成上传包：
 

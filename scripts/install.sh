@@ -16,6 +16,8 @@ SKILL_NAME="research-lets-go"
 TARGET="all"
 SCOPE="global"
 PROJECT_DIR="$(pwd)"
+WITH_SUITE=0
+SUITE_ROOT="$(dirname "$SKILL_DIR")"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,8 +45,20 @@ while [[ $# -gt 0 ]]; do
       PROJECT_DIR="$2"
       shift 2
       ;;
+    --with-suite)
+      WITH_SUITE=1
+      shift 1
+      ;;
+    --suite-root)
+      if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+        echo "Error: --suite-root requires a directory path." >&2
+        exit 1
+      fi
+      SUITE_ROOT="$2"
+      shift 2
+      ;;
     -h|--help)
-      echo "Usage: $0 [--target all|deepseek-harness|kimi|zcode|antigravity|claude-code|claude|codex|gpt] [--scope global|project] [--project-dir DIR]"
+      echo "Usage: $0 [--target all|deepseek-harness|kimi|zcode|antigravity|claude-code|claude|codex|gpt] [--scope global|project] [--project-dir DIR] [--with-suite] [--suite-root DIR]"
       exit 0
       ;;
     *)
@@ -59,14 +73,16 @@ if [[ "$SCOPE" != "global" && "$SCOPE" != "project" ]]; then
   exit 1
 fi
 
-link_skill() {
+link_single_skill() {
   local dest_parent="$1"
   local label="$2"
-  local dest="${dest_parent}/${SKILL_NAME}"
+  local src_dir="$3"
+  local s_name="$4"
+  local dest="${dest_parent}/${s_name}"
 
   mkdir -p "$dest_parent"
   if [[ -L "$dest" || -e "$dest" ]]; then
-    if [[ -L "$dest" && "$(readlink "$dest")" == "$SKILL_DIR" ]]; then
+    if [[ -L "$dest" && "$(readlink "$dest")" == "$src_dir" ]]; then
       echo "[OK] ${label}: already linked -> ${dest}"
       return
     fi
@@ -74,8 +90,23 @@ link_skill() {
     return
   fi
 
-  ln -s "$SKILL_DIR" "$dest"
-  echo "[LINKED] ${label}: ${dest} -> ${SKILL_DIR}"
+  ln -s "$src_dir" "$dest"
+  echo "[LINKED] ${label}: ${dest} -> ${src_dir}"
+}
+
+link_skill() {
+  local dest_parent="$1"
+  local label="$2"
+  link_single_skill "$dest_parent" "$label" "$SKILL_DIR" "$SKILL_NAME"
+  if [[ "$WITH_SUITE" -eq 1 ]]; then
+    local sib
+    for sib in journal-presets cite-guard eq2word tab2word; do
+      local sib_dir="${SUITE_ROOT}/${sib}"
+      if [[ -f "${sib_dir}/SKILL.md" ]]; then
+        link_single_skill "$dest_parent" "${label} [${sib}]" "$(cd "$sib_dir" && pwd)" "$sib"
+      fi
+    done
+  fi
 }
 
 install_antigravity() {

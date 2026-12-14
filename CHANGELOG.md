@@ -4,6 +4,16 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.3] - 2026-12-14
+
+### Added
+- **Unified Research Skill Suite Integration (`scripts/install.py`, `scripts/install.sh`, `scripts/build_chatgpt_pack.py`, `SKILL.md`)**:
+  - Added `--with-suite` (plus `--suite-root DIR`) across `scripts/install.py` and `scripts/install.sh` to auto-discover and install/check/uninstall sibling Research Skill Suite repositories (`journal-presets`, `cite-guard`, `eq2word`, `tab2word`) alongside `research-lets-go` across all 6 supported local harnesses (preserving standalone repo modularity and zero context bloat);
+  - Added `--suite-plugin-zip [PATH]` (plus `--suite-root DIR`) to `scripts/build_chatgpt_pack.py` to bundle all 5 progressive-disclosure skills into a single portable **Agent Plugins 1.0** multi-skill ZIP (`research-skill-suite-plugin.zip`) for one-click ChatGPT Plugins upload while excluding `.git`/`.venv`/`__pycache__` artifacts;
+  - Added a concise optional **Research Skill Suite Handoff** rule in `SKILL.md` Section 5 (outside `SHARED-CORE`, keeping the ChatGPT 8,000-char instruction budget unchanged at `7,506 / 8,000`) connecting `export-bib` → `cite-guard` and paper writing formulas/tables → `eq2word` / `tab2word` + `journal-presets`.
+- **Self-Contained Offline Regression Coverage (`tests/run_regression.py`)**:
+  - Added CI-safe offline mock-suite tests covering `build_suite_plugin_zip()` (multi-skill `plugin.json` manifest, sibling skill tree filtering, `.venv`/`__pycache__` exclusion) and `install.py` / `install.sh --with-suite --suite-root` (install, idempotency, `--check-env`, `--uninstall`, and source-repo protection).
+
 ## [1.8.2] - 2026-12-14
 
 ### Added

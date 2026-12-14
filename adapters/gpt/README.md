@@ -7,6 +7,9 @@
 # 自动挂载 SKILL.md 至 ~/.codex/skills 与 ~/.agents/skills，并安装 4 位 .codex/agents/rlg-*.toml 子智能体
 python scripts/install.py --target codex --scope global
 
+# 若同级目录已克隆姊妹技能（journal-presets / cite-guard / eq2word / tab2word），加 --with-suite 一键装齐 5 技能全家桶：
+python scripts/install.py --target codex --scope global --with-suite
+
 # Windows PowerShell 包装脚本：
 # powershell -ExecutionPolicy Bypass -File scripts/install.ps1 --target codex --scope global
 
@@ -40,15 +43,20 @@ python scripts/install.py --target codex --scope project --project-dir /path/to/
 
 > **说明**：OpenAI 已于 **2026-12-11** 正式下线标准版 Custom GPTs（部分延期企业/FedRAMP 工作区延至 2027-02-28），官方迁移路径为 **ChatGPT Plugins** 与 **ChatGPT Projects**。
 
-### 方式 B1：ChatGPT Plugins 一键 ZIP 导入（推荐）
+### 方式 B1：ChatGPT Plugins 一键 ZIP 导入（推荐，支持单技能或 5 技能全家桶）
 
-运行打包脚本导出符合 **Agent Plugins 1.0** 标准的 ZIP 包（内置 `plugin.json`、`skills/research-lets-go/SKILL.md`、`agents/openai.yaml` 与全部 14 份 `references/*.md`）：
+运行打包脚本导出符合 **Agent Plugins 1.0** 标准的 ZIP 包：
 
 ```bash
+# 仅打包 research-lets-go（内置 plugin.json、SKILL.md、openai.yaml 与全部 14 份 references/*.md）
 python3 ./scripts/build_chatgpt_pack.py --plugin-zip
+
+# 全家桶多技能插件包（自动打包同级目录中的 research-lets-go + journal-presets + cite-guard + eq2word + tab2word，
+# 5 个技能按需独立加载、互不污染上下文；可用 --suite-root 指定自定义父目录）
+python3 ./scripts/build_chatgpt_pack.py --suite-plugin-zip
 ```
 
-随后在 ChatGPT 进入 **Plugins → Upload ZIP**，上传生成的 `adapters/gpt/research-lets-go-chatgpt-plugin.zip` 即可直接启用（无需手工复制指令或逐个上传参考文件）。
+随后在 ChatGPT 进入 **Plugins → Upload ZIP**，上传生成的 `adapters/gpt/research-lets-go-chatgpt-plugin.zip` 或 `adapters/gpt/research-skill-suite-plugin.zip` 即可直接启用（无需手工复制指令或逐个上传参考文件）。
 
 ### 方式 B2：ChatGPT Projects（快速手工配置）
 

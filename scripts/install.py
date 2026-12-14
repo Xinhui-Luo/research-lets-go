@@ -35,6 +35,7 @@ from typing import Any
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SKILL_NAME = "research-lets-go"
+SUITE_SIBLINGS = ("journal-presets", "cite-guard", "eq2word", "tab2word")
 IS_WINDOWS = os.name == "nt"
 
 TARGET_ALIASES = {
@@ -56,7 +57,20 @@ TARGET_ALIASES = {
 }
 
 ALL_TARGETS = ("antigravity", "claude-code", "codex", "deepseek-harness", "kimi", "zcode")
-COPY_IGNORE_NAMES = {".git", "__pycache__", ".pytest_cache", "obsidian.config.local.json", ".DS_Store"}
+COPY_IGNORE_NAMES = {".git", "__pycache__", ".pytest_cache", "obsidian.config.local.json", ".DS_Store", ".venv", "venv", ".bin"}
+
+
+def discover_suite_skills(suite_root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """Discover sibling Research Skill Suite repos containing SKILL.md under suite_root."""
+    found: list[tuple[str, Path]] = []
+    missing: list[str] = []
+    for name in SUITE_SIBLINGS:
+        cand = suite_root / name
+        if (cand / "SKILL.md").is_file():
+            found.append((name, cand.resolve()))
+        else:
+            missing.append(name)
+    return found, missing
 
 
 def _ensure_utf8_stdio() -> None:
@@ -111,8 +125,8 @@ def same_file_or_target(a: Path, b: Path) -> bool:
     return False
 
 
-def safe_remove_installed_dir(dest: Path) -> bool:
-    """Remove an installed skill link, Windows junction, or standalone copy WITHOUT touching SKILL_DIR."""
+def safe_remove_installed_dir(dest: Path, *, src_dir: Path = SKILL_DIR) -> bool:
+    """Remove an installed skill link, Windows junction, or standalone copy WITHOUT touching src_dir."""
     if not (dest.exists() or dest.is_symlink() or is_windows_junction(dest)):
         return False
     if dest.is_symlink():
@@ -123,7 +137,7 @@ def safe_remove_installed_dir(dest: Path) -> bool:
         os.rmdir(dest)
         return True
     # Safety guard: NEVER delete the real source repository!
-    if same_file_or_target(dest, SKILL_DIR):
+    if same_file_or_target(dest, src_dir):
         raise RuntimeError(f"Refusing to remove source repository itself: {dest}")
     if dest.is_dir():
         shutil.rmtree(dest)
@@ -143,15 +157,17 @@ def link_skill_dir(
     dest_parent: Path,
     label: str,
     *,
+    src_dir: Path = SKILL_DIR,
+    skill_name: str = SKILL_NAME,
     mode: str = "auto",
     force: bool = False,
 ) -> dict[str, str]:
-    dest = dest_parent / SKILL_NAME
+    dest = dest_parent / skill_name
     dest_parent.mkdir(parents=True, exist_ok=True)
 
     exists_any = dest.exists() or dest.is_symlink() or is_windows_junction(dest)
     if exists_any:
-        if is_link_or_junction(dest) and same_file_or_target(dest, SKILL_DIR) and mode != "copy":
+        if is_link_or_junction(dest) and same_file_or_target(dest, src_dir) and mode != "copy":
             return {"status": "ok", "label": label, "dest": str(dest), "method": "existing-link"}
         if not force:
             return {
@@ -161,16 +177,16 @@ def link_skill_dir(
                 "method": "exists",
                 "detail": "already exists (pass --force to replace)",
             }
-        safe_remove_installed_dir(dest)
+        safe_remove_installed_dir(dest, src_dir=src_dir)
 
     if mode == "copy":
-        _copy_skill_tree(SKILL_DIR, dest)
+        _copy_skill_tree(src_dir, dest)
         return {"status": "copied", "label": label, "dest": str(dest), "method": "copy"}
 
     if IS_WINDOWS:
         # 1. Try NTFS Directory Junction (works without Admin or Developer Mode)
         proc = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(dest), str(SKILL_DIR)],
+            ["cmd", "/c", "mklink", "/J", str(dest), str(src_dir)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -180,15 +196,15 @@ def link_skill_dir(
             return {"status": "linked", "label": label, "dest": str(dest), "method": "junction"}
         # 2. Try native symlink (works when Developer Mode or Admin is enabled)
         try:
-            os.symlink(SKILL_DIR, dest, target_is_directory=True)
+            os.symlink(src_dir, dest, target_is_directory=True)
             return {"status": "linked", "label": label, "dest": str(dest), "method": "symlink"}
         except OSError:
             pass
         # 3. Clean fallback copy (e.g., non-NTFS / network drives)
-        _copy_skill_tree(SKILL_DIR, dest)
+        _copy_skill_tree(src_dir, dest)
         return {"status": "copied", "label": label, "dest": str(dest), "method": "copy-fallback"}
 
-    os.symlink(SKILL_DIR, dest, target_is_directory=True)
+    os.symlink(src_dir, dest, target_is_directory=True)
     return {"status": "linked", "label": label, "dest": str(dest), "method": "symlink"}
 
 
@@ -447,15 +463,20 @@ def install_lightweight_pdf_tools(force: bool = False) -> dict[str, Any]:
 def run_uninstall(
     skill_dests: list[tuple[Path, str]],
     agent_dests: list[tuple[Path, Path, str]],
+    *,
+    extra_skills: list[tuple[str, Path]] | None = None,
 ) -> list[dict[str, str]]:
     actions: list[dict[str, str]] = []
-    for parent, label in skill_dests:
-        dest = parent / SKILL_NAME
-        if dest.exists() or dest.is_symlink() or is_windows_junction(dest):
-            safe_remove_installed_dir(dest)
-            actions.append({"status": "removed", "label": label, "dest": str(dest)})
-        else:
-            actions.append({"status": "absent", "label": label, "dest": str(dest)})
+    skill_entries: list[tuple[str, Path]] = [(SKILL_NAME, SKILL_DIR)] + list(extra_skills or [])
+    for s_name, s_dir in skill_entries:
+        for parent, label in skill_dests:
+            dest = parent / s_name
+            item_label = label if s_name == SKILL_NAME else f"{label} [{s_name}]"
+            if dest.exists() or dest.is_symlink() or is_windows_junction(dest):
+                safe_remove_installed_dir(dest, src_dir=s_dir)
+                actions.append({"status": "removed", "label": item_label, "dest": str(dest)})
+            else:
+                actions.append({"status": "absent", "label": item_label, "dest": str(dest)})
 
     for src, dest_dir, label in agent_dests:
         dest = dest_dir / src.name
@@ -496,6 +517,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optionally install lightweight `pymupdf` (~15MB) for token-saving local PDF reading via `scripts/extract_pdf.py`.",
     )
     parser.add_argument(
+        "--with-suite",
+        action="store_true",
+        help=(
+            "Also install/uninstall/check sibling Research Skill Suite repos "
+            "(journal-presets, cite-guard, eq2word, tab2word) found under --suite-root."
+        ),
+    )
+    parser.add_argument(
+        "--suite-root",
+        default="",
+        help="Parent directory containing sibling suite repos when --with-suite is passed (default: parent of research-lets-go).",
+    )
+    parser.add_argument(
         "--check-env",
         action="store_true",
         help="Diagnose local PDF extraction tools, Obsidian config, and installed links without modifying files.",
@@ -518,20 +552,34 @@ def main(argv: list[str] | None = None) -> None:
     project_dir = Path(args.project_dir).expanduser().resolve()
     skill_dests, agent_dests = collect_target_plan(canonical_target, args.scope, project_dir)
 
+    suite_root = Path(args.suite_root).expanduser().resolve() if args.suite_root else SKILL_DIR.parent
+    found_suite: list[tuple[str, Path]] = []
+    missing_suite: list[str] = []
+    if args.with_suite:
+        found_suite, missing_suite = discover_suite_skills(suite_root)
+
     if args.check_env:
         local_cfg = SKILL_DIR / "obsidian.config.local.json"
         link_states = []
-        for parent, label in skill_dests:
-            dest = parent / SKILL_NAME
-            linked = (dest.exists() or is_link_or_junction(dest)) and same_file_or_target(dest, SKILL_DIR)
-            link_states.append({"label": label, "dest": str(dest), "installed": linked or dest.exists()})
-        report = {
+        for s_name, s_dir in [(SKILL_NAME, SKILL_DIR)] + found_suite:
+            for parent, label in skill_dests:
+                dest = parent / s_name
+                linked = (dest.exists() or is_link_or_junction(dest)) and same_file_or_target(dest, s_dir)
+                item_label = label if s_name == SKILL_NAME else f"{label} [{s_name}]"
+                link_states.append({"label": item_label, "dest": str(dest), "installed": linked or dest.exists()})
+        report: dict[str, Any] = {
             "status": "ok",
             "skill_dir": str(SKILL_DIR),
             "obsidian_config_exists": local_cfg.exists(),
             "pdf_environment": detect_pdf_environment(),
             "targets": link_states,
         }
+        if args.with_suite:
+            report["suite"] = {
+                "suite_root": str(suite_root),
+                "found": [n for n, _ in found_suite],
+                "missing": missing_suite,
+            }
         if args.json:
             print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
@@ -541,14 +589,28 @@ def main(argv: list[str] | None = None) -> None:
             print(f"PDF text backend : {report['pdf_environment']['recommended_backend']}")
             print(f"PDF figure render: {'ready' if report['pdf_environment']['figure_render_ready'] else 'not installed'}")
             print(f"PDF tip          : {report['pdf_environment']['hint']}")
+            if args.with_suite:
+                print(f"Suite siblings   : found={[n for n, _ in found_suite]}, missing={missing_suite}")
             for item in link_states:
                 flag = "OK" if item["installed"] else "NOT LINKED"
                 print(f"  [{flag:10s}] {item['label']} -> {item['dest']}")
         return
 
     if args.uninstall:
-        actions = run_uninstall(skill_dests, agent_dests)
-        payload = {"status": "ok", "action": "uninstall", "target": canonical_target, "scope": args.scope, "results": actions}
+        actions = run_uninstall(skill_dests, agent_dests, extra_skills=found_suite)
+        payload: dict[str, Any] = {
+            "status": "ok",
+            "action": "uninstall",
+            "target": canonical_target,
+            "scope": args.scope,
+            "results": actions,
+        }
+        if args.with_suite:
+            payload["suite"] = {
+                "suite_root": str(suite_root),
+                "found": [n for n, _ in found_suite],
+                "missing": missing_suite,
+            }
         if args.json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
@@ -559,6 +621,18 @@ def main(argv: list[str] | None = None) -> None:
     results: list[dict[str, str]] = []
     for parent, label in skill_dests:
         results.append(link_skill_dir(parent, label, mode=args.mode, force=args.force))
+    for s_name, s_dir in found_suite:
+        for parent, label in skill_dests:
+            results.append(
+                link_skill_dir(
+                    parent,
+                    f"{label} [{s_name}]",
+                    src_dir=s_dir,
+                    skill_name=s_name,
+                    mode=args.mode,
+                    force=args.force,
+                )
+            )
     for src, dest_dir, label in agent_dests:
         results.append(link_subagent_file(src, dest_dir, label, mode=args.mode, force=args.force))
 
@@ -578,6 +652,12 @@ def main(argv: list[str] | None = None) -> None:
         "pdf_tools_install": pdf_install_res,
         "pdf_environment": pdf_env,
     }
+    if args.with_suite:
+        payload["suite"] = {
+            "suite_root": str(suite_root),
+            "found": [n for n, _ in found_suite],
+            "missing": missing_suite,
+        }
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
@@ -586,6 +666,8 @@ def main(argv: list[str] | None = None) -> None:
             extra = f" ({r['method']})" if r.get("method") else ""
             detail = f" — {r['detail']}" if r.get("detail") else ""
             print(f"[{tag}] {r['label']}: {r['dest']}{extra}{detail}")
+        if args.with_suite:
+            print(f"\n[SUITE] root={suite_root} | found={[n for n, _ in found_suite]} | missing={missing_suite}")
         if pdf_install_res:
             print(f"\n[PDF-TOOLS] {pdf_install_res['status']}: {pdf_install_res.get('package', '')}")
             if pdf_install_res.get("manual_hint"):

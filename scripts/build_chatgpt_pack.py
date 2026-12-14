@@ -38,13 +38,17 @@ KNOWLEDGE_DIR = DIST_DIR / "knowledge"
 PROJECT_INSTRUCTIONS_PATH = DIST_DIR / "CHATGPT_PROJECT_INSTRUCTIONS.md"
 LEGACY_CUSTOM_GPT_PATH = DIST_DIR / "CUSTOM_GPT_INSTRUCTIONS.md"
 DEFAULT_PLUGIN_ZIP_PATH = SKILL_ROOT / "adapters" / "gpt" / "research-lets-go-chatgpt-plugin.zip"
+DEFAULT_SUITE_PLUGIN_ZIP_PATH = SKILL_ROOT / "adapters" / "gpt" / "research-skill-suite-plugin.zip"
 DEEPSEEK_PROMPT_PATH = SKILL_ROOT / "adapters" / "deepseek-harness" / "DEEPSEEK_SYSTEM_PROMPT.md"
 
 SHARED_START = "<!-- SHARED-CORE-START -->"
 SHARED_END = "<!-- SHARED-CORE-END -->"
 CHATGPT_CHAR_LIMIT = 8000
 CHATGPT_KNOWLEDGE_LIMIT = 20
-PLUGIN_VERSION = "1.8.2"
+PLUGIN_VERSION = "1.8.3"
+SUITE_SIBLINGS = ("journal-presets", "cite-guard", "eq2word", "tab2word")
+SUITE_BUNDLE_SUBDIRS = ("agents", "references", "scripts", "presets", "schema", "docs")
+SUITE_IGNORE_NAMES = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", ".bin", ".DS_Store"}
 
 
 def extract_frontmatter(skill_text: str) -> str:
@@ -140,12 +144,21 @@ def build_instructions(knowledge_names: list[str]) -> str:
     return text.strip() + "\n"
 
 
-def build_plugin_skill_md(knowledge_names: list[str]) -> str:
+def build_plugin_skill_md(knowledge_names: list[str], *, include_suite_handoff: bool = False) -> str:
     """Build the ChatGPT Web Plugin `skills/research-lets-go/SKILL.md` preserving relative `./references/` links."""
     skill_text = SKILL_MD.read_text(encoding="utf-8")
     frontmatter = extract_frontmatter(skill_text)
     shared_core = extract_shared_core(skill_text, flatten_reference_links=False)
     web_section = _chatgpt_web_delivery_section(knowledge_names, as_relative_links=True)
+    suite_note = ""
+    if include_suite_handoff:
+        suite_note = (
+            "\n6. **科研全家桶同插件接力（Research Skill Suite）**："
+            "进入论文写作与投稿后半程时，可直接按需切换本插件内置的独立子技能——"
+            "`$cite-guard`（参考文献防幻觉验真与 GB/T 7714/期刊排版）、"
+            "`$eq2word`（公式转 Word 原生 OMML）、"
+            "`$tab2word`（表格转 Word 三线表）与 `$journal-presets`（27 个控制/机器人/航空航天期刊排版规范）。"
+        )
 
     text = f"""{frontmatter}
 
@@ -155,7 +168,7 @@ def build_plugin_skill_md(knowledge_names: list[str]) -> str:
 
 ---
 
-{web_section}
+{web_section}{suite_note}
 """
     return text.strip() + "\n"
 
@@ -225,6 +238,127 @@ def build_plugin_zip(output_path: Path, expected_knowledge: dict[str, Path]) -> 
 
     return {
         "plugin_zip_path": str(output_path),
+        "plugin_entries": entries,
+        "plugin_entry_count": len(entries),
+    }
+
+
+def build_suite_plugin_manifest(included_skills: list[str]) -> dict[str, Any]:
+    """Build an Agent Plugins 1.0 multi-skill manifest (`plugin.json`) bundling the Research Skill Suite."""
+    skill_summary = ", ".join(included_skills)
+    return {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "research-skill-suite",
+        "version": PLUGIN_VERSION,
+        "description": (
+            f"End-to-end academic Research Skill Suite ({skill_summary}): "
+            "literature discovery & deep reading, Obsidian vault governance, journal presets, "
+            "Word OMML equations, three-line tables, and citation anti-hallucination."
+        ),
+        "author": {
+            "name": "Research, Let's Go! Contributors",
+        },
+        "skills": "./skills/",
+        "extensions": {
+            "com.openai": {
+                "interface": {
+                    "displayName": "科研全流程全家桶 (Research Skill Suite)",
+                    "shortDescription": "读论文 × Obsidian 知识库 + 公式/三线表转 Word + 参考文献防幻觉 + 27 期刊规范",
+                    "longDescription": (
+                        "一个插件集成 5 个按需独立加载的科研技能（零上下文污染）："
+                        "前半程使用 research-lets-go 找文献、归因精读、组会演练与维护 Obsidian 知识库；"
+                        "后半程无缝接力 journal-presets（27 期刊规范）、eq2word（公式转 Word OMML）、"
+                        "tab2word（表格转 Word 三线表）与 cite-guard（参考文献红黄绿灯防幻觉验真与国标/期刊排版）。"
+                    ),
+                    "developerName": "Research, Let's Go! Contributors",
+                    "category": "Education",
+                    "capabilities": ["Interactive"],
+                    "defaultPrompt": (
+                        "Use $research-lets-go to audit a paper, $cite-guard to verify references, "
+                        "$eq2word/$tab2word to export Word equations/tables, or $journal-presets to check venue specs."
+                    ),
+                }
+            }
+        },
+    }
+
+
+def build_suite_plugin_zip(
+    output_path: Path,
+    expected_knowledge: dict[str, Path],
+    suite_root: Path,
+) -> dict[str, Any]:
+    """Bundle `research-lets-go` plus discovered sibling Research Skill Suite skills into one Agent Plugins 1.0 ZIP."""
+    discovered: list[tuple[str, Path]] = []
+    missing: list[str] = []
+    for name in SUITE_SIBLINGS:
+        cand = suite_root / name
+        if (cand / "SKILL.md").is_file():
+            discovered.append((name, cand.resolve()))
+        else:
+            missing.append(name)
+
+    if not discovered:
+        raise SystemExit(
+            f"Error: No sibling Research Skill Suite repos ({', '.join(SUITE_SIBLINGS)}) found under {suite_root}. "
+            "Clone sibling repos next to research-lets-go or pass --suite-root <DIR>."
+        )
+
+    included_skills = ["research-lets-go"] + [name for name, _ in discovered]
+    manifest = build_suite_plugin_manifest(included_skills)
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    plugin_skill_bytes = build_plugin_skill_md(
+        sorted(expected_knowledge),
+        include_suite_handoff=True,
+    ).encode("utf-8")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    entries: list[str] = []
+    with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("plugin.json", manifest_bytes)
+        entries.append("plugin.json")
+
+        # 1. Core skill: research-lets-go (web-adapted SKILL.md + openai.yaml + references/*.md)
+        zf.writestr("skills/research-lets-go/SKILL.md", plugin_skill_bytes)
+        entries.append("skills/research-lets-go/SKILL.md")
+        if OPENAI_YAML.exists():
+            zf.writestr(
+                "skills/research-lets-go/agents/openai.yaml",
+                OPENAI_YAML.read_text(encoding="utf-8").encode("utf-8"),
+            )
+            entries.append("skills/research-lets-go/agents/openai.yaml")
+        for name in sorted(expected_knowledge):
+            arc = f"skills/research-lets-go/references/{name}"
+            zf.writestr(arc, expected_knowledge[name].read_text(encoding="utf-8").encode("utf-8"))
+            entries.append(arc)
+
+        # 2. Sibling suite skills (each preserved as an independent progressive-disclosure skill)
+        for sib_name, sib_dir in discovered:
+            skill_arc = f"skills/{sib_name}/SKILL.md"
+            zf.writestr(skill_arc, (sib_dir / "SKILL.md").read_bytes())
+            entries.append(skill_arc)
+
+            for sub in SUITE_BUNDLE_SUBDIRS:
+                sub_dir = sib_dir / sub
+                if not sub_dir.is_dir():
+                    continue
+                for fpath in sorted(sub_dir.rglob("*")):
+                    if not fpath.is_file():
+                        continue
+                    rel_parts = fpath.relative_to(sib_dir).parts
+                    if any(part in SUITE_IGNORE_NAMES for part in rel_parts):
+                        continue
+                    if fpath.suffix in {".pyc", ".pyo"}:
+                        continue
+                    arc = f"skills/{sib_name}/" + fpath.relative_to(sib_dir).as_posix()
+                    zf.writestr(arc, fpath.read_bytes())
+                    entries.append(arc)
+
+    return {
+        "suite_plugin_zip_path": str(output_path),
+        "suite_root": str(suite_root),
+        "included_skills": included_skills,
+        "missing_skills": missing,
         "plugin_entries": entries,
         "plugin_entry_count": len(entries),
     }
@@ -328,7 +462,12 @@ def run_check() -> None:
     )
 
 
-def run_build(*, plugin_zip: Path | None = None) -> None:
+def run_build(
+    *,
+    plugin_zip: Path | None = None,
+    suite_plugin_zip: Path | None = None,
+    suite_root: Path | None = None,
+) -> None:
     if DIST_DIR.exists():
         shutil.rmtree(DIST_DIR)
     KNOWLEDGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -373,6 +512,13 @@ def run_build(*, plugin_zip: Path | None = None) -> None:
     }
     if plugin_zip is not None:
         payload["plugin_zip"] = build_plugin_zip(plugin_zip, expected_knowledge)
+    if suite_plugin_zip is not None:
+        resolved_suite_root = (suite_root or SKILL_ROOT.parent).expanduser().resolve()
+        payload["suite_plugin_zip"] = build_suite_plugin_zip(
+            suite_plugin_zip,
+            expected_knowledge,
+            resolved_suite_root,
+        )
 
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
@@ -406,12 +552,30 @@ def main() -> None:
             f"(default: {DEFAULT_PLUGIN_ZIP_PATH.relative_to(SKILL_ROOT)})."
         ),
     )
+    parser.add_argument(
+        "--suite-plugin-zip",
+        nargs="?",
+        const=str(DEFAULT_SUITE_PLUGIN_ZIP_PATH),
+        default=None,
+        help=(
+            "Build a unified multi-skill Agent Plugins 1.0 ZIP bundling research-lets-go + sibling "
+            "Research Skill Suite repos (journal-presets, cite-guard, eq2word, tab2word) "
+            f"(default: {DEFAULT_SUITE_PLUGIN_ZIP_PATH.relative_to(SKILL_ROOT)})."
+        ),
+    )
+    parser.add_argument(
+        "--suite-root",
+        default="",
+        help="Parent directory containing sibling suite repos when --suite-plugin-zip is used (default: parent of research-lets-go).",
+    )
     args = parser.parse_args()
     if args.check:
         run_check()
     else:
         zip_path = Path(args.plugin_zip).expanduser().resolve() if args.plugin_zip else None
-        run_build(plugin_zip=zip_path)
+        suite_zip_path = Path(args.suite_plugin_zip).expanduser().resolve() if args.suite_plugin_zip else None
+        suite_root_path = Path(args.suite_root).expanduser().resolve() if args.suite_root else None
+        run_build(plugin_zip=zip_path, suite_plugin_zip=suite_zip_path, suite_root=suite_root_path)
 
 
 if __name__ == "__main__":

@@ -208,6 +208,35 @@ def test_00_static_integrity() -> None:
             for ref_name in ref_targets:
                 assert f"skills/research-lets-go/references/{ref_name}" in names, ref_name
 
+        # Verify unified multi-skill Research Skill Suite plugin ZIP offline using a mock suite root (CI-safe)
+        mock_suite = pathlib.Path(ztmp) / "mock_suite"
+        for sib in ("journal-presets", "cite-guard", "eq2word", "tab2word"):
+            sdir = mock_suite / sib
+            (sdir / "agents").mkdir(parents=True)
+            (sdir / "scripts").mkdir(parents=True)
+            (sdir / "SKILL.md").write_text(f"---\nname: {sib}\ndescription: Mock {sib}.\n---\n# {sib}\n", encoding="utf-8")
+            (sdir / "agents" / "openai.yaml").write_text(f'interface:\n  display_name: "{sib}"\n', encoding="utf-8")
+            (sdir / "scripts" / "tool.py").write_text("print('ok')\n", encoding="utf-8")
+        # Plant ignored artifacts inside eq2word to verify they never leak into the plugin ZIP
+        (mock_suite / "eq2word" / ".venv").mkdir(parents=True)
+        (mock_suite / "eq2word" / ".venv" / "secret.txt").write_text("skip", encoding="utf-8")
+        (mock_suite / "eq2word" / "scripts" / "__pycache__").mkdir(parents=True)
+        (mock_suite / "eq2word" / "scripts" / "__pycache__" / "tool.cpython-312.pyc").write_bytes(b"pyc")
+
+        suite_zip = pathlib.Path(ztmp) / "research-skill-suite-plugin.zip"
+        sres = pack_mod.build_suite_plugin_zip(suite_zip, expected_kb, mock_suite)
+        assert sres["included_skills"] == ["research-lets-go", "journal-presets", "cite-guard", "eq2word", "tab2word"], sres
+        assert sres["missing_skills"] == [], sres
+        with zipfile.ZipFile(suite_zip, "r") as zf:
+            snames = set(zf.namelist())
+            smanifest = json.loads(zf.read("plugin.json").decode("utf-8"))
+            assert smanifest["name"] == "research-skill-suite" and smanifest["skills"] == "./skills/"
+            assert smanifest["extensions"]["com.openai"]["interface"]["displayName"]
+            for sname in sres["included_skills"]:
+                assert f"skills/{sname}/SKILL.md" in snames, sname
+                assert f"skills/{sname}/agents/openai.yaml" in snames, sname
+            assert not any(".venv" in n or "__pycache__" in n or n.endswith(".pyc") for n in snames), snames
+
 
 # ---------------------------------------------------------------------------
 # Group 01: Strict Pre-Write YAML Gate, Atomic Bundle & Abstract-Only Guardrail
@@ -1578,7 +1607,45 @@ def test_11_installers_cross_platform() -> None:
         detect_src = inspect.getsource(inst_mod.detect_pdf_environment)
         assert '"pdfplumber" if py_mods["pdfplumber"]' in detect_src, detect_src
 
-        # 7. POSIX `scripts/install.sh` parity test (including `claude` & `gpt` aliases and missing flag guards)
+        # 7. Cross-platform `--with-suite --suite-root` install / check-env / uninstall test (CI-safe mock suite)
+        mock_suite = tmp_path / "mock_suite"
+        for sib in ("journal-presets", "cite-guard"):
+            sdir = mock_suite / sib
+            sdir.mkdir(parents=True)
+            (sdir / "SKILL.md").write_text(f"---\nname: {sib}\ndescription: Mock {sib}.\n---\n", encoding="utf-8")
+        suite_proj = tmp_path / "suite_project"
+        suite_proj.mkdir()
+        s_ins = run_json_cmd([
+            PY, "scripts/install.py", "--target", "codex", "--scope", "project",
+            "--project-dir", str(suite_proj), "--with-suite", "--suite-root", str(mock_suite), "--json",
+        ])
+        assert s_ins["status"] == "ok", s_ins
+        assert s_ins["suite"]["found"] == ["journal-presets", "cite-guard"], s_ins["suite"]
+        assert s_ins["suite"]["missing"] == ["eq2word", "tab2word"], s_ins["suite"]
+        for rel in (
+            ".agents/skills/research-lets-go/SKILL.md",
+            ".agents/skills/journal-presets/SKILL.md",
+            ".agents/skills/cite-guard/SKILL.md",
+            ".codex/agents/rlg-attribution-auditor.toml",
+        ):
+            assert (suite_proj / rel).exists(), f"--with-suite missing: {rel}"
+
+        s_chk = run_json_cmd([
+            PY, "scripts/install.py", "--target", "codex", "--scope", "project",
+            "--project-dir", str(suite_proj), "--with-suite", "--suite-root", str(mock_suite), "--check-env", "--json",
+        ])
+        assert all(t["installed"] for t in s_chk["targets"]), s_chk["targets"]
+
+        s_un = run_json_cmd([
+            PY, "scripts/install.py", "--target", "codex", "--scope", "project",
+            "--project-dir", str(suite_proj), "--with-suite", "--suite-root", str(mock_suite), "--uninstall", "--json",
+        ])
+        assert s_un["status"] == "ok"
+        assert not (suite_proj / ".agents/skills/journal-presets").exists()
+        assert not (suite_proj / ".agents/skills/cite-guard").exists()
+        assert (mock_suite / "journal-presets" / "SKILL.md").exists(), "uninstall must NEVER touch suite sources!"
+
+        # 8. POSIX `scripts/install.sh` parity test (including `claude`, `gpt`, `--with-suite`, and missing flag guards)
         if os.name != "nt":
             sh_proj = tmp_path / "sh_project"
             sh_proj.mkdir()
@@ -1591,6 +1658,15 @@ def test_11_installers_cross_platform() -> None:
             assert (sh_proj / ".agents/skills/research-lets-go/SKILL.md").exists()
             assert (sh_proj / ".codex/agents/rlg-attribution-auditor.toml").exists()
             assert (sh_proj / ".codex/agents/rlg-blind-peer-reviewer.toml").exists()
+
+            sh_suite = tmp_path / "sh_suite_project"
+            sh_suite.mkdir()
+            run_ok([
+                "bash", "scripts/install.sh", "--target", "codex", "--scope", "project",
+                "--project-dir", str(sh_suite), "--with-suite", "--suite-root", str(mock_suite),
+            ])
+            assert (sh_suite / ".agents/skills/journal-presets/SKILL.md").exists()
+            assert (sh_suite / ".agents/skills/cite-guard/SKILL.md").exists()
 
             bad_sh = subprocess.run(
                 ["bash", "scripts/install.sh", "--target"],

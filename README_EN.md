@@ -99,16 +99,18 @@ python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-c
 python3 scripts/init_obsidian_vault.py --vault "/abs/path/to/YourVault" --save-config --with-extras
 
 # 2. Cross-platform install (Windows / macOS / Linux — uses admin-free NTFS Junctions on Windows;
-#    add --with-pdf-tools for lightweight ~15MB pymupdf to cut PDF reading tokens by 65%-85%)
+#    add --with-pdf-tools for lightweight ~15MB pymupdf to cut PDF reading tokens by 65%-85%;
+#    add --with-suite to also link sibling Research Skill Suite repos cloned next to research-lets-go)
 python scripts/install.py --target all --scope global --with-pdf-tools
-# (macOS/Linux also supports `bash scripts/install.sh --target all --scope global`; Windows PowerShell: `scripts/install.ps1`)
+# (macOS/Linux also supports `bash scripts/install.sh --target all --scope global [--with-suite]`; Windows PowerShell: `scripts/install.ps1`)
 # Check installed links, Obsidian binding, and local PDF backend readiness:
 python scripts/install.py --check-env
 
 # 3. (Optional) Verify locally with the standalone offline regression suite
 python tests/run_regression.py
 
-# 4. (Optional) Build the ChatGPT Projects / Plugins upload bundle (add `--plugin-zip` for ChatGPT Plugins ZIP)
+# 4. (Optional) Build the ChatGPT Projects / Plugins upload bundle
+#    (add `--plugin-zip` for single-skill ZIP, or `--suite-plugin-zip` for the unified 5-skill Research Skill Suite ZIP)
 python scripts/build_chatgpt_pack.py
 ```
 
@@ -123,6 +125,8 @@ python scripts/build_chatgpt_pack.py
 | [tab2word](https://github.com/Xinhui-Luo/tab2word) | Zero-dependency academic three-line table converter for Word/WPS (`.docx`) | ✅ Open Source |
 | [journal-presets](https://github.com/Xinhui-Luo/journal-presets) | Machine-readable formatting presets for 27 Control/Robotics/Aerospace journals | ✅ Open Source |
 | [cite-guard](https://github.com/Xinhui-Luo/cite-guard) | Academic citation verification, metadata enrichment, and GB/T 7714 / journal / Word `.docx` export | ✅ Open Source |
+
+> **Unified Suite Integration (independent repos, zero context bloat)**: Clone sibling repos into the same parent directory and run `python scripts/install.py --target all --scope global --with-suite` for local agents, or `python scripts/build_chatgpt_pack.py --suite-plugin-zip` to export a single **Agent Plugins 1.0 multi-skill ZIP** bundling all 5 progressive-disclosure skills.
 
 ---
 
