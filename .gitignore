@@ -1,6 +1,9 @@
 # Local machine config (contains personal Obsidian vault path)
 obsidian.config.local.json
 
+# Generated ChatGPT Plugin ZIP archives (rebuild via `scripts/build_chatgpt_pack.py --plugin-zip`)
+adapters/gpt/*.zip
+
 # OS & Editor artifacts
 .DS_Store
 Thumbs.db

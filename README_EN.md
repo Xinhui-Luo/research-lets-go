@@ -79,9 +79,9 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
 6. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
    - Bridges undergraduate-to-graduate domain switches by pairing **5-second black-box I/O intuition** with **source-domain structural analogies** anchored to your prior background in `Research_Memory.md` (with explicit analogy breakdown boundaries &amp; cross-field *False Friends* alerts), saving reusable hover-preview concept cards in `01_AI_Papers/Concepts/`.
 7. **Adaptive Native Parallel Subagent Orchestration Across Global &amp; Domestic Harnesses (`DeepSeek Harness`, `Kimi Code`, `ZCode`, `Codex`, `Claude Code`, `Antigravity`)**:
-   - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent`), Kimi Code (`~/.kimi-code/agents/rlg-*.md`), ZCode (`~/.zcode/agents/rlg-*.md`), OpenAI Codex (`spawn_agent`), Claude Code (`Task` / `rlg-*`), and Antigravity (`invoke_subagent`)**—plus dedicated tuning (`references/deepseek-domestic-tuning.md`) for DeepSeek, Kimi, and GLM models.
-8. **Single Source of Truth Across Local &amp; ChatGPT**:
-   - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Custom GPT / Projects bundle (`--check` enforced in CI).
+   - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent`), Kimi Code (`~/.kimi-code/agents/rlg-*.md`), ZCode (`~/.zcode/agents/rlg-*.md`), OpenAI Codex (`spawn_agent` / `wait_agent` + `.codex/agents/rlg-*.toml`), Claude Code (`Task` / `rlg-*`), and Antigravity (`invoke_subagent`)**—plus dedicated tuning (`references/deepseek-domestic-tuning.md`) for DeepSeek, Kimi, and GLM models.
+8. **Single Source of Truth Across Local &amp; ChatGPT (Projects / Plugins)**:
+   - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Projects / Plugins bundle (plus `--plugin-zip` for Agent Plugins 1.0 ZIP upload, `--check` enforced in CI).
 9. **Optional Interactive Obsidian Extensions (`extras/paper-console/` &amp; `extras/departure-home/`)**:
    - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer; and optionally drop `extras/departure-home/Departure_Home.md` into `00_Dashboard/` as a translucent glass-pixel-art launchpad with **4 switchable Day/Night scenes** (Mountain Camp, Seaside Cafe, Research Lab, Cozy Study) featuring all 8 companion animals interacting warmly around a clean quick-capture box into `02_My_Ideas/Inbox/`.
 
@@ -108,7 +108,7 @@ python scripts/install.py --check-env
 # 3. (Optional) Verify locally with the standalone offline regression suite
 python tests/run_regression.py
 
-# 4. (Optional) Build the ChatGPT Custom GPT / Projects upload bundle
+# 4. (Optional) Build the ChatGPT Projects / Plugins upload bundle (add `--plugin-zip` for ChatGPT Plugins ZIP)
 python scripts/build_chatgpt_pack.py
 ```
 

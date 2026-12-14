@@ -52,4 +52,4 @@ python3 ./scripts/init_obsidian_vault.py --vault "/你的/Obsidian库绝对路�
 若在外部客户端调用 `glm-5` / `glm-4-plus` / `glm-z1` API：
 1. 运行 `python3 ./scripts/build_chatgpt_pack.py` 同步最新提示词；
 2. 复制 `adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md`（通用国产主力模型精调系统提示词，已内置针对 GLM 模型“防把 `_Brief` 概览拆成纯序号列表导致门禁拦截”及“防 `<think>` 正文缩水”的校准规则）作为系统提示词；
-3. 上传 `adapters/gpt/chatgpt-dist/knowledge/` 下的全部 13 份 `.md` 规范文件即可。
+3. 上传 `adapters/gpt/chatgpt-dist/knowledge/` 下的全部 14 份 `.md` 规范文件即可。

@@ -6,7 +6,7 @@ Zero external dependencies (Python 3.9+ stdlib only).
 Why Python instead of Bash-only:
   - On macOS / Linux: creates clean symlinks identical to `scripts/install.sh`.
   - On Windows: uses NTFS Directory Junctions (`mklink /J`) for skill directories and
-    NTFS hard links (with graceful copy fallback across drives) for `rlg-*.md` subagent files,
+    NTFS hard links (with graceful copy fallback across drives) for `rlg-*.md` / `rlg-*.toml` subagent files,
     so standard Windows users do NOT need Administrator privileges or Developer Mode!
 
 Supported targets:
@@ -264,10 +264,10 @@ def collect_target_plan(
             seen_skill_dirs.add(key)
             skill_dests.append((parent, label))
 
-    def add_agents(src_dir: Path, dest_dir: Path, label: str) -> None:
+    def add_agents(src_dir: Path, dest_dir: Path, label: str, pattern: str = "rlg-*.md") -> None:
         if not src_dir.exists():
             return
-        for src in sorted(src_dir.glob("rlg-*.md")):
+        for src in sorted(src_dir.glob(pattern)):
             pair = (src.resolve(), dest_dir)
             if pair not in seen_agent_pairs:
                 seen_agent_pairs.add(pair)
@@ -293,6 +293,12 @@ def collect_target_plan(
                 add_skill(root / ".agents" / "skills", "Codex CLI (global ~/.agents/skills)")
             else:
                 add_skill(root / ".agents" / "skills", "Codex CLI (project .agents/skills)")
+            add_agents(
+                SKILL_DIR / "adapters" / "gpt" / "agents",
+                root / ".codex" / "agents",
+                f"Codex CLI ({scope} .codex/agents)",
+                pattern="rlg-*.toml",
+            )
         elif t == "deepseek-harness":
             add_skill(root / ".dsh" / "skills", f"DeepSeek Harness ({scope} .dsh/skills)")
             add_skill(root / ".agents" / "skills", f"DeepSeek Harness ({scope} .agents/skills)")

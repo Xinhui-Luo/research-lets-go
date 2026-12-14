@@ -1,15 +1,9 @@
 ---
 name: research-lets-go
 description: >-
-  Research, Let's Go! (科研-现在就出发): AI deep paper reading & Obsidian Markdown research
-  vault skill covering Stage 1 4-step literature discovery & verification
-  (OpenAlex/arXiv/Crossref/Semantic Scholar), Stage 2 on-demand paper Brief/Deep Notes
-  centered on Contribution-to-Method-to-Evidence attribution tracing (with abstract-only
-  deferral & single-point Q&A), Stage 3 advisor Q&A sparring, Stage 4 cross-paper gap
-  synthesis & MVP proposals, plus persistent Research Memory (课题记忆), daily research logs
-  (科研日结/每日工作总结), weekly reviews & read-only vault health lint (周复盘/周报/库体检),
-  cross-disciplinary terminology bridge with Obsidian Hover-Dictionary (跨专业破壁/专业名词解析/悬停词典),
-  and zero-to-one baseline de-escalation & L0 minimal simulation specs (从零开题/复杂论文逆向降维/找最基础数据与标准算例/底层仿真规格书).
+  AI paper reading & Obsidian research vault skill (科研-现在就出发): verified literature
+  search, attribution-audited Brief/Notes, advisor Q&A, cross-paper gap MVP, L0 baseline
+  specs, hover-dictionary, and daily/weekly logs (找文献/精读归因/组会/逆向降维/科研日结).
 ---
 
 # 科研-现在就出发（Research, Let's Go!）
@@ -68,7 +62,7 @@ description: >-
 
 1. **自适应轻重分离 · 真并行 Subagent 扇出协议（详见 [subagent-orchestration.md](./references/subagent-orchestration.md)，国产模型必读 [deepseek-domestic-tuning.md](./references/deepseek-domestic-tuning.md)）**：
    - **轻量通道（强制 `0` 子智能体，主线程直回以节省额度）**：单点细节答疑、`search_papers.py locate` 单篇精准定位、仅生成单篇 `<Stem>_Brief.md` 速览、模拟导师单题追问（每次 1 题）、`Inbox` 闪念与 `save-daily` 日结，一律由主线程直接完成；
-   - **重型并发通道（当前宿主具备 DeepSeek Harness `subagent`、Kimi Code `Agent`/`rlg-*`、ZCode `.zcode/agents/rlg-*`、Codex `spawn_agent`、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
+   - **重型并发通道（当前宿主具备 DeepSeek Harness `subagent`、Kimi Code `Agent`/`rlg-*`、ZCode `.zcode/agents/rlg-*`、Codex `spawn_agent`/`wait_agent`（及 `.codex/agents/rlg-*.toml`）、Claude Code `Task`/`rlg-*` 或 Antigravity `invoke_subagent` 工具时，主线程担任总协调官，必须在同一轮并发拉起 2–3 个上下文物理隔离的只读子智能体）**：
      1. **Stage 1 四步文献调研**（若仅找特定某篇已知论文则主线程直跑 `search_papers.py locate --query ... [--author ...] [--year ...]` 1 步命中，不派子代理）：方向调研时主线程先跑 `probe` 锚定英文术语，随即**并发派生 2 个子智能体**（`⚔️ Mainstream-Scout` 主线与雪球检索 ∥ `🎭 PriorArt-Critic` 拆块反例与先例排雷，均配 `--blocks` 与 `--exclude` 跨界排噪并各自输出 `/tmp/rlg_*.json`），返回后主线程跑 `dedup` 去重剔噪并统一调用 `save-candidates`；
      2. **从零开题逆向降维**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
@@ -89,6 +83,11 @@ description: >-
    - 每日工作总结：`save_to_obsidian.py save-daily --theme "具体推进主题" [--date YYYY-MM-DD] [--related-papers ...] --content-file <daily.md>`（写入 `03_Daily_Logs/YYYY-MM-DD 主题.md`）；
    - 周末复盘与只读体检：先跑 `save_to_obsidian.py vault-status --days 7`，再跑 `save_to_obsidian.py save-weekly --content-file <weekly.md>` 直接存入 `03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md`，**随后必须在对话框里向用户报备保存路径、进展摘要与体检提示**；
    - 跨论文盘点、底层仿真规格书、想法与跨专业悬停概念卡：从零开题逆向寻源调 `search_papers.py baseline-hunt [--from-paper <DOI/arXiv>] [--topic ...]`，确认后用 `save-idea --kind baseline-spec --title "<标题>" --data-paradigm <Type-A|Type-B|Type-C>` 写入 `02_My_Ideas/Sparks/`；`list-domain --domain <Domain>` 盘点已读笔记；`append-sparring` 追加演练复盘；常规想法用 `save-idea --kind <inbox|spark|question> --title "<标题>"`；跨专业衔接每篇限挑 2–4 个核心复用概念调 `save-concept --name "<术语名>" --slug <Slug> --aliases ... --prior-background ... --from-paper <Stem>_Notes` 写入 `01_AI_Papers/Concepts/`。
+4. **自主执行边界、验证闭环与指令优先级（适配 GPT-6.3 / 现代推理模型，防过度请示停顿）**：
+   - **已授权任务直通执行到底**：当用户已明确指定目标论文、检索方向或归档需求时，直接完成 `extract_pdf.py` 预处理、只读子智能体并发分析与 `save_to_obsidian.py` 落盘；若门禁脚本返回非零退出码，自主按报错 JSON 修正并重跑直至返回 `"status": "ok"`，**不要在常规可逆步骤中途停下汇报计划或反复请示确认**；
+   - **仅三类边界必须停下先征询用户**：(a) 写入或修改 `02_My_Ideas/Sparks/`（原创想法主权区）；(b) 删除或覆盖非本次目标的已有库文件；(c) 关键输入缺失（既未给论文/方向，也无法从 `Research_Memory.md` 确定目标）；
+   - **用户当轮显式指令优先**：若用户直接提出的输出形式、落盘与否或分析范围与本 Skill 默认路由存在冲突，始终以用户当轮显式指令为准；
+   - **推理深度与持久模式匹配**：轻量通道（单点答疑 / `locate` / `_Brief` / 日结）使用常规推理档位（如 GPT-6.3 `medium`，不开启 Persistent Mode）；仅在重型精读归因、三件套、逆向降维或批量跨论文综合时切至 `high`（批量任务按需开启 Persistent Mode，并以落盘校验通过为明确完成判据）。
 
 ---
 

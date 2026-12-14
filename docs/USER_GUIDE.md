@@ -65,7 +65,7 @@ bash <SKILL_DIR>/scripts/install.sh --target antigravity --scope global
 # 只装到 Claude Code（软链到 ~/.claude/skills 与 ~/.claude/agents）
 bash <SKILL_DIR>/scripts/install.sh --target claude-code --scope global
 
-# 只装到 Codex CLI（软链到 ~/.codex/skills 和 ~/.agents/skills）
+# 只装到 Codex CLI（软链到 ~/.codex/skills、~/.agents/skills 并注册 4 位 ~/.codex/agents/rlg-*.toml 子智能体）
 bash <SKILL_DIR>/scripts/install.sh --target codex --scope global
 ```
 
@@ -79,18 +79,23 @@ bash <SKILL_DIR>/scripts/install.sh --target codex --scope global
   "Bash(python3 <SKILL_DIR>/scripts/init_obsidian_vault.py*)"
   ```
 
-### 2. ChatGPT 网页端（Custom GPT / Projects）
+### 2. ChatGPT 网页端（ChatGPT Plugins / Projects）
 
-网页端不能直接读本机文件夹，使用自动打包脚本生成上传包：
+> OpenAI 已于 2026-12-11 下线标准版 Custom GPTs，现推荐通过 **ChatGPT Plugins（一键 ZIP 导入）** 或 **ChatGPT Projects** 使用：
+
+- **方式 A · ChatGPT Plugins 一键导入（推荐）**：
+  运行 `python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py --plugin-zip`，在 ChatGPT 的 **Plugins → Upload ZIP** 上传生成的 `adapters/gpt/research-lets-go-chatgpt-plugin.zip` 即可（内含标准 `plugin.json`、`SKILL.md` 与全部 14 份规范）。
+- **方式 B · ChatGPT Projects 手工配置**：
+  运行自动打包脚本生成上传包：
 
 ```bash
 python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 ```
 
 随后按 4 步配置：
-1. 在 ChatGPT 新建 **Custom GPT**（建议命名：`科研-现在就出发 · Research, Let's Go!`）或新建 **Project**；
-2. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/CUSTOM_GPT_INSTRUCTIONS.md`，全文粘贴到 **Instructions**（脚本已自动控制字数在 8000 字符以内，与本地 `SKILL.md` 严格同源）；
-3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 13 个 `.md` 文件**全选上传到 **Knowledge / Files**（远低于 ChatGPT 20 文件上限）；
+1. 在 ChatGPT 新建 **Project**（建议命名：`科研-现在就出发 · Research, Let's Go!`）；
+2. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/CHATGPT_PROJECT_INSTRUCTIONS.md`，全文粘贴到 **Project Instructions**（脚本已自动控制字数在 8000 字符以内，与本地 `SKILL.md` 严格同源；同目录同步保留 `CUSTOM_GPT_INSTRUCTIONS.md` 兼容延期企业工作区）；
+3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 14 个 `.md` 文件**全选上传到 **Project Files**（远低于 20 文件上限）；
 4. 勾选 **Web Search**（用于 Stage 1 实时检索验真）与 **Code Interpreter**（可选，支持直接打包下载 `.md` 文件拖进 Obsidian）。
 5. **Cherry Studio / Chatbox / DeepSeek 与国产 API 知识库用户**：请直接使用自动同步生成的 `<SKILL_DIR>/adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md` 作为系统提示词（已内置国产推理模型防 `<think>` 缩水与防公文套话校准），详见 [DeepSeek Harness 与国产模型专属接入说明](../adapters/deepseek-harness/README.md)。
 

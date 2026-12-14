@@ -4,6 +4,23 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.2] - 2026-12-14
+
+### Added
+- **First-Class OpenAI Codex Custom Subagents (`adapters/gpt/agents/rlg-*.toml`)**:
+  - Added 4 native Codex TOML subagents (`rlg-attribution-auditor.toml`, `rlg-blind-peer-reviewer.toml`, `rlg-literature-critic.toml`, `rlg-baseline-hunter.toml`), locking the deep-audit and blind-review agents to `sandbox_mode = "read-only"` with `model_reasoning_effort = "high"` (and search agents to `"medium"`) while inheriting the parent session's active model (e.g., `gpt-6.3-astra`);
+  - Extended `scripts/install.py` and `scripts/install.sh` (`--target codex` / `all`) to auto-link/hardlink `rlg-*.toml` into `~/.codex/agents/` (global) or `.codex/agents/` (project) across Windows, macOS, and Linux.
+- **ChatGPT Plugins (Agent Plugins 1.0 ZIP) & Projects Migration (`scripts/build_chatgpt_pack.py`, `adapters/gpt/README.md`)**:
+  - Migrated ChatGPT web instructions and guides from retired Custom GPTs (sunsetted 2026-12-11) to **ChatGPT Projects** (`CHATGPT_PROJECT_INSTRUCTIONS.md`, retaining `CUSTOM_GPT_INSTRUCTIONS.md` for backward compatibility) and added `--plugin-zip` to export a portable Agent Plugins 1.0 ZIP archive (`plugin.json` + `skills/research-lets-go/SKILL.md` with working `./references/` links + `agents/openai.yaml` + all 14 `references/*.md`).
+
+### Improved
+- **GPT-6.3 Astra & Modern Reasoning Model Tuning (`SKILL.md`, `references/subagent-orchestration.md`, `adapters/gpt/README.md`)**:
+  - Tightened `SKILL.md` frontmatter `description` from 767 chars to 274 chars with front-loaded bilingual triggers to prevent truncation under Codex's skill-index context budget;
+  - Added explicit autonomy, verification-loop completion, and user-override rules in `SKILL.md` Section 5 to prevent frontier reasoning models from stalling in unnecessary approval-pause loops while strictly preserving human sovereignty over `02_My_Ideas/Sparks/`;
+  - Updated Codex multi-agent references to `spawn_agent` / `wait_agent`, documented `model_reasoning_effort` (`medium` vs `high`) & Persistent Mode ($\infty$) boundaries plus optional GPT-6.3 native audio/video research inputs, and fixed stale `13` → `14` knowledge-file count references across READMEs and guides.
+- **Expanded Regression Coverage (`tests/run_regression.py`)**:
+  - Added static assertions for `SKILL.md` concise description budget (`<= 350` chars), `.toml` syntax/sandbox validation & privacy scanning, Agent Plugins 1.0 ZIP manifest/link integrity, and cross-platform `install.py` / `install.sh` Codex `.codex/agents/rlg-*.toml` installation & uninstallation.
+
 ## [1.8.1] - 2026-12-11
 
 ### Improved

@@ -91,8 +91,9 @@ link_subagent_files() {
   local src_dir="$1"
   local agents_dest="$2"
   local label="$3"
+  local pattern="${4:-rlg-*.md}"
   mkdir -p "$agents_dest"
-  for src in "${src_dir}"/rlg-*.md; do
+  for src in "${src_dir}"/${pattern}; do
     [[ -f "$src" ]] || continue
     local fname
     fname="$(basename "$src")"
@@ -122,8 +123,10 @@ install_codex() {
   if [[ "$SCOPE" == "global" ]]; then
     link_skill "${HOME}/.codex/skills" "Codex CLI (global ~/.codex/skills)"
     link_skill "${HOME}/.agents/skills" "Codex CLI (global ~/.agents/skills)"
+    link_subagent_files "${SKILL_DIR}/adapters/gpt/agents" "${HOME}/.codex/agents" "Codex CLI (global ~/.codex/agents)" "rlg-*.toml"
   else
     link_skill "${PROJECT_DIR}/.agents/skills" "Codex CLI (project .agents/skills)"
+    link_subagent_files "${SKILL_DIR}/adapters/gpt/agents" "${PROJECT_DIR}/.codex/agents" "Codex CLI (project .codex/agents)" "rlg-*.toml"
   fi
 }
 

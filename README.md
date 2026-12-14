@@ -120,7 +120,7 @@ flowchart LR
   - **Stage 4 · 跨论文找 Gap、立题 MVP 与每日科研管家**：跨多篇已读 `.md` 织横向对比矩阵 → `E0` 最小量级估算与 2–3 天证伪探针 → F1–F10 止损审查；收工前一句指令把当天工作对话压成 `YYYY-MM-DD 主题.md`，周末一键汇总周报草稿。
 - **轻重分离的真多智能体并发编排 ＋ 单一真源跨端同步**：
   - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🥫 午餐肉**），章节标题清爽不堆装饰 Emoji；
-  - **真并行 Subagent 扇出（UI 可见）＋ 国产主力底座专项校准**：在 **DeepSeek Harness (`dsh` 原生 `subagent`)、Kimi Code（`Agent` + `rlg-*` 禁写子代理）、ZCode（`.zcode/agents/rlg-*`）、OpenAI Codex（`spawn_agent` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*`）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；同时内置针对 DeepSeek、Kimi、智谱 GLM 的**防 `<think>` 掏空正文、防长文审稿温和化、防 `_Brief` 列表碎片化、防基金申报书公文套话及 Heredoc 零转义写盘**校准（`build_chatgpt_pack.py --check` CI 强制零漂移校验，仅 13 份核心知识文件）。
+  - **真并行 Subagent 扇出（UI 可见）＋ 国产主力底座专项校准**：在 **DeepSeek Harness (`dsh` 原生 `subagent`)、Kimi Code（`Agent` + `rlg-*` 禁写子代理）、ZCode（`.zcode/agents/rlg-*`）、OpenAI Codex（`spawn_agent`/`wait_agent` + `.codex/agents/rlg-*.toml` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*`）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；同时内置针对 DeepSeek、Kimi、智谱 GLM 的**防 `<think>` 掏空正文、防长文审稿温和化、防 `_Brief` 列表碎片化、防基金申报书公文套话及 Heredoc 零转义写盘**校准（`build_chatgpt_pack.py --check` CI 强制零漂移校验，共 14 份核心知识文件）。
 
 ---
 
@@ -155,7 +155,7 @@ bash scripts/install.sh --target all --scope global
 # 检查本机安装链接、Obsidian 配置与省 Token PDF 解析后端就绪状态
 python scripts/install.py --check-env
 
-# 网页端与国产 API 客户端（ChatGPT / Cherry Studio / Kimi+ / 智谱清言）：一键生成指令与 13 份知识库上传包
+# 网页端与国产 API 客户端（ChatGPT Projects & Plugins / Cherry Studio / Kimi+ / 智谱清言）：一键生成指令与 14 份知识库上传包（加 --plugin-zip 可导出 ChatGPT Plugins ZIP）
 python scripts/build_chatgpt_pack.py
 ```
 

@@ -109,6 +109,15 @@ def test_00_static_integrity() -> None:
     assert "name: research-lets-go" in fm, "SKILL.md name must be research-lets-go"
     assert "description:" in fm, "SKILL.md missing description"
     assert "<" not in fm and "\\->" not in fm, "SKILL.md frontmatter must stay clean of angle brackets/escaped arrows"
+    desc_lines = [
+        line.strip()
+        for line in fm.splitlines()
+        if not line.startswith("name:") and not line.startswith("description:")
+    ]
+    desc_text = " ".join(desc_lines).strip()
+    assert 40 <= len(desc_text) <= 350, (
+        f"SKILL.md description should stay concise (<= 350 chars to avoid Codex skill-index truncation), got {len(desc_text)}"
+    )
     assert "<!-- SHARED-CORE-START -->" in skill_text and "<!-- SHARED-CORE-END -->" in skill_text
 
     # 3. No hardcoded personal paths leaked into tracked repo files
@@ -126,7 +135,7 @@ def test_00_static_integrity() -> None:
         rel = p.relative_to(REPO_ROOT).as_posix()
         if rel in skip:
             continue
-        if p.suffix in {".md", ".py", ".sh", ".ps1", ".json", ".yml", ".yaml", ".base"}:
+        if p.suffix in {".md", ".py", ".sh", ".ps1", ".json", ".yml", ".yaml", ".toml", ".base"}:
             txt = p.read_text(encoding="utf-8", errors="ignore")
             if re.search(r"/Users/[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+", txt):
                 leaks.append(rel)
@@ -142,15 +151,62 @@ def test_00_static_integrity() -> None:
     ]:
         agents = sorted(p.name for p in (REPO_ROOT / sub_dir).glob("rlg-*.md"))
         assert len(agents) == 4, f"Expected 4 {label} subagents, got {agents}"
+
+    # Verify OpenAI Codex custom TOML subagents (with hard read-only sandboxes for audit/blind-review)
+    codex_agents = sorted((REPO_ROOT / "adapters/gpt/agents").glob("rlg-*.toml"))
+    assert len(codex_agents) == 4, f"Expected 4 Codex TOML subagents, got {[p.name for p in codex_agents]}"
+    try:
+        import tomllib as _tomllib  # Python 3.11+
+    except ImportError:
+        _tomllib = None
+    for toml_path in codex_agents:
+        toml_txt = toml_path.read_text(encoding="utf-8")
+        if _tomllib is not None:
+            parsed = _tomllib.loads(toml_txt)
+            assert parsed.get("name") == toml_path.stem, parsed
+            assert parsed.get("description") and parsed.get("developer_instructions"), parsed
+            if toml_path.stem in {"rlg-attribution-auditor", "rlg-blind-peer-reviewer"}:
+                assert parsed.get("sandbox_mode") == "read-only", parsed
+                assert parsed.get("model_reasoning_effort") == "high", parsed
+        else:
+            assert f'name = "{toml_path.stem}"' in toml_txt and "developer_instructions =" in toml_txt
+            if toml_path.stem in {"rlg-attribution-auditor", "rlg-blind-peer-reviewer"}:
+                assert 'sandbox_mode = "read-only"' in toml_txt
+                assert 'model_reasoning_effort = "high"' in toml_txt
+
     assert (REPO_ROOT / "references/subagent-orchestration.md").exists()
     assert (REPO_ROOT / "references/deepseek-domestic-tuning.md").exists()
     dsh_patch = (REPO_ROOT / "adapters/deepseek-harness/cordis.patch.example.yml").read_text(encoding="utf-8")
     assert "@deepseek-ai/dsh-tool-subagent" in dsh_patch and "@deepseek-ai/dsh-skill-filesystem" in dsh_patch
     assert (REPO_ROOT / "adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md").exists()
 
-    # 5. Local & ChatGPT/Domestic SSOT parity
+    # 5. Local & ChatGPT Projects / Plugins / Domestic SSOT parity
     ssot = run_json_cmd([PY, "scripts/build_chatgpt_pack.py", "--check"])
     assert ssot["status"] == "ok", ssot
+    assert (REPO_ROOT / "adapters/gpt/chatgpt-dist/CHATGPT_PROJECT_INSTRUCTIONS.md").exists()
+
+    # Verify Agent Plugins 1.0 ZIP builder offline in a temp directory (without mutating repo files)
+    import zipfile
+    import build_chatgpt_pack as pack_mod
+
+    with tempfile.TemporaryDirectory() as ztmp:
+        out_zip = pathlib.Path(ztmp) / "research-lets-go-plugin.zip"
+        expected_kb = pack_mod.collect_expected_knowledge()
+        zres = pack_mod.build_plugin_zip(out_zip, expected_kb)
+        assert out_zip.exists() and zres["plugin_entry_count"] == len(expected_kb) + 3, zres
+        with zipfile.ZipFile(out_zip, "r") as zf:
+            names = set(zf.namelist())
+            assert "plugin.json" in names
+            assert "skills/research-lets-go/SKILL.md" in names
+            assert "skills/research-lets-go/agents/openai.yaml" in names
+            manifest = json.loads(zf.read("plugin.json").decode("utf-8"))
+            assert manifest["name"] == "research-lets-go" and manifest["skills"] == "./skills/"
+            assert manifest["extensions"]["com.openai"]["interface"]["displayName"]
+            plugin_skill = zf.read("skills/research-lets-go/SKILL.md").decode("utf-8")
+            ref_targets = re.findall(r"\(\./references/([^)]+)\)", plugin_skill)
+            assert ref_targets, "Plugin SKILL.md should preserve relative ./references/ links"
+            for ref_name in ref_targets:
+                assert f"skills/research-lets-go/references/{ref_name}" in names, ref_name
 
 
 # ---------------------------------------------------------------------------
@@ -1443,6 +1499,10 @@ def test_11_installers_cross_platform() -> None:
             ".agents/skills/research-lets-go/SKILL.md",
             ".claude/skills/research-lets-go/SKILL.md",
             ".claude/agents/rlg-blind-peer-reviewer.md",
+            ".codex/agents/rlg-attribution-auditor.toml",
+            ".codex/agents/rlg-blind-peer-reviewer.toml",
+            ".codex/agents/rlg-literature-critic.toml",
+            ".codex/agents/rlg-baseline-hunter.toml",
             ".dsh/skills/research-lets-go/SKILL.md",
             ".kimi/skills/research-lets-go/SKILL.md",
             ".kimi-code/skills/research-lets-go/SKILL.md",
@@ -1529,6 +1589,8 @@ def test_11_installers_cross_platform() -> None:
             assert (sh_proj / ".zcode/agents/rlg-attribution-auditor.md").exists()
             assert (sh_proj / ".claude/skills/research-lets-go/SKILL.md").exists()
             assert (sh_proj / ".agents/skills/research-lets-go/SKILL.md").exists()
+            assert (sh_proj / ".codex/agents/rlg-attribution-auditor.toml").exists()
+            assert (sh_proj / ".codex/agents/rlg-blind-peer-reviewer.toml").exists()
 
             bad_sh = subprocess.run(
                 ["bash", "scripts/install.sh", "--target"],
