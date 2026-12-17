@@ -4,6 +4,18 @@ All notable changes to **Research, Let's Go! (科研-现在就出发)** will be 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.9.0] - 2026-12-17
+
+### Added
+- **Stage 1R · Weekly Radar — Periodic Paper Recommendations & Academic News (`references/weekly-radar.md`, `scripts/search_papers.py`, `scripts/fetch_news.py`, `scripts/radar_brief.py`, `SKILL.md`)**:
+  - Extended `scripts/search_papers.py` with `scan-venues` (per-ISSN OpenAlex scans without capping pre-scheduled future-issue articles, plus optional arXiv categories), `lookup-venue` (OpenAlex Sources ISSN lookup), exact date-window/venue-exclusion filters, and `verify` retraction/correction & DataCite/arXiv checks (pure Python 3.9+ stdlib);
+  - Added `scripts/fetch_news.py` for read-only RSS/Atom and GitHub Releases collection with `N1 / N2 / N3` source-tier tagging (`N3` aggregators flagged as leads only, blocked from direct citation), URL/title deduplication, ETag/Last-Modified caching, and safe redirect guards;
+  - Added `scripts/radar_brief.py` (`validate`, `build-ledger`, `check-dedup`, `render`) supporting cross-issue, optional Obsidian `Notes` (`--include-vault-notes`), and optional read-only Zotero (`--include-zotero`, `IN_ZOTERO`) deduplication (including preprint-to-published `STATUS_UPGRADE` tracking), dual-format HTML + Markdown rendering from a `_data/` JSON SSOT (preserving `USER-NOTES` blocks on re-render), and opt-in `--sync-candidates` export to Domain MOCs;
+  - Added `radar.config.example.json` (excluding `radar.config.local.json` from Git, `install.py` copy mode, and `--suite-plugin-zip`), three starter presets under `extras/radar-presets/` (`ai-ml.json`, `robotics-control.json`, `biomed-life-sciences.json`), and optional scheduling templates in `extras/weekly-radar/README.md` (Mirasim, Windows Task Scheduler, macOS `launchd`, Linux `cron`).
+- **Docs, Distribution Packs & Offline Regression Coverage**:
+  - Wired Stage 1R into `SKILL.md` (`15` reference files; ChatGPT instructions `7,819 / 8,000` chars), updated `README.md`, `README_EN.md`, guides/adapters, and rebuilt `adapters/gpt/chatgpt-dist/` and `DEEPSEEK_SYSTEM_PROMPT.md`;
+  - Added offline regression groups `16_weekly_radar_offline` and `17_weekly_radar_phase2_offline` in `tests/run_regression.py` (`18/18` passing).
+
 ## [1.8.3] - 2026-12-14
 
 ### Added
