@@ -14,6 +14,7 @@
    - 并行派 **⚔️ 大将军**（主线/综述/近 2 年 SOTA）＋ **🎭 显眼包**（反面批评/跨界方案）调用零依赖 `search_papers.py`（OpenAlex + arXiv + Crossref）实检索；
    - **🦸 superhero** 三层去重验真（无法确认真实存在的灰区一律踢出），**🦊 老狐狸** 给新手 3 步先读顺序；
    - 核验通过的 `L2/L3` 候选写入 `01_AI_Papers/Domains/<领域>.md` 的「待读候选文献队列」，**不在 `Notes/` 建空壳笔记，也不对未读全文的候选打审稿评级**。
+   - **Stage 1R · 前沿雷达（每周论文推荐与学术新闻，详见 [weekly-radar.md](../references/weekly-radar.md)）**：区别于向内复盘的周复盘，按 `7–14` 天窗口巡检顶刊 ISSN / arXiv 新论文与 `N1/N2` 学术动态，输出配对 HTML/MD 简报至 `01_AI_Papers/Briefs/`；支持 3 步订阅向导（用 `search_papers.py lookup-venue` 自动查 `issn_l`）、跨学科预设 `extras/radar-presets/`、可选 Obsidian Notes / Zotero 联合去重与显式 `--sync-candidates` 候选同步，以及 `extras/weekly-radar/README.md` 定时模板。
 2. **Stage 2 · 单篇按需速览 / 精读（不再强塞三件套）**：
    - **速览模式**（未指定模式时的默认轻量档）：仅产出 `_Brief.md`（1 分钟概览 + 导师一眼定性 + 条件式 A/B/C + 规范引用）；
    - **精读模式**：仅产出 `_Notes.md`（聚焦「贡献 → 方法 → 证据」溯源、归因审计、顶刊审稿与五维立题）；
@@ -97,8 +98,8 @@ python3 <SKILL_DIR>/scripts/build_chatgpt_pack.py
 随后按 4 步配置：
 1. 在 ChatGPT 新建 **Project**（建议命名：`科研-现在就出发 · Research, Let's Go!`）；
 2. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/CHATGPT_PROJECT_INSTRUCTIONS.md`，全文粘贴到 **Project Instructions**（脚本已自动控制字数在 8000 字符以内，与本地 `SKILL.md` 严格同源；同目录同步保留 `CUSTOM_GPT_INSTRUCTIONS.md` 兼容延期企业工作区）；
-3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 14 个 `.md` 文件**全选上传到 **Project Files**（远低于 20 文件上限）；
-4. 勾选 **Web Search**（用于 Stage 1 实时检索验真）与 **Code Interpreter**（可选，支持直接打包下载 `.md` 文件拖进 Obsidian）。
+3. 打开 `<SKILL_DIR>/adapters/gpt/chatgpt-dist/knowledge/`，将里面**全部 15 个 `.md` 文件**（含 Stage 1R 前沿雷达指南 `weekly-radar.md`）全选上传到 **Project Files**（低于 20 文件上限）；
+4. 勾选 **Web Search**（用于 Stage 1 实时检索验真与 Stage 1R 前沿雷达网页端巡检）与 **Code Interpreter**（可选，支持直接打包下载 `.md` 文件拖进 Obsidian）。
 5. **Cherry Studio / Chatbox / DeepSeek 与国产 API 知识库用户**：请直接使用自动同步生成的 `<SKILL_DIR>/adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md` 作为系统提示词（已内置国产推理模型防 `<think>` 缩水与防公文套话校准），详见 [DeepSeek Harness 与国产模型专属接入说明](../adapters/deepseek-harness/README.md)。
 
 ---

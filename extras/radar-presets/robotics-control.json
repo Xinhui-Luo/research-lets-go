@@ -1,0 +1,128 @@
+{
+  "default_profile": "robotics-control",
+  "profiles": {
+    "robotics-control": {
+      "title": "机器人与控制每周前沿简报",
+      "subtitle_line": "Robotics, Motion Planning & Control | Weekly Papers & Academic Signals",
+      "issue_label": "Weekly Radar · 已核验",
+      "stem_prefix": "weekly-radar-robotics",
+      "mode": "light",
+      "window_days": 14,
+      "citation_style": "gbt7714",
+      "output_dir": "",
+      "tags": [
+        "weekly-radar",
+        "paper-brief",
+        "robotics-control"
+      ],
+      "core_question": "",
+      "priorities": [
+        {
+          "label": "核心理论与方法",
+          "description": "动力学建模、运动规划、最优/鲁棒/自适应控制、感知-决策-控制闭环与机器人学习的新方法与理论保证。"
+        },
+        {
+          "label": "仿真、实机与基准",
+          "description": "开源仿真平台、高保真基准评测、硬件在环或真机部署验证、强基线对比与系统性消融。"
+        },
+        {
+          "label": "交叉工具与综述",
+          "description": "优化求解器、机器人中间件与开源生态更新、高质量综述及学会与行业重要动态。"
+        }
+      ],
+      "concepts": [
+        {
+          "label": "开环规划 vs. 闭环反馈控制",
+          "description": "区分离线轨迹或路径生成与考虑状态估计误差、外部扰动及模型不确定性的在线反馈镇定或 MPC 滚动优化。"
+        },
+        {
+          "label": "仿真验证 vs. 真机部署",
+          "description": "区分理想仿真环境指标与经受传感器噪声、执行器延迟、接触摩擦及算力约束的硬件在环或实机结果。"
+        },
+        {
+          "label": "渐近稳定 vs. 安全约束满足",
+          "description": "区分仅保证轨迹收敛（如 Lyapunov/ISS）与显式保证状态或输入硬约束前向不变性（如 CBF、可达集或安全滤波器）。"
+        }
+      ],
+      "concept_label": "概念辨析",
+      "relevance_label": "课题衔接",
+      "pillar_default": "核心理论与方法",
+      "scale_notes": [],
+      "footer_label": "Research, Let's Go! · Weekly Radar",
+      "venue_issns": [
+        "1552-3098",
+        "0278-3649",
+        "0005-1098",
+        "0018-9286",
+        "1063-6536",
+        "2377-3766"
+      ],
+      "arxiv_categories": [
+        "cs.RO",
+        "eess.SY",
+        "math.OC"
+      ],
+      "exclude_terms": [
+        "clinical",
+        "medical",
+        "bibliometric",
+        "book review",
+        "editorial board",
+        "table of contents"
+      ],
+      "exclude_venues": [
+        "zenodo",
+        "figshare"
+      ],
+      "news_feeds": [
+        {
+          "name": "IEEE Control Systems Society News",
+          "url": "https://ieeecss.org/rss.xml",
+          "tier": "N1",
+          "category": "event",
+          "enabled": true
+        },
+        {
+          "name": "MIT News: Robotics",
+          "url": "https://news.mit.edu/topic/mitrobotics-rss.xml",
+          "tier": "N1",
+          "category": "milestone",
+          "enabled": true
+        },
+        {
+          "name": "IEEE Spectrum: Robotics",
+          "url": "https://spectrum.ieee.org/feeds/topic/robotics.rss",
+          "tier": "N2",
+          "category": "milestone",
+          "enabled": true
+        },
+        {
+          "name": "Robohub",
+          "url": "https://robohub.org/feed/",
+          "tier": "N2",
+          "category": "milestone",
+          "enabled": true
+        }
+      ],
+      "github_repos": [
+        "google-deepmind/mujoco",
+        "ros2/ros2",
+        "casadi/casadi"
+      ],
+      "news_include_keywords": [],
+      "news_exclude_keywords": [],
+      "vault_notes_dirs": [],
+      "pdf_dirs": [],
+      "legacy_lists": [],
+      "reference_lists": [],
+      "extra_exclusions": [],
+      "sync_to_obsidian_domain": "",
+      "sync_tiers": [
+        "A"
+      ],
+      "auto_include_vault_notes": false,
+      "include_zotero": false,
+      "zotero_data_dir": ""
+    }
+  }
+}

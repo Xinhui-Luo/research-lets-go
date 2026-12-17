@@ -57,7 +57,17 @@ TARGET_ALIASES = {
 }
 
 ALL_TARGETS = ("antigravity", "claude-code", "codex", "deepseek-harness", "kimi", "zcode")
-COPY_IGNORE_NAMES = {".git", "__pycache__", ".pytest_cache", "obsidian.config.local.json", ".DS_Store", ".venv", "venv", ".bin"}
+COPY_IGNORE_NAMES = {
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    "obsidian.config.local.json",
+    "radar.config.local.json",
+    ".DS_Store",
+    ".venv",
+    "venv",
+    ".bin",
+}
 
 
 def discover_suite_skills(suite_root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -532,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-env",
         action="store_true",
-        help="Diagnose local PDF extraction tools, Obsidian config, and installed links without modifying files.",
+        help="Diagnose local PDF extraction tools, Obsidian/Radar config, and installed links without modifying files.",
     )
     parser.add_argument("--json", action="store_true", help="Print structured JSON output.")
     return parser
@@ -560,6 +570,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.check_env:
         local_cfg = SKILL_DIR / "obsidian.config.local.json"
+        radar_cfg = SKILL_DIR / "radar.config.local.json"
         link_states = []
         for s_name, s_dir in [(SKILL_NAME, SKILL_DIR)] + found_suite:
             for parent, label in skill_dests:
@@ -571,6 +582,7 @@ def main(argv: list[str] | None = None) -> None:
             "status": "ok",
             "skill_dir": str(SKILL_DIR),
             "obsidian_config_exists": local_cfg.exists(),
+            "radar_config_exists": radar_cfg.exists(),
             "pdf_environment": detect_pdf_environment(),
             "targets": link_states,
         }
@@ -586,6 +598,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Skill root       : {SKILL_DIR}")
             print(f"Platform         : {report['pdf_environment']['platform']} (Python {report['pdf_environment']['python']})")
             print(f"Obsidian config  : {'OK' if local_cfg.exists() else 'Not configured yet (run init_obsidian_vault.py --save-config)'}")
+            print(f"Radar config     : {'OK' if radar_cfg.exists() else 'Not configured yet (optional; copy radar.config.example.json to radar.config.local.json)'}")
             print(f"PDF text backend : {report['pdf_environment']['recommended_backend']}")
             print(f"PDF figure render: {'ready' if report['pdf_environment']['figure_render_ready'] else 'not installed'}")
             print(f"PDF tip          : {report['pdf_environment']['hint']}")

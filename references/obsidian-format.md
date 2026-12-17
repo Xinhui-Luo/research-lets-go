@@ -20,6 +20,10 @@
 │   ├── README_论文阅读库指南.md        # 本库存放规则、阅读动线与模板/看板说明
 │   ├── Domains/                      # 领域地图 MOC（上方已读核心演进表 ＋ 下方待读候选队列）
 │   ├── Concepts/                     # 按需沉淀的核心概念词卡
+│   ├── Briefs/                       # Stage 1R 周期前沿简报（可经 folders.ai_briefs 或 profile output_dir 自定义）
+│   │   ├── _data/                    # 每期 JSON 单一真源（YYYY-MM-DD.json）与跨期去重台账（ledger.json）
+│   │   ├── weekly-radar_2026-12-21.md    # Obsidian 极简 Markdown 索引版（重渲染保留手写保护区）
+│   │   └── weekly-radar_2026-12-21.html  # 配套 HTML 深度阅读版
 │   └── Notes/                        # 每篇论文一个小包，按需存放 1–3 个独立 md：
 │       └── 2025-Smith-Demo/
 │           ├── 2025-Smith-Demo_Brief.md      # 1 分钟论文简介 + 规范引用
@@ -40,6 +44,9 @@
 
 > **为什么文件名要带前缀 `<Stem>_Brief.md` 而不只叫 `Brief.md`？**
 > Obsidian 的双链 `[[...]]` 和快速跳转（`Cmd+O`）按全局文件名索引。带上统一前缀 `YYYY-FirstAuthor-ShortTitle_` 后，全库零重名、跳转精准，同时在论文文件夹内依然整齐成组。
+>
+> **关于 `01_AI_Papers/Briefs/`（Stage 1R 前沿雷达简报）**：
+> 与 `Domains/`、`Concepts/`、`Notes/` 并列，默认存放 `radar_brief.py` 生成的 `<stem_prefix>_YYYY-MM-DD.md`（默认前缀 `weekly-radar`）Markdown 索引、配对 `.html` 阅读版，以及位于 `_data/` 下的结构化 JSON 单一真源与 `ledger.json`；路径可通过 `obsidian.config.local.json` 的 `folders.ai_briefs` 或 `radar.config.local.json` 中 profile 的 `output_dir` 自定义。重渲染已存在的 `.md` 索引时，脚本会自动保留 `<!-- USER-NOTES-START --> ... <!-- USER-NOTES-END -->` 手写保护区内容（详见 [weekly-radar.md](./weekly-radar.md)）。
 
 ---
 

@@ -4,7 +4,7 @@
 Runs identically on Windows, macOS, and Linux with Python 3.9+ stdlib only (zero network access).
 
 Usage:
-  python tests/run_regression.py                  # Run all 15 self-contained test groups
+  python tests/run_regression.py                  # Run all 18 self-contained test groups
   python tests/run_regression.py --list           # List all group IDs and descriptions
   python tests/run_regression.py --group 05 11    # Run specific groups by prefix/ID
   python tests/run_regression.py --filter pdf     # Run groups whose name matches substring
@@ -121,13 +121,38 @@ def test_00_static_integrity() -> None:
     assert "<!-- SHARED-CORE-START -->" in skill_text and "<!-- SHARED-CORE-END -->" in skill_text
 
     # 3. No hardcoded personal paths leaked into tracked repo files
+    import shutil
+
+    gitignore_lines = {
+        ln.strip()
+        for ln in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    }
+    for local_cfg_name in ("obsidian.config.local.json", "radar.config.local.json"):
+        assert local_cfg_name in gitignore_lines, f".gitignore must ignore {local_cfg_name}"
+    if (REPO_ROOT / ".git").exists() and shutil.which("git"):
+        tracked_local = run_ok([
+            "git", "-C", str(REPO_ROOT), "ls-files",
+            "obsidian.config.local.json", "radar.config.local.json",
+        ]).stdout.strip()
+        assert not tracked_local, f"Local config file must not be tracked by git: {tracked_local}"
+
     skip = {
         "obsidian.config.local.json",
+        "radar.config.local.json",
         "CONTRIBUTING.md",
         ".github/PULL_REQUEST_TEMPLATE.md",
         ".github/workflows/ci.yml",
         "tests/run_regression.py",
     }
+    personal_path_re = re.compile(
+        r"(?:"
+        r"(?<![A-Za-z0-9_])(?:/Users/|/home/)[A-Za-z0-9._-]+"
+        r"|(?<![A-Za-z0-9_])[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2}[A-Za-z0-9._-]+"
+        r"|(?<![A-Za-z0-9_\\])[D-Z]:[/\\]{1,2}[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9._\u4e00-\u9fff-]*"
+        r")",
+        flags=re.IGNORECASE,
+    )
     leaks: list[str] = []
     for p in REPO_ROOT.rglob("*"):
         if not p.is_file() or ".git" in p.parts:
@@ -137,7 +162,7 @@ def test_00_static_integrity() -> None:
             continue
         if p.suffix in {".md", ".py", ".sh", ".ps1", ".json", ".yml", ".yaml", ".toml", ".base"}:
             txt = p.read_text(encoding="utf-8", errors="ignore")
-            if re.search(r"/Users/[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+", txt):
+            if personal_path_re.search(txt):
                 leaks.append(rel)
     assert not leaks, f"Found hardcoded personal paths in: {leaks}"
 
@@ -3030,6 +3055,2146 @@ def test_15_optional_departure_home() -> None:
         assert not (nodv_vault / ".obsidian/plugins/dataview").exists()
 
 
+
+# ---------------------------------------------------------------------------
+# Group 16: Stage 1R Weekly Radar (Papers + News + Dedup + Dual Renderer)
+# ---------------------------------------------------------------------------
+
+def test_16_weekly_radar_offline() -> None:
+    import contextlib
+    import email.message
+    import html as html_mod
+    import io
+    import shutil
+    import urllib.error
+    import urllib.request
+
+    import fetch_news as fn_mod
+    import install as inst_mod
+    import radar_brief as rb_mod
+    import save_to_obsidian as sto_mod
+    import search_papers as sp_mod
+
+    def _run_cli(args: list[str], *, expect_ok: bool = True, extra_env: dict[str, str | None] | None = None) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "PYTHONUTF8": "1"}
+        env.pop("RESEARCH_LETS_GO_RADAR_CONFIG", None)
+        env.pop("RESEARCH_LETS_GO_VAULT", None)
+        if extra_env:
+            for k, v in extra_env.items():
+                if v is None:
+                    env.pop(k, None)
+                else:
+                    env[k] = v
+        proc = subprocess.run(
+            args,
+            cwd=str(REPO_ROOT),
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            env=env,
+        )
+        if expect_ok:
+            assert proc.returncode == 0, f"Expected rc=0, got {proc.returncode}\nCMD: {args}\nOUT:\n{proc.stdout}\nERR:\n{proc.stderr}"
+        else:
+            assert proc.returncode != 0, f"Expected rc!=0, succeeded\nCMD: {args}\nOUT:\n{proc.stdout}"
+        return proc
+
+    def _headers(pairs: dict[str, str]) -> email.message.Message:
+        msg = email.message.Message()
+        for k, v in pairs.items():
+            msg[k] = v
+        return msg
+
+    # 1. Privacy / installer hygiene (incl. --mode copy in an isolated temp dir)
+    assert "radar.config.local.json" in inst_mod.COPY_IGNORE_NAMES
+    example_cfg = json.loads((REPO_ROOT / "radar.config.example.json").read_text(encoding="utf-8"))
+    assert "default_profile" in example_cfg and example_cfg["default_profile"] in example_cfg["profiles"]
+    assert example_cfg["profiles"][example_cfg["default_profile"]].get("venue_issns") == []
+    assert example_cfg["profiles"][example_cfg["default_profile"]].get("pillar_default")
+    assert (REPO_ROOT / "references" / "weekly-radar.md").exists()
+
+    chk_env = run_json_cmd([PY, "scripts/install.py", "--check-env", "--json"])
+    assert "radar_config_exists" in chk_env and isinstance(chk_env["radar_config_exists"], bool)
+
+    with tempfile.TemporaryDirectory() as copy_tmp:
+        ct = pathlib.Path(copy_tmp)
+        fake_src = ct / "src_skill"
+        fake_src.mkdir()
+        (fake_src / "SKILL.md").write_text("---\nname: research-lets-go\n---\n", encoding="utf-8")
+        (fake_src / "radar.config.local.json").write_text('{"secret": true}\n', encoding="utf-8")
+        (fake_src / "obsidian.config.local.json").write_text('{"vault_path": "X"}\n', encoding="utf-8")
+        dest_parent = ct / "dest"
+        orig_skill_dir = inst_mod.SKILL_DIR
+        try:
+            inst_mod.SKILL_DIR = fake_src
+            res_copy = inst_mod.link_skill_dir(dest_parent, "tmp-copy", mode="copy", force=True)
+            assert res_copy["status"] == "copied", res_copy
+        finally:
+            inst_mod.SKILL_DIR = orig_skill_dir
+        copied_root = dest_parent / inst_mod.SKILL_NAME
+        assert (copied_root / "SKILL.md").exists()
+        assert not (copied_root / "radar.config.local.json").exists()
+        assert not (copied_root / "obsidian.config.local.json").exists()
+
+    # 2. search_papers.py: unit helpers, date overrides, scan-venues, Crossref updated-by/update-to, DataCite, --config
+    assert sp_mod.normalize_issn("07315090") == "0731-5090"
+    assert sp_mod.normalize_issn("1234-567x") == "1234-567X"
+    assert sp_mod.normalize_issn("ISSN 0018-9251") == "0018-9251"
+    assert sp_mod.normalize_issn("bad-issn") == ""
+    assert sp_mod.normalize_issn("0731-5090-1") == ""
+    assert sp_mod.normalize_issn("０７３１-５０９０") == ""
+
+    assert sp_mod._is_rate_limit_error(urllib.error.HTTPError("https://x", 429, "Too Many", {}, None)) is True
+    assert sp_mod._is_rate_limit_error(urllib.error.HTTPError("https://x", 404, "Page 429", {}, None)) is False
+    assert sp_mod._is_rate_limit_error(RuntimeError("HTTP 429 rate limit exceeded")) is True
+    assert sp_mod._is_rate_limit_error(RuntimeError("paper id 14290 not found")) is False
+
+    f_d, t_d = sp_mod.resolve_date_window(days=14, today=dt.date(2026, 12, 17))
+    assert (f_d, t_d) == ("2026-12-03", None), (f_d, t_d)
+    assert sp_mod.resolve_date_window(to_date="2026-12-10", days=7) == ("2026-12-03", "2026-12-10")
+    for bad_kw in (
+        {"from_date": "2026-02-30"},
+        {"days": 10**9},
+        {"days": 0},
+        {"days": True},
+        {"from_date": "2026-12-20", "to_date": "2026-12-01"},
+    ):
+        try:
+            sp_mod.resolve_date_window(**bad_kw)
+            raise AssertionError(f"Expected ValueError for {bad_kw}")
+        except ValueError:
+            pass
+
+    assert sp_mod._parse_delimited_list(["cs.OR|OR Spectrum, cs.RO"]) == ["cs.OR", "OR Spectrum", "cs.RO"]
+    assert sp_mod.matches_exclude_venues({"venue": "HAL Open Science", "url": ""}, ["hal"]) is True
+    assert sp_mod.matches_exclude_venues({"venue": "Ophthalmology Journal", "url": ""}, ["hal"]) is False
+    assert sp_mod.matches_exclude_venues({"venue": "Journal X", "doi": "10.5281/zenodo.99"}, ["zenodo"]) is True
+
+    ax_old_base, _ = sp_mod.normalize_arxiv("10.48550/arXiv.math/0601001v2")
+    assert ax_old_base == "math/0601001", ax_old_base
+
+    ranked_recent = sp_mod.rank_records(
+        [
+            {"title": "Older High Cite", "year": 2026, "publication_date": "2026-02-01", "citation_count": 500, "primary_source": "openalex", "best_rank": 1},
+            {"title": "Newer Zero Cite", "year": 2026, "publication_date": "2026-12-15", "citation_count": 0, "primary_source": "openalex", "best_rank": 5},
+        ],
+        sort="recent",
+    )
+    assert ranked_recent[0]["title"] == "Newer Zero Cite", ranked_recent
+
+    merged_rec = sp_mod.merge_duplicate_records(
+        {"title": "M", "year": 2026, "publication_date": "2026", "updated_date": "2026-12-01", "scanned_issn": "0731-5090", "primary_source": "openalex", "verified_by": ["openalex"], "angles": []},
+        {"title": "M", "year": 2026, "publication_date": "2026-12-10", "updated_date": "2026-12-14", "scanned_issn": "0018-9251", "primary_source": "arxiv", "verified_by": ["arxiv"], "angles": []},
+    )
+    assert merged_rec["publication_date"] == "2026-12-10"
+    assert merged_rec["updated_date"] == "2026-12-14"
+    assert set(merged_rec.get("scanned_issns") or []) == {"0731-5090", "0018-9251"}
+
+    captured_sp_urls: list[str] = []
+    orig_sp_get = sp_mod.http_get_bytes
+
+    sample_arxiv_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+      <entry>
+        <id>http://arxiv.org/abs/2612.01001v1</id>
+        <published>2026-12-10T12:00:00Z</published>
+        <updated>2026-12-12T08:00:00Z</updated>
+        <title>Recent Modular Planning Framework</title>
+        <summary>Abstract text here.</summary>
+        <author><name>Alice Smith</name></author>
+        <arxiv:journal_ref>IEEE Robotics Letters 2026</arxiv:journal_ref>
+        <arxiv:primary_category term="cs.RO"/>
+      </entry>
+      <entry>
+        <id>http://arxiv.org/abs/2612.01002v1</id>
+        <published>2026-12-11T09:00:00Z</published>
+        <title>Under Review Preprint Paper</title>
+        <summary>Abstract.</summary>
+        <author><name>Cara Wu</name></author>
+        <arxiv:journal_ref>Submitted to ICRA 2027</arxiv:journal_ref>
+        <arxiv:primary_category term="cs.RO"/>
+      </entry>
+      <entry>
+        <id>http://arxiv.org/abs/2512.09999v1</id>
+        <published>2025-12-22T00:00:00Z</published>
+        <title>Late December 2025 Paper</title>
+        <summary>Should pass when from_date overrides from_year=2026.</summary>
+        <author><name>Bob Jones</name></author>
+        <arxiv:primary_category term="cs.RO"/>
+      </entry>
+      <entry>
+        <id>http://arxiv.org/abs/2501.00002v1</id>
+        <published>2025-01-05T00:00:00Z</published>
+        <title>Older Paper Outside Window</title>
+        <summary>Should be filtered out.</summary>
+        <author><name>Bob Jones</name></author>
+        <arxiv:primary_category term="cs.RO"/>
+      </entry>
+    </feed>"""
+
+    def _fake_sp_get(url: str, timeout: int = 15, mailto: str | None = None) -> bytes:
+        captured_sp_urls.append(url)
+        if "api.openalex.org/works" in url:
+            if "9999-9999" in url or "8888-8888" in url:
+                raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+            if "Exact+Title+Query" in url or "Exact%20Title%20Query" in url:
+                return json.dumps({
+                    "results": [
+                        {
+                            "id": "https://openalex.org/W2",
+                            "display_name": "Exact Title Query Benchmark Study Note",
+                            "doi": "https://doi.org/10.1000/retracted.sub",
+                            "publication_year": 2026,
+                            "is_retracted": True,
+                            "authorships": [{"author": {"display_name": "Zed"}}],
+                        },
+                        {
+                            "id": "https://openalex.org/W1",
+                            "display_name": "Exact Title Query Benchmark Study",
+                            "doi": "https://doi.org/10.1000/clean.top",
+                            "publication_year": 2026,
+                            "is_retracted": False,
+                            "authorships": [{"author": {"display_name": "Ada"}}],
+                        },
+                    ]
+                }).encode("utf-8")
+            if "Nonexistent" in url:
+                return json.dumps({"results": []}).encode("utf-8")
+            return json.dumps({
+                "results": [
+                    {
+                        "id": "https://openalex.org/W100",
+                        "display_name": "Pre-Assigned Next-Year Journal Paper",
+                        "doi": "https://doi.org/10.1000/j.demo.100",
+                        "publication_year": 2027,
+                        "publication_date": "2027-02-01",
+                        "type": "article",
+                        "primary_location": {"source": {"display_name": "Journal of Demo Control"}},
+                        "authorships": [{"author": {"display_name": "Carol Lee"}}],
+                    },
+                    {
+                        "id": "https://openalex.org/W102",
+                        "display_name": "OpenAlex Flagged Retracted Work",
+                        "doi": "https://doi.org/10.1000/j.demo.ret",
+                        "publication_year": 2026,
+                        "publication_date": "2026-12-11",
+                        "is_retracted": True,
+                        "type": "article",
+                        "primary_location": {"source": {"display_name": "Journal of Demo Control"}},
+                        "authorships": [{"author": {"display_name": "Eve Park"}}],
+                    },
+                    {
+                        "id": "https://openalex.org/W101",
+                        "display_name": "Dataset Upload on Zenodo",
+                        "doi": "https://doi.org/10.5281/zenodo.12345",
+                        "publication_year": 2026,
+                        "publication_date": "2026-12-12",
+                        "type": "dataset",
+                        "primary_location": {"source": {"display_name": "Zenodo (CERN)"}},
+                        "authorships": [{"author": {"display_name": "Dan Kim"}}],
+                    },
+                ]
+            }).encode("utf-8")
+        if "api.semanticscholar.org/" in url:
+            return json.dumps({
+                "data": [
+                    {
+                        "paperId": "S1",
+                        "title": "S2 Late 2025 Hit",
+                        "year": 2025,
+                        "publicationDate": "2025-12-24",
+                        "authors": [{"name": "Lin"}],
+                        "venue": "Conf",
+                        "externalIds": {"DOI": "10.1000/s2.1"},
+                    },
+                    {
+                        "paperId": "S2",
+                        "title": "S2 Too Early Hit",
+                        "year": 2025,
+                        "publicationDate": "2025-03-01",
+                        "authors": [{"name": "Lin"}],
+                        "venue": "Conf",
+                        "externalIds": {"DOI": "10.1000/s2.old"},
+                    },
+                ]
+            }).encode("utf-8")
+        if "export.arxiv.org/api/query" in url:
+            if "Nonexistent" in url:
+                return b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+            return sample_arxiv_xml
+        if "api.datacite.org/dois/" in url:
+            if "math%2F0601001" in url or "math%2f0601001" in url:
+                return json.dumps({
+                    "data": {
+                        "attributes": {
+                            "titles": [{"title": "Classic Old-Style arXiv Paper"}],
+                            "creators": [{"name": "Gauss, C."}],
+                            "publicationYear": 2006,
+                            "publisher": "arXiv",
+                            "types": {"resourceTypeGeneral": "Preprint"},
+                        }
+                    }
+                }).encode("utf-8")
+            if "dc-only" in url:
+                return json.dumps({
+                    "data": {
+                        "attributes": {
+                            "titles": [{"title": "DataCite Fallback Record"}],
+                            "creators": [{"givenName": "Fay", "familyName": "Wu"}],
+                            "publicationYear": 2026,
+                            "publisher": "DataCiteRepo",
+                            "dates": [{"date": "2026-12-09", "dateType": "Issued"}],
+                            "types": {"resourceTypeGeneral": "Dataset"},
+                        }
+                    }
+                }).encode("utf-8")
+            return json.dumps({
+                "data": {
+                    "attributes": {
+                        "titles": [{"title": "Recent Modular Planning Framework"}],
+                        "creators": [{"givenName": "Alice", "familyName": "Smith"}],
+                        "publicationYear": 2026,
+                        "publisher": "arXiv",
+                        "url": "https://arxiv.org/abs/2612.01001",
+                        "types": {"resourceTypeGeneral": "Preprint"},
+                    }
+                }
+            }).encode("utf-8")
+        if "api.crossref.org/works/10.1000%2F" in url:
+            cr_cases = {
+                "retracted.1": ("updated-by", "retraction", "Retraction"),
+                "removed.1": ("updated-by", "removal", "Removal"),
+                "eoc.1": ("updated-by", "expression_of_concern", "Expression of concern"),
+                "corrected.1": ("updated-by", "correction", "Correction"),
+                "ret-notice.1": ("update-to", "retraction", "Retraction notice"),
+                "upd-notice.1": ("update-to", "correction", "Erratum"),
+            }
+            for suffix, (rel_key, u_type, u_lbl) in cr_cases.items():
+                if url.endswith(suffix):
+                    return json.dumps({
+                        "message": {
+                            "title": [f"Study {suffix}"],
+                            "DOI": f"10.1000/{suffix}",
+                            "author": [{"given": "Eve", "family": "Park"}],
+                            "container-title": ["Demo Journal"],
+                            "published-online": {"date-parts": [[2026, 12, 5]]},
+                            rel_key: [{
+                                "type": u_type,
+                                "label": u_lbl,
+                                "DOI": "10.1000/related.1",
+                                "updated": {"date-parts": [[2026, 12, 15]]},
+                            }],
+                        }
+                    }).encode("utf-8")
+        if "api.crossref.org/works?" in url:
+            return json.dumps({"message": {"items": []}}).encode("utf-8")
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    def _run_verify_cli(argv: list[str]) -> dict[str, Any]:
+        buf = io.StringIO()
+        v_args = sp_mod.build_parser().parse_args(["verify"] + argv)
+        with contextlib.redirect_stdout(buf):
+            sp_mod.cmd_verify(v_args)
+        return json.loads(buf.getvalue())
+
+    sp_mod.http_get_bytes = _fake_sp_get
+    try:
+        # OpenAlex per-page cap raised to 200
+        captured_sp_urls.clear()
+        sp_mod.search_openalex("planning", limit=500, from_date="2026-12-01")
+        assert any("per-page=200" in u for u in captured_sp_urls), captured_sp_urls
+
+        # arXiv: from_date overrides from_year, submittedDate pushdown, cat: stripping, is_preprint guard
+        captured_sp_urls.clear()
+        ax_hits = sp_mod.search_arxiv("", limit=10, from_year=2026, from_date="2025-12-20", to_date="2026-12-15", category="cat:cs.RO")
+        assert captured_sp_urls and "submittedDate%3A%5B202512190000" in captured_sp_urls[0], captured_sp_urls
+        assert "cat%3Acat%3A" not in captured_sp_urls[0] and "cat%3Acs.RO" in captured_sp_urls[0]
+        ax_titles = {h["title"]: h for h in ax_hits}
+        assert "Late December 2025 Paper" in ax_titles, ax_titles
+        assert "Older Paper Outside Window" not in ax_titles
+        assert ax_titles["Under Review Preprint Paper"]["is_preprint"] is True
+        assert ax_titles["Recent Modular Planning Framework"]["is_preprint"] is False
+
+        # Semantic Scholar: publicationDateOrYear & from_date overriding from_year
+        captured_sp_urls.clear()
+        s2_hits = sp_mod.search_semantic_scholar("planning", from_year=2026, from_date="2025-12-20", to_date="2026-01-05")
+        assert any("publicationDateOrYear=2025-12-20%3A2026-01-05" in u for u in captured_sp_urls), captured_sp_urls
+        assert [h["title"] for h in s2_hits] == ["S2 Late 2025 Hit"], s2_hits
+        assert s2_hits[0].get("publication_date") == "2025-12-24"
+
+        # scan_openalex_venues: normalized ISSN/category dedup, delay=0, no to_publication_date, OpenAlex is_retracted
+        captured_sp_urls.clear()
+        scan = sp_mod.scan_openalex_venues(
+            issns=["07315090", "0731-5090", "9999-9999"],
+            arxiv_categories=["cs.RO", "cs.RO"],
+            from_date="2026-12-03",
+            exclude_venues=["zenodo"],
+            delay_openalex=0,
+            delay_arxiv=0,
+        )
+        assert scan["venues_scanned"] == ["0731-5090"], scan
+        assert scan["arxiv_categories_scanned"] == ["cs.RO"], scan
+        assert "openalex:9999-9999" in scan["skipped_rate_limited"], scan
+        assert scan["excluded_venue_count"] == 1, scan
+        oa_calls = [u for u in captured_sp_urls if "0731-5090" in u]
+        assert len(oa_calls) == 1 and "primary_location.source.issn%3A0731-5090" in oa_calls[0]
+        assert "from_publication_date%3A2026-12-03" in oa_calls[0]
+        assert "to_publication_date" not in oa_calls[0], "Must omit upper cutoff so next-year issues stay visible"
+        by_title_scan = {p["title"]: p for p in scan["papers"]}
+        assert "Pre-Assigned Next-Year Journal Paper" in by_title_scan
+        assert by_title_scan["OpenAlex Flagged Retracted Work"].get("is_retracted") is True
+        assert by_title_scan["Recent Modular Planning Framework"].get("journal_ref") == "IEEE Robotics Letters 2026"
+        assert by_title_scan["Recent Modular Planning Framework"].get("publication_date") == "2026-12-10"
+
+        # 100% failure -> status == "error"
+        scan_err = sp_mod.scan_openalex_venues(issns=["8888-8888"], from_date="2026-12-03", delay_openalex=0, delay_arxiv=0)
+        assert scan_err["status"] == "error", scan_err
+
+        # scan-venues --config / --profile in-process (explicit-only, window_days)
+        with tempfile.TemporaryDirectory() as sc_tmp:
+            sc_cfg = pathlib.Path(sc_tmp) / "radar.json"
+            sc_out = pathlib.Path(sc_tmp) / "scan_out.json"
+            sc_cfg.write_text(json.dumps({
+                "default_profile": "p1",
+                "profiles": {
+                    "p1": {
+                        "venue_issns": ["0731-5090"],
+                        "arxiv_categories": ["cs.RO"],
+                        "window_days": 10,
+                        "exclude_terms": ["Retracted"],
+                        "exclude_venues": ["zenodo"],
+                    }
+                },
+            }), encoding="utf-8")
+            captured_sp_urls.clear()
+            orig_scan_fn = sp_mod.scan_openalex_venues
+            try:
+                sp_mod.scan_openalex_venues = lambda *a, **kw: orig_scan_fn(*a, **{**kw, "delay_openalex": 0, "delay_arxiv": 0})
+                s_buf = io.StringIO()
+                s_args = sp_mod.build_parser().parse_args(["scan-venues", "--config", str(sc_cfg), "--profile", "p1", "--out", str(sc_out)])
+                with contextlib.redirect_stdout(s_buf):
+                    sp_mod.cmd_scan_venues(s_args)
+            finally:
+                sp_mod.scan_openalex_venues = orig_scan_fn
+            s_payload = json.loads(s_buf.getvalue())
+            assert s_payload["profile"] == "p1" and s_payload["from_date"], s_payload
+            assert sc_out.exists()
+            assert "OpenAlex Flagged Retracted Work" not in {p["title"] for p in s_payload["papers"]}
+
+        # Verify arXiv DOI routes to DataCite + arXiv (never Crossref), plus old-style arXiv DOI, --arxiv-id, --no-datacite
+        captured_sp_urls.clear()
+        v_res = _run_verify_cli(["--doi", "10.48550/arXiv.2612.01001"])
+        assert v_res["verdict"] == "VERIFIED"
+        assert not any("api.crossref.org" in u for u in captured_sp_urls), captured_sp_urls
+        assert any("api.datacite.org" in u for u in captured_sp_urls), captured_sp_urls
+        assert any("export.arxiv.org" in u for u in captured_sp_urls), captured_sp_urls
+
+        captured_sp_urls.clear()
+        v_old = _run_verify_cli(["--doi", "10.48550/arXiv.math/0601001"])
+        assert v_old["verdict"] == "VERIFIED"
+        assert any("api.datacite.org" in u and "math%2f0601001" in u.lower() for u in captured_sp_urls), captured_sp_urls
+
+        captured_sp_urls.clear()
+        v_ax = _run_verify_cli(["--arxiv-id", "2612.01001", "--no-datacite"])
+        assert v_ax["verdict"] == "VERIFIED"
+        assert not any("api.datacite.org" in u for u in captured_sp_urls), captured_sp_urls
+
+        # Crossref 404 -> DataCite fallback clears errors["crossref"]
+        v_dc = _run_verify_cli(["--doi", "10.1000/dc-only"])
+        assert v_dc["verdict"] == "VERIFIED" and "crossref" not in v_dc["errors"], v_dc
+
+        # Crossref updated-by vs update-to semantics + UNVERIFIABLE -> unknown
+        expected_cr = [
+            ("10.1000/retracted.1", True, "retracted"),
+            ("10.1000/removed.1", True, "retracted"),
+            ("10.1000/eoc.1", False, "expression_of_concern"),
+            ("10.1000/corrected.1", False, "updated"),
+            ("10.1000/ret-notice.1", False, "retraction_notice"),
+            ("10.1000/upd-notice.1", False, "update_notice"),
+        ]
+        for doi_val, exp_ret, exp_status in expected_cr:
+            cr_res = _run_verify_cli(["--doi", doi_val])
+            assert cr_res["is_retracted"] is exp_ret and cr_res["retraction_status"] == exp_status, (doi_val, cr_res)
+
+        v_unk = _run_verify_cli(["--title", "Nonexistent Completely Missing Paper"])
+        assert v_unk["verdict"] == "UNVERIFIABLE" and v_unk["retraction_status"] == "unknown", v_unk
+
+        # --title sorting & scoping: clean exact match ranks #1 -> top-level is_retracted False, warning on lower retracted match
+        v_title = _run_verify_cli(["--title", "Exact Title Query Benchmark Study"])
+        assert v_title["verdict"] == "VERIFIED" and len(v_title["matches"]) == 2, v_title
+        assert v_title["matches"][0]["title"] == "Exact Title Query Benchmark Study"
+        assert v_title["is_retracted"] is False, v_title
+        assert any("retract" in w.lower() for w in v_title["warnings"]), v_title
+    finally:
+        sp_mod.http_get_bytes = orig_sp_get
+
+    # scan-venues CLI subprocess help & error checks
+    _run_cli([PY, "scripts/search_papers.py", "scan-venues", "--help"])
+    _run_cli([PY, "scripts/search_papers.py", "scan-venues"], expect_ok=False)
+    _run_cli([PY, "scripts/search_papers.py", "scan-venues", "--profile", "p1"], expect_ok=False)
+    with tempfile.TemporaryDirectory() as amb_tmp:
+        amb_p = pathlib.Path(amb_tmp) / "amb.json"
+        amb_p.write_text(json.dumps({"profiles": {"a": {"venue_issns": []}, "b": {"venue_issns": []}}}), encoding="utf-8")
+        _run_cli([PY, "scripts/search_papers.py", "scan-venues", "--config", str(amb_p)], expect_ok=False)
+
+    # 3. fetch_news.py: URLs, XML/HTML, Py3.9 dates, dedup chains, 304, redirects, config & CLI
+    assert fn_mod.canonicalize_url("HTTPS://Example.ORG:443/post/1/?utm_source=x&a=2&fbclid=y&ref=r&s=1&source=s#top") == "https://example.org/post/1?a=2&ref=r&s=1&source=s"
+    assert "xn--bcher-kva.example" in fn_mod.canonicalize_url("https://bücher.example/news")
+    for bad_u in ("file:///etc/passwd", "https://example.org/a b", "https://example.org/\x07", "https://example.org:99999/x"):
+        assert not fn_mod.is_safe_http_url(bad_u), bad_u
+
+    # Redirect handler rejects ftp:// and https -> http downgrade
+    redir = fn_mod._SafeHttpRedirectHandler()
+    for orig_u, new_u in (("https://a.example/x", "ftp://a.example/x"), ("https://a.example/x", "http://a.example/x")):
+        try:
+            redir.redirect_request(urllib.request.Request(orig_u), None, 302, "Found", {}, new_u)
+            raise AssertionError(f"Expected redirect block for {orig_u} -> {new_u}")
+        except (urllib.error.HTTPError, ValueError):
+            pass
+
+    # clean_html_text preserves Vec<T> / 1 < 2 > 0 inside HTML and bare inequalities; strips double-escaped HTML
+    cleaned_code = fn_mod.clean_html_text("<p>Generic Vec&lt;T&gt; and 1 &lt; 2 &gt; 0 check</p>")
+    assert "Vec<T>" in cleaned_code and "1 < 2 > 0" in cleaned_code, cleaned_code
+    assert fn_mod.clean_html_text("Check 1 &lt; 2 &gt; 0") == "Check 1 < 2 > 0"
+    assert fn_mod.clean_html_text("&lt;p&gt;Hello&lt;/p&gt;") == "Hello"
+
+    # Python 3.9 ISO dates & OverflowError
+    assert fn_mod.parse_feed_datetime("2026-12-15T09:30:00Z") == ("2026-12-15", "2026-12-15T09:30:00Z")
+    assert fn_mod.parse_feed_datetime("2026-12-15T01:00:00+0800")[0] == "2026-12-14"
+    assert fn_mod.parse_feed_datetime("2026-12-15T09:30:00.5Z") == ("2026-12-15", "2026-12-15T09:30:00Z")
+    assert fn_mod.parse_feed_datetime("2026-12-15 09:30:00 +0000") == ("2026-12-15", "2026-12-15T09:30:00Z")
+    assert fn_mod.parse_feed_datetime("Tue, 15 Dec 2026 09:30:00 GMT")[0] == "2026-12-15"
+    assert fn_mod.parse_feed_datetime("9999-12-31T23:59:59-12:00")[0] == "9999-12-31"  # OverflowError caught
+    assert fn_mod.parse_feed_datetime("Fri, 31 Dec 9999 23:59:59 -1200") == ("", "")
+    try:
+        fn_mod._resolve_date_bounds(None, None, 10**9)
+        raise AssertionError("Expected ValueError on days overflow")
+    except ValueError:
+        pass
+
+    # parse_feed_cli_spec with `|` inside URL and title
+    spec_pipe = fn_mod.parse_feed_cli_spec("Lab | News|https://example.org/rss?a=1|2|N1|policy")
+    assert spec_pipe["name"] == "Lab | News" and spec_pipe["url"] == "https://example.org/rss?a=1|2"
+    assert spec_pipe["tier"] == "N1" and spec_pipe["category"] == "policy", spec_pipe
+
+    # <!ENTITY rejection, _child_text priority (<updated> before <published>), RSS guid isPermaLink="false" & atom:link
+    try:
+        fn_mod.parse_feed_xml(b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY x "y">]><rss><channel/></rss>', {"url": "https://e.org/r"})
+        raise AssertionError("Expected ValueError on <!ENTITY>")
+    except ValueError:
+        pass
+    atom_prio = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title type="text">Priority Date Vec&lt;T&gt; Entry</title><link href="https://e.org/p1"/>
+        <updated>2026-12-16T00:00:00Z</updated><published>2026-12-10T00:00:00Z</published>
+      </entry></feed>"""
+    p_items = fn_mod.parse_feed_xml(atom_prio, {"name": "A", "url": "https://e.org/a", "tier": "BADTIER"})
+    assert p_items[0]["published_date"] == "2026-12-10" and p_items[0]["source_tier"] == "N3", p_items
+    assert p_items[0]["title"] == "Priority Date Vec<T> Entry", p_items
+    rss_guid = b"""<?xml version="1.0"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>G</title>
+      <item><title>Guid False With Atom Link</title><guid isPermaLink="false">https://bad.example/not-a-link</guid>
+        <atom:link rel="alternate" href="https://good.example/post"/><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate></item>
+      <item><title>Guid False Only</title><guid isPermaLink="false">urn:uuid:1234</guid></item>
+    </channel></rss>"""
+    g_items = fn_mod.parse_feed_xml(rss_guid, {"name": "G", "url": "https://good.example/rss"})
+    assert len(g_items) == 1 and g_items[0]["url"] == "https://good.example/post", g_items
+
+    rss_bytes = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Official Lab</title>
+      <item>
+        <title>Benchmark v2.0 Released</title>
+        <link>https://lab.example.org/bench-v2/?utm_campaign=launch</link>
+        <pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate>
+        <description>&lt;p&gt;Open-source benchmark code is live for AI.&lt;/p&gt;</description>
+      </item>
+      <item>
+        <title>Already Seen Announcement</title>
+        <link>https://lab.example.org/old-seen</link>
+        <pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate>
+        <description>Seen in previous issue.</description>
+      </item>
+      <item>
+        <title>Undated Note About AI</title>
+        <link>https://lab.example.org/undated</link>
+        <description>No date here.</description>
+      </item>
+      <item>
+        <title>Ancient 2025 Post</title>
+        <link>https://lab.example.org/2025</link>
+        <pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate>
+        <description>Too old.</description>
+      </item>
+    </channel></rss>"""
+
+    atom_bytes = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <title>Community Aggregator</title>
+      <entry>
+        <title>Benchmark v2.0 Released</title>
+        <link rel="alternate" type="text/html" href="https://lab.example.org/bench-v2#comments"/>
+        <updated>2026-12-15T11:00:00Z</updated>
+        <summary>Discussion thread on v2.0.</summary>
+      </entry>
+      <entry>
+        <title>Distinctive Shared Milestone Breakthrough</title>
+        <link href="https://forum.example.net/shared-1"/>
+        <published>2026-12-16T08:00:00Z</published>
+        <summary>Community chatter about a new robotics milestone.</summary>
+      </entry>
+    </feed>"""
+
+    atom_chain_n2 = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Distinctive Shared Milestone Breakthrough</title><link href="https://press.example.org/shared-2"/>
+        <published>2026-12-16T09:00:00Z</published></entry></feed>"""
+    atom_chain_n1 = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Distinctive Shared Milestone Breakthrough</title><link href="https://official.example.org/shared-3"/>
+        <published>2026-12-16T10:00:00Z</published></entry></feed>"""
+    atom_chain_n3b = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Distinctive Shared Milestone Breakthrough</title><link href="https://otherforum.example.net/shared-4"/>
+        <published>2026-12-16T11:00:00Z</published></entry></feed>"""
+    atom_rel_a = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>v1.0.0</title><link href="https://github.com/org/a/releases/tag/v1.0.0"/><updated>2026-12-16T00:00:00Z</updated></entry></feed>"""
+    atom_rel_b = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>v1.0.0</title><link href="https://github.com/org/b/releases/tag/v1.0.0"/><updated>2026-12-16T00:00:00Z</updated></entry></feed>"""
+    atom_kw = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Someone said hello world</title><link href="https://kw.example/1"/><published>2026-12-16T00:00:00Z</published></entry>
+      <entry><title>New AI Robotics Control</title><link href="https://kw.example/2"/><published>2026-12-16T00:00:00Z</published></entry>
+      <entry><title>\xe8\xbd\xa8\xe9\x81\x93\xe5\x8a\xa8\xe5\x8a\x9b\xe5\xad\xa6\xe5\xae\x9e\xe9\xaa\x8c\xe8\xbf\x9b\xe5\xb1\x95</title><link href="https://kw.example/3"/><published>2026-12-16T00:00:00Z</published></entry>
+    </feed>"""
+
+    orig_fn_get = fn_mod.http_get_feed
+
+    def _fake_fn_get(url: str, timeout: int = 15, etag: str | None = None, last_modified: str | None = None) -> dict[str, Any]:
+        mapping = {
+            "https://lab.example.org/rss": {"status": 200, "body": rss_bytes, "etag": '"v1"', "last_modified": ""},
+            "https://forum.example.net/atom": {"status": 200, "body": atom_bytes, "etag": "", "last_modified": ""},
+            "https://press.example.org/atom": {"status": 200, "body": atom_chain_n2, "etag": "", "last_modified": ""},
+            "https://official.example.org/atom": {"status": 200, "body": atom_chain_n1, "etag": "", "last_modified": ""},
+            "https://otherforum.example.net/atom": {"status": 200, "body": atom_chain_n3b, "etag": "", "last_modified": ""},
+            "https://github.com/org/a/releases.atom": {"status": 200, "body": atom_rel_a, "etag": "", "last_modified": ""},
+            "https://github.com/org/b/releases.atom": {"status": 200, "body": atom_rel_b, "etag": "", "last_modified": ""},
+            "https://kw.example/atom": {"status": 200, "body": atom_kw, "etag": "", "last_modified": ""},
+            "https://badxml.example/rss": {"status": 200, "body": b"<rss><broken>", "etag": "", "last_modified": ""},
+        }
+        if url in mapping:
+            return mapping[url]
+        if url == "https://cached.example.org/atom":
+            assert etag == '"cached-etag"'
+            return {"status": 304, "body": b"", "etag": '"rotated-etag"', "last_modified": "Wed, 16 Dec 2026 00:00:00 GMT"}
+        if url == "https://nocacheitems.example.org/atom":
+            assert etag is None, "Must not send If-None-Match when cache entry lacks valid items list"
+            return {"status": 200, "body": atom_rel_a, "etag": '"fresh"', "last_modified": ""}
+        if url == "https://blocked.example.org/rss":
+            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+        if url == "https://rl.example.org/rss":
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", _headers({"Retry-After": "42"}), None)
+        raise ValueError(f"Unexpected URL: {url}")
+
+    fn_mod.http_get_feed = _fake_fn_get
+    try:
+        cache_in = {
+            "https://cached.example.org/atom": {
+                "etag": '"cached-etag"',
+                "last_modified": "",
+                "items": [{
+                    "title": "Cached Release Version Three",
+                    "url": "https://cached.example.org/v3",
+                    "canonical_url": "https://cached.example.org/v3",
+                    "published_date": "2026-12-16",
+                    "published_at": "2026-12-16T00:00:00Z",
+                    "source_name": "OldName",
+                    "feed_url": "https://cached.example.org/atom",
+                    "source_tier": "N1",
+                    "category": "release",
+                    "summary": "From 304 cache.",
+                    "tags": [],
+                    "requires_primary_verification": False,
+                }],
+            },
+            "https://nocacheitems.example.org/atom": {"etag": '"stale-no-items"', "items": "not-a-list"},
+        }
+        # Mixed success/failure -> partial_error; duplicate feed URL dedup; 4-item by_title chain; 304 re-projection N1->N3; v1.0.0 distinct; 429 Retry-After; bad XML; workers=2
+        payload, new_cache = fn_mod.fetch_news(
+            [
+                {"name": "Forum", "url": "https://forum.example.net/atom", "tier": "N3", "category": "milestone"},
+                {"name": "Press", "url": "https://press.example.org/atom", "tier": "N2", "category": "milestone"},
+                {"name": "Official", "url": "https://official.example.org/atom", "tier": "N1", "category": "milestone"},
+                {"name": "OtherForum", "url": "https://otherforum.example.net/atom", "tier": "N3", "category": "milestone"},
+                {"name": "OfficialLabLow", "url": "https://lab.example.org/rss", "tier": "N3", "category": "release"},
+                {"name": "OfficialLab", "url": "https://lab.example.org/rss", "tier": "N1", "category": "release"},
+                {"name": "CachedDowngraded", "url": "https://cached.example.org/atom", "tier": "N3", "category": "policy"},
+                {"name": "NoCacheItems", "url": "https://nocacheitems.example.org/atom", "tier": "N1", "category": "release"},
+                {"name": "RepoA", "url": "https://github.com/org/a/releases.atom", "tier": "N1", "category": "release"},
+                {"name": "RepoB", "url": "https://github.com/org/b/releases.atom", "tier": "N1", "category": "release"},
+                {"name": "Blocked", "url": "https://blocked.example.org/rss", "tier": "N2", "category": "policy"},
+                {"name": "RateLtd", "url": "https://rl.example.org/rss", "tier": "N2", "category": "policy"},
+                {"name": "BadXml", "url": "https://badxml.example/rss", "tier": "N2", "category": "policy"},
+                {"name": "EvilLocal", "url": "file:///etc/passwd", "tier": "N1", "category": "policy"},
+                {"name": "BadTierFeed", "url": "https://kw.example/atom", "tier": "INVALID_TIER", "category": "milestone"},
+            ],
+            from_date="2026-12-03",
+            seen_urls={"https://lab.example.org/old-seen"},
+            seen_titles={fn_mod.normalize_title("v1.0.0")},
+            cache_state=cache_in,
+            workers=2,
+        )
+        assert payload["status"] == "partial_error", payload
+        assert payload["feeds_requested"] == 14, payload  # deduped duplicate lab.example.org/rss
+        assert "42" in payload["source_errors"]["RateLtd"] and "429" in payload["source_errors"]["RateLtd"]
+        assert "BadXml" in payload["source_errors"] and "Blocked" in payload["source_errors"] and "EvilLocal" in payload["source_errors"]
+        assert payload["dropped_undated"] == 1 and payload["dropped_outside_window"] == 1 and payload["dropped_already_seen"] == 1
+        assert any("INVALID_TIER" in w or "N3" in w for w in payload["warnings"]), payload["warnings"]
+
+        by_url_it = {it["canonical_url"]: it for it in payload["items"]}
+        assert "https://official.example.org/shared-3" in by_url_it
+        shared = by_url_it["https://official.example.org/shared-3"]
+        assert shared["source_tier"] == "N1"
+        assert set(shared.get("also_seen_in") or []) >= {"Forum", "Press", "OtherForum"}, shared
+        assert by_url_it["https://lab.example.org/bench-v2"]["source_tier"] == "N1"
+        cached_it = by_url_it["https://cached.example.org/v3"]
+        assert cached_it["source_tier"] == "N3" and cached_it["requires_primary_verification"] is True
+        assert cached_it["category"] == "policy" and cached_it["source_name"] == "CachedDowngraded"
+        assert new_cache["https://cached.example.org/atom"]["etag"] == '"rotated-etag"'
+        # Short "v1.0.0" must NOT collide across two repos or against seen_titles
+        assert "https://github.com/org/a/releases/tag/v1.0.0" in by_url_it
+        assert "https://github.com/org/b/releases/tag/v1.0.0" in by_url_it
+
+        # All-fail -> status == "error"
+        err_only, _ = fn_mod.fetch_news([{"name": "Blocked", "url": "https://blocked.example.org/rss", "tier": "N2"}], workers=1)
+        assert err_only["status"] == "error", err_only
+
+        # keep_undated=True retains undated item; status == "ok" when 0 errors
+        ok_keep, _ = fn_mod.fetch_news(
+            [{"name": "Lab", "url": "https://lab.example.org/rss", "tier": "N1"}],
+            from_date="2026-12-03",
+            keep_undated=True,
+            workers=1,
+        )
+        assert ok_keep["status"] == "ok" and ok_keep["dropped_undated"] == 0
+        assert any(it["title"] == "Undated Note About AI" for it in ok_keep["items"])
+
+        # ASCII word-boundary (ai vs said) + CJK substring
+        kw_res, _ = fn_mod.fetch_news(
+            [{"name": "KW", "url": "https://kw.example/atom", "tier": "N1"}],
+            include_keywords=["ai", "动力学"],
+            workers=1,
+        )
+        kw_urls = {it["url"] for it in kw_res["items"]}
+        assert kw_urls == {"https://kw.example/2", "https://kw.example/3"}, kw_urls
+
+        # In-process main(): --cache round-trip, missing vs present --ledger, malformed cache/ledger JSON, window_days
+        with tempfile.TemporaryDirectory() as fn_tmp:
+            ft = pathlib.Path(fn_tmp)
+            cache_f = ft / "cache.json"
+            cache_f.write_text("{not valid json", encoding="utf-8")
+            bad_ledger = ft / "bad_ledger.json"
+            bad_ledger.write_text("[]", encoding="utf-8")
+            missing_ledger = ft / "does_not_exist.json"
+            fn_cfg = ft / "radar.json"
+            fn_cfg.write_text(json.dumps({
+                "default_profile": "p",
+                "profiles": {"p": {"window_days": 5, "news_feeds": [{"name": "Lab", "url": "https://lab.example.org/rss", "tier": "N1"}]}},
+            }), encoding="utf-8")
+            buf_m1 = io.StringIO()
+            with contextlib.redirect_stdout(buf_m1):
+                fn_mod.main(["--config", str(fn_cfg), "--cache", str(cache_f), "--ledger", str(missing_ledger), "--workers", "1"])
+            m1 = json.loads(buf_m1.getvalue())
+            assert m1["from_date"] and m1["status"] == "ok"
+            assert json.loads(cache_f.read_text(encoding="utf-8"))["https://lab.example.org/rss"]["etag"] == '"v1"'
+
+            # Malformed ledger warning + present ledger suppression (isolated from env config)
+            orig_env_radar = os.environ.pop("RESEARCH_LETS_GO_RADAR_CONFIG", None)
+            try:
+                buf_m2 = io.StringIO()
+                with contextlib.redirect_stdout(buf_m2):
+                    fn_mod.main(["--no-config", "--feed", "Lab|https://lab.example.org/rss|N1", "--ledger", str(bad_ledger), "--workers", "1"])
+                assert json.loads(buf_m2.getvalue())["warnings"]
+
+                good_ledger = ft / "ledger.json"
+                good_ledger.write_text(json.dumps({"news_seen": [{"url": "https://lab.example.org/bench-v2"}]}), encoding="utf-8")
+                buf_m3 = io.StringIO()
+                with contextlib.redirect_stdout(buf_m3):
+                    fn_mod.main(["--no-config", "--feed", "Lab|https://lab.example.org/rss|N1", "--ledger", str(good_ledger), "--workers", "1"])
+                assert json.loads(buf_m3.getvalue())["dropped_already_seen"] == 1
+            finally:
+                if orig_env_radar is not None:
+                    os.environ["RESEARCH_LETS_GO_RADAR_CONFIG"] = orig_env_radar
+    finally:
+        fn_mod.http_get_feed = orig_fn_get
+
+    # fetch_news.py CLI subprocess checks
+    with tempfile.TemporaryDirectory() as fn_cli_tmp:
+        fct = pathlib.Path(fn_cli_tmp)
+        zero_cfg = fct / "zero.json"
+        zero_cfg.write_text(json.dumps({
+            "default_profile": "p",
+            "profiles": {
+                "p": {
+                    "news_feeds": [{"name": "Off", "url": "https://off.example/rss", "tier": "N1", "enabled": False}],
+                    "github_repos": [{"repo": "org/off", "enabled": False}, "org/.."],
+                }
+            },
+        }), encoding="utf-8")
+        z_out = json.loads(_run_cli([PY, "scripts/fetch_news.py", "--config", str(zero_cfg)]).stdout)
+        assert z_out["status"] == "ok" and z_out["feeds_requested"] == 0 and z_out["items"] == [], z_out
+        assert z_out["warnings"], z_out
+        _run_cli([PY, "scripts/fetch_news.py", "--no-config"], expect_ok=False)
+        _run_cli([PY, "scripts/fetch_news.py", "--feed", "https://e.org/r", "--timeout", "0"], expect_ok=False)
+        _run_cli([PY, "scripts/fetch_news.py", "--feed", "https://e.org/r", "--limit", "0"], expect_ok=False)
+
+    # 4. radar_brief.py: normalization, config/vault, dedup, validation, rendering, YAML parity & CLI
+    assert rb_mod.norm_doi("N/A") == "" and rb_mod.norm_doi("null") == ""
+    assert rb_mod.norm_doi("https://doi.org/10.1016/S0094-5765(02)00123-4.") == "10.1016/s0094-5765(02)00123-4"
+    assert rb_mod.norm_doi("10.1000%2Fdemo%2E1?foo=bar#top") == "10.1000/demo.1"
+    assert "10.1101/" in rb_mod.PREPRINT_DOI_PREFIXES
+    assert rb_mod.is_publisher_doi("10.1101/2026.01.01.123456") is False
+    assert rb_mod.norm_arxiv("math/0601001v2") == "math/0601001"
+    assert rb_mod.extract_arxiv({"doi": "10.1000/pub.1", "url": "https://arxiv.org/html/2612.05555v1"}) == "2612.05555"
+    assert rb_mod.safe_url("https://example.org/a\x07b") == "" and rb_mod.safe_url("https://example.org/a b") == ""
+    assert "`" not in rb_mod.render_inline_md_to_html("Use `a**2` here")
+    assert "<strong>" not in rb_mod.render_inline_md_to_html("Use `a**2` here") and "a**2" in rb_mod.render_inline_md_to_html("Use `a**2` here")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = pathlib.Path(tmp)
+        brief_dir = tmp_p / "Briefs"
+        data_dir = brief_dir / "_data"
+        data_dir.mkdir(parents=True)
+        notes_dir = tmp_p / "Notes"
+        notes_dir.mkdir()
+        pdf_dir = tmp_p / "PDFs"
+        pdf_dir.mkdir()
+
+        # obsidian.config.local.json folders.ai_briefs / ai_notes fallback
+        fake_root = tmp_p / "fake_root"
+        fake_root.mkdir()
+        fake_vault = tmp_p / "Vault"
+        obs_cfg_p = fake_root / "obsidian.config.local.json"
+        orig_rb_root = rb_mod.SKILL_ROOT
+        orig_env_vault = os.environ.pop("RESEARCH_LETS_GO_VAULT", None)
+        try:
+            rb_mod.SKILL_ROOT = fake_root
+            obs_cfg_p.write_text(json.dumps({"vault_path": str(fake_vault), "folders": {"ai_briefs": "Custom/Briefs"}}), encoding="utf-8")
+            assert rb_mod.resolve_brief_dir(None, {}) == fake_vault / "Custom" / "Briefs"
+            obs_cfg_p.write_text(json.dumps({"vault_path": str(fake_vault), "folders": {"ai_notes": "Research/Notes"}}), encoding="utf-8")
+            assert rb_mod.resolve_brief_dir(None, {}) == fake_vault / "Research" / "Briefs"
+        finally:
+            rb_mod.SKILL_ROOT = orig_rb_root
+            if orig_env_vault is not None:
+                os.environ["RESEARCH_LETS_GO_VAULT"] = orig_env_vault
+
+        # Ambiguous multi-profile config raises ValueError
+        amb_rb = tmp_p / "amb_rb.json"
+        amb_rb.write_text(json.dumps({"profiles": {"p1": {}, "p2": {}}}), encoding="utf-8")
+        try:
+            rb_mod.load_radar_profile(str(amb_rb))
+            raise AssertionError("Expected ValueError on ambiguous profiles")
+        except ValueError:
+            pass
+
+        # Config with github_repos shortcut and disabled feed
+        cfg_p = tmp_p / "radar.config.test.json"
+        cfg_p.write_text(
+            json.dumps({
+                "default_profile": "demo",
+                "profiles": {
+                    "demo": {
+                        "title": "Demo Radar",
+                        "stem_prefix": "demo-radar",
+                        "output_dir": str(brief_dir),
+                        "vault_notes_dirs": [str(notes_dir)],
+                        "pdf_dirs": [str(pdf_dir)],
+                        "news_feeds": [
+                            {"name": "Off", "url": "https://off.example/rss", "tier": "N1", "enabled": False},
+                        ],
+                        "github_repos": ["org/cool-bench"],
+                    },
+                    "badmode": {"mode": "invalid-mode"},
+                },
+            }),
+            encoding="utf-8",
+        )
+        cfg_feeds, _, _ = fn_mod.load_feeds_from_config(cfg_p)
+        assert len(cfg_feeds) == 1 and cfg_feeds[0]["url"] == "https://github.com/org/cool-bench/releases.atom"
+
+        # Seed prior brief (incl. already-retracted paper, status_updates DOI in meta, short news title, published pair)
+        (data_dir / "2026-12-01.json").write_text(
+            json.dumps({
+                "date": "2026-12-01",
+                "title": "Prior",
+                "tier_a": [
+                    {"title": "Already Recommended Journal Paper", "doi": "10.1000/dup.1", "venue": "J. Demo"},
+                    {"title": "Preprint That Got Published Later", "arxiv_id": "2611.12345", "venue": "arXiv preprint"},
+                    {"title": "Already Retracted Earlier Study", "doi": "10.1000/oldret.1", "is_retracted": True},
+                    {"title": "Adaptive Guidance Laws for Distinct DOI Pair", "doi": "10.1000/distinct.a"},
+                    {"title": "Quantum Sensor Fusion for Separate Preprint Pair", "arxiv_id": "2610.11111"},
+                    {"title": "Both Preprint And Published Exists", "arxiv_id": "2610.22222"},
+                    {"title": "Both Preprint And Published Exists", "doi": "10.1000/both.pub", "arxiv_id": "2610.22222"},
+                ],
+                "status_updates": [
+                    {"title": "Status Update With Meta DOI", "meta": "Published at 10.1000/meta.doi.9"},
+                ],
+                "news": [
+                    {"title": "Old News Item", "url": "https://example.org/news/old?utm_source=rss", "source_tier": "N1", "category": "release", "event_date": "2026-12-01", "verified_facts": "Shipped."},
+                    {"title": "v1.0.0", "url": "https://github.com/org/old/releases/tag/v1.0.0", "source_tier": "N1", "category": "release", "event_date": "2026-12-01", "verified_facts": "Old release."},
+                ],
+            }),
+            encoding="utf-8",
+        )
+        # Sibling vault notes (_Brief + _Notes) merge + role suffix stripping
+        (notes_dir / "2026-Read_Brief.md").write_text(
+            '---\ntitle: "Already Read Vault Note — 论文简介"\narxiv_id: "2609.00001"\n---\n# Brief\n',
+            encoding="utf-8",
+        )
+        (notes_dir / "2026-Read_Notes.md").write_text(
+            '---\ntitle: "Already Read Vault Note — 精读"\ndoi: "10.1000/vault.1"\narxiv_id: "2609.00001"\n---\n# Notes\n',
+            encoding="utf-8",
+        )
+        vault_extracted = rb_mod.extract_from_vault_notes(notes_dir)
+        assert len(vault_extracted) == 1 and vault_extracted[0]["doi"] == "10.1000/vault.1" and vault_extracted[0]["is_preprint"] is False, vault_extracted
+
+        (pdf_dir / "Owned Local Paper on Optimal Planning.pdf").write_bytes(b"%PDF-1.4\n")
+        legacy_md = tmp_p / "legacy.md"
+        legacy_md.write_text("**[1]** Smith. Legacy Paper Title[J]. 2025. DOI: 10.1000/legacy.1\n", encoding="utf-8")
+        ref_md = tmp_p / "survey.md"
+        ref_md.write_text("- **[1-1]** *Survey Reviewed Paper Title*, 2025, 10.1000/survey.1\n", encoding="utf-8")
+
+        # Validate rejections: N3, CJK-adjacent L4记忆, unsafe URL, missing ID, tier_a non-list, bad status_updates, reported_date < event_date, event_date > date warning, bad doi/arxiv_id, conflicting arXiv DOI vs arxiv_id
+        bad_brief = {
+            "date": "2026-12-21",
+            "mode": "light",
+            "tier_a": [
+                {"title": "No ID Paper", "read_basis": "L4记忆"},
+                {"title": "Bad URL", "url": "javascript:alert(1)"},
+                {"title": "Bad DOI", "doi": "not-a-doi"},
+                {"title": "Bad arXiv", "arxiv_id": "invalid-ax"},
+                {"title": "Conflict", "doi": "10.48550/arXiv.2612.00001", "arxiv_id": "2612.00002"},
+            ],
+            "tier_b": {},
+            "tier_c": "",
+            "status_updates": [{"title": "", "url": "javascript:x", "paragraphs": "not-a-list"}],
+            "news": [
+                {
+                    "title": "Forum Post",
+                    "url": "https://forum.example/1",
+                    "source_tier": "N3",
+                    "category": "milestone",
+                    "event_date": "2026-12-20",
+                    "reported_date": "2026-12-19",
+                    "verified_facts": "Posted.",
+                },
+                {
+                    "title": "Future Event",
+                    "url": "https://example.org/fut",
+                    "source_tier": "N1",
+                    "category": "event",
+                    "event_date": "2026-12-25",
+                    "verified_facts": "Upcoming.",
+                },
+            ],
+        }
+        bad_res = rb_mod.validate_brief(bad_brief)
+        assert not bad_res["ok"]
+        joined_err = "\n".join(bad_res["errors"])
+        for needle in ("N3", "L4", "unsafe", "verifiable identifier", "tier_b", "tier_c", "reported_date", "status_updates", "not-a-doi", "invalid-ax"):
+            assert needle.lower() in joined_err.lower(), (needle, bad_res["errors"])
+        assert any("tier_a[5]" in e or "conflict" in e.lower() for e in bad_res["errors"]), bad_res["errors"]
+        assert not rb_mod.validate_brief({"date": "2026-12-21", "tier_a": {}})["ok"]
+        assert not rb_mod.validate_brief({"date": "2026-12-21", "tier_a": ""})["ok"]
+        assert rb_mod.extract_doi({"url": "https://doi.org/10.1000/url.doi.7", "meta": "Published 2026"}, include_meta=True) == "10.1000/url.doi.7"
+        assert rb_mod.extract_doi({"meta": "Published at 10.1000/meta.doi.9"}, include_meta=True) == "10.1000/meta.doi.9"
+        assert any("event_date" in w or "2026-12-25" in w for w in bad_res["warnings"]), bad_res["warnings"]
+
+        # Valid brief saved inside _data/ to test self-exclusion + dedup statuses + render
+        draft_p = data_dir / "2026-12-17.json"
+        draft_obj = {
+            "date": "2026-12-17",
+            "mode": "light",
+            "title": 'Demo Brief: A "Quoted" Edition',
+            "window_summary": "Window: 2026-12-03 to 2026-12-17",
+            "tags": ["  "],
+            "status_updates": [
+                {"title": "Status Without Meta", "url": "https://example.org/status-link", "doi": "10.1000/status.new"},
+            ],
+            "tier_a": [
+                {
+                    "title": "Brand New <script>alert(1)</script> Paper",
+                    "authors": "Jane Doe",
+                    "venue": "Journal of Testing",
+                    "venue_tier": "Top Venue",
+                    "pub_date": "2026-12-16",
+                    "time_tag": "本周新作",
+                    "doi": "10.1000/new.1",
+                    "url": "https://example.org/paper_(v1).pdf",
+                    "read_basis": "L2 据摘要",
+                    "topics": ["Control, GNC", "TopicA"],
+                    "summary": "Tests HTML escaping & optional framing.",
+                    "citation": "@article{doe2026,\n  title={New}\n}",
+                    "citation_style": "bibtex",
+                },
+                {
+                    "title": "arXiv Only Paper Without Explicit URL",
+                    "arxiv_id": "2612.07777",
+                    "read_basis": "L2 据摘要",
+                    "topics": ["TopicA"],
+                },
+            ],
+            "tier_b": [
+                {"title": "Already Recommended Journal Paper", "doi": "10.1000/dup.1", "pillar": "Pillar One"},
+                {"title": "Preprint That Got Published Later", "doi": "10.1000/published.12345", "arxiv_id": "2611.12345", "pillar": "Pillar One"},
+                {"title": "Preprint Upgrade Second Copy", "doi": "10.1000/published.12345", "arxiv_id": "2611.12345", "pillar": "Pillar Two"},
+                {"title": "Already Read Vault Note", "doi": "10.1000/vault.1"},
+                {"title": "Owned Local Paper on Optimal Planning", "doi": "10.1000/pdf.1"},
+                {"title": "Owned Local Paper Second Copy", "title_zh": "重复", "doi": "10.1000/pdf.1"},
+                {"title": "Survey Reviewed Paper Title", "doi": "10.1000/survey.1"},
+                {"title": "Legacy Paper Title", "doi": "10.1000/legacy.1"},
+                {"title": "Already Retracted Earlier Study", "doi": "10.1000/oldret.1", "is_retracted": True},
+                {"title": "Adaptive Guidance Laws for Distinct DOI Pair", "doi": "10.1000/distinct.b"},
+                {"title": "Quantum Sensor Fusion for Separate Preprint Pair", "arxiv_id": "2610.99999"},
+                {"title": "Both Preprint And Published Exists", "doi": "10.1000/both.pub", "arxiv_id": "2610.22222"},
+                {"title": "Matches Meta DOI From Status Update", "doi": "10.1000/meta.doi.9"},
+                {"title": "Duplicate Inside Same Draft", "doi": "10.1000/new.1"},
+            ],
+            "news": [
+                {
+                    "title": "Cool Bench v2.0 <img src=x onerror=1>",
+                    "source_name": "GitHub Releases",
+                    "source_tier": "N1",
+                    "category": "release",
+                    "event_date": "2026-12-15",
+                    "reported_date": "2026-12-16",
+                    "url": "https://github.com/org/cool-bench/releases/tag/v2.0",
+                    "topics": ["TopicA"],
+                    "verified_facts": "Source code and eval suite published.",
+                    "claims_or_roadmap": "Plans to add more benchmarks next year.",
+                    "impact": "Useful baseline for TopicA.",
+                },
+                {
+                    "title": "v1.0.0",
+                    "source_tier": "N1",
+                    "category": "release",
+                    "event_date": "2026-12-16",
+                    "url": "https://github.com/org/new/releases/tag/v1.0.0",
+                    "verified_facts": "New repo v1.0.0.",
+                },
+                {
+                    "title": "Old News Item",
+                    "url": "https://example.org/news/old",
+                    "source_tier": "N2",
+                    "category": "release",
+                    "event_date": "2026-12-01",
+                    "verified_facts": "Duplicate news.",
+                    "claims_or_roadmap": "",
+                    "impact": "None.",
+                },
+            ],
+        }
+        draft_p.write_text(json.dumps(draft_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        dedup_res = run_json_cmd([
+            PY, "scripts/radar_brief.py", "check-dedup",
+            "--input", str(draft_p),
+            "--config", str(cfg_p),
+            "--legacy-list", str(legacy_md),
+            "--reference-list", str(ref_md),
+        ])
+        by_title_d = {r["title"]: r["status"] for r in dedup_res["papers"]}
+        assert by_title_d["Brand New <script>alert(1)</script> Paper"] == "CLEAN"
+        assert by_title_d["Already Recommended Journal Paper"] == "HARD_DUPLICATE"
+        assert by_title_d["Preprint That Got Published Later"] == "STATUS_UPGRADE"
+        assert by_title_d["Preprint Upgrade Second Copy"] == "INTERNAL_DUPLICATE"
+        assert by_title_d["Already Read Vault Note"] == "IN_VAULT_NOTES"
+        assert by_title_d["Owned Local Paper on Optimal Planning"] == "IN_LOCAL_LIBRARY"
+        assert by_title_d["Owned Local Paper Second Copy"] == "INTERNAL_DUPLICATE"
+        assert by_title_d["Survey Reviewed Paper Title"] == "IN_REFERENCE_LIST"
+        assert by_title_d["Legacy Paper Title"] == "HARD_DUPLICATE"
+        assert by_title_d["Already Retracted Earlier Study"] == "HARD_DUPLICATE"
+        assert by_title_d["Adaptive Guidance Laws for Distinct DOI Pair"] == "CLEAN"
+        assert by_title_d["Quantum Sensor Fusion for Separate Preprint Pair"] == "CLEAN"
+        assert by_title_d["Both Preprint And Published Exists"] == "HARD_DUPLICATE"
+        assert by_title_d["Matches Meta DOI From Status Update"] == "HARD_DUPLICATE"
+        assert by_title_d["Duplicate Inside Same Draft"] == "INTERNAL_DUPLICATE"
+        assert by_title_d["Status Without Meta"] == "CLEAN"
+
+        news_by_t = {r["title"]: r["status"] for r in dedup_res["news"]}
+        assert news_by_t["Old News Item"] == "HARD_DUPLICATE"
+        assert news_by_t["v1.0.0"] == "CLEAN"
+        assert news_by_t["Cool Bench v2.0 <img src=x onerror=1>"] == "CLEAN"
+
+        # build-ledger CLI, check-dedup --ledger (missing + existing self-exclude), scan-venues -> check-dedup, fetch_news "items" -> check-dedup, --threshold 2.0 error
+        led_p = data_dir / "ledger.json"
+        bl_res = run_json_cmd([PY, "scripts/radar_brief.py", "build-ledger", "--config", str(cfg_p)])
+        assert bl_res["ok"] is True and led_p.exists()
+        miss_d = run_json_cmd([PY, "scripts/radar_brief.py", "check-dedup", "--input", str(draft_p), "--ledger", str(tmp_p / "missing_led.json"), "--no-config"])
+        assert miss_d["ok"] is True and miss_d["warnings"], miss_d
+        self_d = run_json_cmd([PY, "scripts/radar_brief.py", "check-dedup", "--input", str(draft_p), "--ledger", str(led_p), "--no-config"])
+        assert next(r for r in self_d["papers"] if r["title"].startswith("Brand New"))["status"] == "CLEAN"
+
+        scan_in = tmp_p / "scan_in.json"
+        scan_in.write_text(json.dumps({"papers": [{"title": "Dup", "doi": "10.1000/dup.1"}]}), encoding="utf-8")
+        assert run_json_cmd([PY, "scripts/radar_brief.py", "check-dedup", "--input", str(scan_in), "--ledger", str(led_p), "--no-config"])["papers"][0]["status"] == "HARD_DUPLICATE"
+
+        fn_in = tmp_p / "fn_in.json"
+        fn_in.write_text(json.dumps({"items": [{"title": "Old News Item", "url": "https://example.org/news/old"}]}), encoding="utf-8")
+        assert run_json_cmd([PY, "scripts/radar_brief.py", "check-dedup", "--input", str(fn_in), "--ledger", str(led_p), "--no-config"])["summary"]["news_duplicate"] == 1
+
+        _run_cli([PY, "scripts/radar_brief.py", "check-dedup", "--input", str(scan_in), "--threshold", "2.0", "--no-config"], expect_ok=False)
+
+        # Pre-seed user notes (inner whitespace + trailing-to-EOF preservation)
+        md_target = brief_dir / "demo-radar_2026-12-17.md"
+        md_target.write_text(
+            "old\n<!--   USER-NOTES-START   -->\n- My precious handwritten note!\n<!--  USER-NOTES-END  -->\nTrailing footer note.\n",
+            encoding="utf-8",
+        )
+        ren_res = run_json_cmd([
+            PY, "scripts/radar_brief.py", "render",
+            "--input", str(draft_p),
+            "--config", str(cfg_p),
+            "--update-ledger",
+        ])
+        assert ren_res["ok"] is True and ren_res["saved_data"] is None and ren_res["ledger"] and pathlib.Path(ren_res["ledger"]).exists()
+        html_txt = pathlib.Path(ren_res["html"]).read_text(encoding="utf-8")
+        md_txt = md_target.read_text(encoding="utf-8")
+
+        assert "<script>alert(1)</script>" not in html_txt
+        assert "<img src=x onerror=1>" not in html_txt
+        assert "N1 一手官方" in html_txt and "已落地事实" in html_txt and "宣称与蓝图" in html_txt
+        assert "报道日期：2026-12-16" in html_txt
+        assert "本期筛选优先级框架" not in html_txt
+        assert "博士" not in html_txt and "private-local-vault" not in html_txt
+        assert f'data-topics="{html_mod.escape(json.dumps(["Control, GNC", "TopicA"], ensure_ascii=False), quote=True)}"' in html_txt
+        assert '<div class="sub-group">' in html_txt and 'id="filter-empty"' in html_txt
+        assert "My precious handwritten note!" in md_txt and "Trailing footer note." in md_txt
+        assert "demo-radar_2026-12-17.html" in md_txt
+        assert "https://arxiv.org/abs/2612.07777" in md_txt
+        assert "https://example.org/paper_%28v1%29.pdf" in md_txt or "<https://example.org/paper_(v1).pdf>" in md_txt
+        assert "```bibtex" in md_txt
+        assert "https://example.org/status-link" in md_txt
+        assert "tags: []" in md_txt
+        assert 'title: "Demo Brief: A \\"Quoted\\" Edition（2026-12-17）"' in md_txt
+        fm_parsed = sto_mod.parse_frontmatter_strict(md_txt)
+        assert fm_parsed["type"] == "weekly-radar" and fm_parsed["tags"] == []
+
+        # External --input -> render --update-ledger writes saved_data snapshot; --stem "../../CON" stays inside brief_dir
+        ext_in = tmp_p / "external_draft.json"
+        ext_in.write_text(json.dumps({
+            "date": "2026-12-18",
+            "title": "External",
+            "coverage_note": "Quiet week.",
+        }), encoding="utf-8")
+        ext_res = run_json_cmd([
+            PY, "scripts/radar_brief.py", "render",
+            "--input", str(ext_in),
+            "--config", str(cfg_p),
+            "--stem", "../../CON",
+            "--update-ledger",
+        ])
+        assert pathlib.Path(ext_res["html"]).resolve().parent == brief_dir.resolve(), ext_res
+        assert pathlib.Path(ext_res["md"]).resolve().parent == brief_dir.resolve(), ext_res
+        assert ext_res["saved_data"] and pathlib.Path(ext_res["saved_data"]).resolve().parent == data_dir.resolve(), ext_res
+
+        # --no-validate with non-ISO date still renders valid strict YAML frontmatter (quoted date)
+        non_iso = tmp_p / "non_iso.json"
+        non_iso.write_text(json.dumps({"date": "2026: Q4", "title": "NonISO", "coverage_note": "ok"}), encoding="utf-8")
+        ni_res = run_json_cmd([PY, "scripts/radar_brief.py", "render", "--input", str(non_iso), "--out-dir", str(tmp_p / "ni_out"), "--no-config", "--no-validate"])
+        ni_fm = sto_mod.parse_frontmatter_strict(pathlib.Path(ni_res["md"]).read_text(encoding="utf-8"))
+        assert ni_fm["date"] == "2026: Q4", ni_fm
+
+        # validate --config & render validating merged profile defaults (badmode fails)
+        min_ok = tmp_p / "min_ok.json"
+        min_ok.write_text(json.dumps({"date": "2026-12-19", "coverage_note": "ok"}), encoding="utf-8")
+        run_json_cmd([PY, "scripts/radar_brief.py", "validate", "--input", str(min_ok), "--config", str(cfg_p), "--profile", "demo"])
+        _run_cli([PY, "scripts/radar_brief.py", "validate", "--input", str(min_ok), "--config", str(cfg_p), "--profile", "badmode"], expect_ok=False)
+        _run_cli([PY, "scripts/radar_brief.py", "render", "--input", str(min_ok), "--config", str(cfg_p), "--profile", "badmode", "--out-dir", str(tmp_p / "bm_out")], expect_ok=False)
+
+        # references/weekly-radar.md minimal JSON validates & renders cleanly
+        wr_text = (REPO_ROOT / "references/weekly-radar.md").read_text(encoding="utf-8")
+        wr_m = re.search(r"```json\s*(\{.*?\})\s*```", wr_text, flags=re.DOTALL)
+        assert wr_m, "references/weekly-radar.md missing JSON example"
+        wr_obj = json.loads(wr_m.group(1))
+        wr_val = rb_mod.validate_brief(wr_obj)
+        assert wr_val["ok"] and not wr_val["warnings"], wr_val
+        wr_md = rb_mod.render_md(wr_obj, stem="weekly-radar_2026-12-21")
+        assert sto_mod.parse_frontmatter_strict(wr_md)["type"] == "weekly-radar"
+        assert "<!DOCTYPE html>" in rb_mod.render_html(wr_obj)
+
+        # Verify updated ledger now contains the newly rendered paper & news
+        ledger_obj = json.loads(pathlib.Path(ren_res["ledger"]).read_text(encoding="utf-8"))
+        assert ledger_obj["counts"]["hard_exclusions"] >= 3
+        assert ledger_obj["counts"]["news_seen"] >= 2
+
+        # Verify inline JS syntax when node (or optional RLG_NODE_BIN) is available
+        node_exe = os.environ.get("RLG_NODE_BIN", "").strip() or shutil.which("node")
+        if node_exe:
+            js_m = re.search(r"<script>\s*(.*?)\s*</script>", html_txt, flags=re.DOTALL)
+            assert js_m, "Rendered HTML missing inline script"
+            js_file = tmp_p / "radar_inline.js"
+            js_file.write_text(js_m.group(1), encoding="utf-8")
+            run_ok([node_exe, "--check", str(js_file)])
+
+        # Verify CLI `validate` and `render` exit non-zero on invalid brief
+        bad_p = tmp_p / "bad.json"
+        bad_p.write_text(json.dumps(bad_brief), encoding="utf-8")
+        run_json_cmd([PY, "scripts/radar_brief.py", "validate", "--input", str(bad_p)], expect_ok=False)
+        run_json_cmd([PY, "scripts/radar_brief.py", "render", "--input", str(bad_p), "--no-config"], expect_ok=False)
+
+
+# ---------------------------------------------------------------------------
+# Group 17: Stage 1R Phase 2 (lookup-venue, sync, vault/Zotero dedup, presets)
+# ---------------------------------------------------------------------------
+
+def test_17_weekly_radar_phase2_offline() -> None:
+    import contextlib
+    import hashlib
+    import io
+    import plistlib
+    import sqlite3
+
+    import fetch_news as fn_mod
+    import radar_brief as rb_mod
+    import search_papers as sp_mod
+    import zotero_bridge as zb_mod
+
+    env_keys_to_isolate = (
+        "RESEARCH_LETS_GO_RADAR_CONFIG",
+        "RESEARCH_LETS_GO_VAULT",
+        "RLG_ZOTERO_DATA_DIR",
+        "ZOTERO_DATA_DIR",
+    )
+
+    def _run_cli(
+        args: list[str],
+        *,
+        expect_ok: bool = True,
+        extra_env: dict[str, str | None] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        for k in env_keys_to_isolate:
+            env.pop(k, None)
+        if extra_env:
+            for k, v in extra_env.items():
+                if v is None:
+                    env.pop(k, None)
+                else:
+                    env[k] = v
+        proc = subprocess.run(
+            args,
+            cwd=str(REPO_ROOT),
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            env=env,
+        )
+        if expect_ok:
+            assert proc.returncode == 0, (
+                f"Expected rc=0, got {proc.returncode}\nCMD: {args}\nOUT:\n{proc.stdout}\nERR:\n{proc.stderr}"
+            )
+        else:
+            assert proc.returncode != 0, f"Expected rc!=0, succeeded\nCMD: {args}\nOUT:\n{proc.stdout}"
+        return proc
+
+    def _run_cli_json(
+        args: list[str],
+        *,
+        extra_env: dict[str, str | None] | None = None,
+    ) -> Any:
+        proc = _run_cli(args, expect_ok=True, extra_env=extra_env)
+        return json.loads(proc.stdout)
+
+    def _snap_temp_entries() -> set[str]:
+        troot = pathlib.Path(tempfile.gettempdir())
+        found: set[str] = set()
+        for pat in ("rlg_zotero_snap_*", "rlg_radar_sync_*"):
+            for entry in troot.glob(pat):
+                found.add(str(entry))
+        return found
+
+    leaked_before = _snap_temp_entries()
+    saved_env = {k: os.environ.get(k) for k in env_keys_to_isolate}
+
+    def _restore_env() -> None:
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = pathlib.Path(tmp)
+
+            # ------------------------------------------------------------------
+            # 1. search_papers.py lookup-venue (OpenAlex Sources API, mocked)
+            # ------------------------------------------------------------------
+            assert sp_mod._normalize_openalex_source_id("s12345") == "S12345"
+            assert sp_mod._normalize_openalex_source_id("https://openalex.org/S12345/") == "S12345"
+            assert sp_mod._normalize_openalex_source_id("http://openalex.org/sources/s999/") == "S999"
+            assert sp_mod._normalize_openalex_source_id("") == ""
+            assert sp_mod._normalize_openalex_source_id(None) == ""
+            assert sp_mod._normalize_openalex_source_id(True) == ""
+
+            calls: list[dict[str, Any]] = []
+            mock_state: dict[str, Any] = {"mode": "payload", "payload": b"{}"}
+
+            def _fake_http_get_bytes(url: str, timeout: int = sp_mod.DEFAULT_TIMEOUT, mailto: str | None = None) -> bytes:
+                calls.append({"url": url, "timeout": timeout, "mailto": mailto})
+                if mock_state["mode"] == "raise":
+                    raise RuntimeError("simulated network error")
+                return mock_state["payload"]
+
+            orig_http = sp_mod.http_get_bytes
+            sp_mod.http_get_bytes = _fake_http_get_bytes
+            try:
+                expected_venue_keys = {
+                    "openalex_id",
+                    "name",
+                    "abbreviated_title",
+                    "issn_l",
+                    "issns",
+                    "type",
+                    "publisher",
+                    "country_code",
+                    "is_oa",
+                    "works_count",
+                    "cited_by_count",
+                    "homepage_url",
+                    "alternate_titles",
+                }
+                mock_state["payload"] = json.dumps({
+                    "results": [
+                        {
+                            "id": "https://openalex.org/sources/s42",
+                            "display_name": "IEEE Transactions on Automatic Control",
+                            "abbreviated_title": "IEEE Trans. Autom. Control",
+                            "issn_l": "0018-9286",
+                            "issn": ["1558-2523", "00189286", "not-an-issn", "1558-2523"],
+                            "type": "journal",
+                            "host_organization_name": "IEEE",
+                            "country_code": "US",
+                            "is_oa": False,
+                            "works_count": 1234,
+                            "cited_by_count": True,
+                            "homepage_url": "https://example.org/tac",
+                            "alternate_titles": [
+                                " TAC ", "tac", "IEEE TAC", "Alt A", "Alt B", "Alt C", "Alt D", "  ",
+                            ],
+                        },
+                        "non-dict-item",
+                        {"id": "https://openalex.org/S77", "display_name": "   "},
+                        {
+                            "id": "https://openalex.org/S88",
+                            "display_name": "Invalid ISSN Journal",
+                            "issn_l": "bad-issn",
+                            "issn": ["2162-237x", "invalid"],
+                            "type": "journal",
+                            "host_organization_name": "DemoPub",
+                            "works_count": "not-an-int",
+                            "cited_by_count": 50,
+                        },
+                    ]
+                }).encode("utf-8")
+
+                venues = sp_mod.lookup_openalex_venues(
+                    "  IEEE TAC  ",
+                    venue_type="Journal",
+                    limit=120,
+                    mailto=" test@example.org ",
+                    timeout=12,
+                    sort="relevance",
+                )
+                assert len(calls) == 1
+                parsed_u = urllib.parse.urlsplit(calls[0]["url"])
+                qs = urllib.parse.parse_qs(parsed_u.query)
+                assert f"{parsed_u.scheme}://{parsed_u.netloc}{parsed_u.path}" == "https://api.openalex.org/sources"
+                assert qs["search"] == ["IEEE TAC"]
+                assert qs["per-page"] == ["50"]
+                assert qs["filter"] == ["type:journal"]
+                assert "sort" not in qs
+                assert qs["mailto"] == ["test@example.org"]
+                assert calls[0]["timeout"] == 12
+                assert calls[0]["mailto"] == "test@example.org"
+
+                assert len(venues) == 2
+                v0, v1 = venues[0], venues[1]
+                assert set(v0.keys()) == expected_venue_keys
+                assert v0["openalex_id"] == "S42"
+                assert v0["issn_l"] == "0018-9286"
+                assert v0["issns"] == ["0018-9286", "1558-2523"]
+                assert v0["works_count"] == 1234
+                assert v0["cited_by_count"] is None
+                assert v0["is_oa"] is False
+                assert v0["alternate_titles"] == ["TAC", "IEEE TAC", "Alt A", "Alt B", "Alt C"]
+                assert v1["issn_l"] == ""
+                assert v1["issns"] == ["2162-237X"]
+                assert v1["works_count"] is None
+                assert v1["cited_by_count"] == 50
+
+                # sort=citations, omitted type, limit slicing
+                calls.clear()
+                mock_state["payload"] = json.dumps({
+                    "results": [{"display_name": f"Venue {i}"} for i in range(4)]
+                }).encode("utf-8")
+                v_cit = sp_mod.lookup_openalex_venues("robotics", limit=2, sort="citations")
+                qs_cit = urllib.parse.parse_qs(urllib.parse.urlsplit(calls[0]["url"]).query)
+                assert qs_cit["sort"] == ["cited_by_count:desc"]
+                assert qs_cit["per-page"] == ["2"]
+                assert "filter" not in qs_cit
+                assert len(v_cit) == 2
+
+                # results: null -> []
+                mock_state["payload"] = b'{"results": null}'
+                assert sp_mod.lookup_openalex_venues("empty") == []
+
+                # Validation errors
+                bad_kwargs_list: list[dict[str, Any]] = [
+                    {"query": "   "},
+                    {"query": "ok", "limit": 0},
+                    {"query": "ok", "limit": -3},
+                    {"query": "ok", "limit": True},
+                    {"query": "ok", "timeout": 0},
+                    {"query": "ok", "timeout": -1},
+                    {"query": "ok", "timeout": False},
+                    {"query": "ok", "sort": "newest"},
+                    {"query": "ok", "venue_type": "journal,book"},
+                    {"query": "ok", "venue_type": "type:journal"},
+                ]
+                for kw in bad_kwargs_list:
+                    raised = False
+                    try:
+                        sp_mod.lookup_openalex_venues(**kw)
+                    except ValueError:
+                        raised = True
+                    assert raised, f"Expected ValueError for {kw}"
+
+                for bad_json in (b"[]", b'{"results": {}}'):
+                    mock_state["payload"] = bad_json
+                    raised = False
+                    try:
+                        sp_mod.lookup_openalex_venues("ok")
+                    except ValueError:
+                        raised = True
+                    assert raised, f"Expected ValueError for payload {bad_json!r}"
+
+                # cmd_lookup_venue success + --out
+                out_ok = tmp_p / "venues_ok.json"
+                mock_state["payload"] = json.dumps({
+                    "results": [{"display_name": "JMLR", "issn_l": "1532-4435"}]
+                }).encode("utf-8")
+                buf = io.StringIO()
+                ns_ok = argparse.Namespace(
+                    query="JMLR", type="journal", sort="relevance", limit=8,
+                    mailto=None, timeout=15, out=str(out_ok),
+                )
+                with contextlib.redirect_stdout(buf):
+                    sp_mod.cmd_lookup_venue(ns_ok)
+                cli_obj = json.loads(buf.getvalue())
+                assert set(cli_obj.keys()) == {"status", "query", "venue_type", "returned_count", "venues", "hint"}
+                assert cli_obj["status"] == "ok" and cli_obj["returned_count"] == 1
+                assert cli_obj["venue_type"] == "journal"
+                assert out_ok.is_file() and json.loads(out_ok.read_text(encoding="utf-8")) == cli_obj
+
+                # cmd_lookup_venue HTTP & decode errors -> status=error JSON, SystemExit(1), no --out
+                for mode, payload, out_name in (
+                    ("raise", b"", "venues_err_http.json"),
+                    ("payload", b"{not-json", "venues_err_decode.json"),
+                ):
+                    mock_state["mode"] = mode
+                    mock_state["payload"] = payload
+                    out_err = tmp_p / out_name
+                    ebuf = io.StringIO()
+                    ns_err = argparse.Namespace(
+                        query="JMLR", type=None, sort="relevance", limit=8,
+                        mailto=None, timeout=15, out=str(out_err),
+                    )
+                    exit_code: Any = None
+                    try:
+                        with contextlib.redirect_stdout(ebuf):
+                            sp_mod.cmd_lookup_venue(ns_err)
+                    except SystemExit as exc:
+                        exit_code = exc.code
+                    assert exit_code == 1, f"Expected SystemExit(1), got {exit_code!r}"
+                    err_obj = json.loads(ebuf.getvalue())
+                    assert err_obj["status"] == "error" and err_obj["returned_count"] == 0
+                    assert err_obj["venues"] == [] and err_obj.get("error")
+                    assert not out_err.exists(), f"--out must not be written on error: {out_err}"
+            finally:
+                sp_mod.http_get_bytes = orig_http
+
+            # Subprocess --help & invalid args
+            help_p = _run_cli([PY, "-B", "scripts/search_papers.py", "lookup-venue", "--help"])
+            assert "--query" in help_p.stdout and "--sort" in help_p.stdout
+            for bad_cli in (
+                ["--query", "   "],
+                ["--query", "ok", "--limit", "0"],
+                ["--query", "ok", "--sort", "invalid"],
+                ["--query", "ok", "--type", "a,b"],
+            ):
+                _run_cli([PY, "-B", "scripts/search_papers.py", "lookup-venue"] + bad_cli, expect_ok=False)
+
+            # ------------------------------------------------------------------
+            # 2. radar_brief.py extract_doi (publisher > preprint across fields)
+            # ------------------------------------------------------------------
+            assert rb_mod.extract_doi({
+                "doi": "10.1109/TAC.2026.0001",
+                "url": "https://doi.org/10.48550/arXiv.2601.00001",
+            }) == "10.1109/tac.2026.0001"
+            assert rb_mod.extract_doi({
+                "doi": "10.48550/arXiv.2601.00001",
+                "url": "https://doi.org/10.1016/j.automatica.2026.100001",
+            }) == "10.1016/j.automatica.2026.100001"
+            meta_entry = {
+                "doi": "10.48550/arXiv.2601.00002",
+                "url": "https://arxiv.org/abs/2601.00002",
+                "meta": "Published at https://doi.org/10.1109/TRO.2026.0002",
+            }
+            assert rb_mod.extract_doi(meta_entry, include_meta=False) == "10.48550/arxiv.2601.00002"
+            assert rb_mod.extract_doi(meta_entry, include_meta=True) == "10.1109/tro.2026.0002"
+            assert rb_mod.extract_doi({
+                "doi": "10.48550/arXiv.2601.00003",
+                "url": "https://doi.org/10.48550/arXiv.2601.00004",
+            }, include_meta=True) == "10.48550/arxiv.2601.00003"
+
+            # ------------------------------------------------------------------
+            # 3. radar_brief.py vault-notes auto-include & deduplication
+            # ------------------------------------------------------------------
+            vn_vault = init_test_vault(tmp_p, "VaultNotesP2")
+            notes_dir = vn_vault / "01_AI_Papers" / "Notes"
+            sample_note_dir = notes_dir / "2026-Demo-VaultOwned"
+            sample_note_dir.mkdir(parents=True, exist_ok=True)
+            (sample_note_dir / "2026-Demo-VaultOwned_Notes.md").write_text(
+                "---\n"
+                'title: "Vault Owned Study"\n'
+                'doc_role: "notes"\n'
+                'doi: "10.1000/vault.note.1"\n'
+                "---\n# Body\n",
+                encoding="utf-8",
+            )
+            vn_cand = tmp_p / "vn_cand.json"
+            vn_cand.write_text(json.dumps([
+                {"title": "Vault Owned Study", "doi": "10.1000/vault.note.1"},
+            ]), encoding="utf-8")
+
+            # --vault alone does NOT scan notes
+            led_alone = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--no-config", "--vault", str(vn_vault), "--out-dir", str(tmp_p / "vn_b1"),
+            ])
+            assert led_alone["counts"]["vault_notes"] == 0 and isinstance(led_alone["warnings"], list)
+
+            # --no-config with --vault + --include-vault-notes scans <vault>/01_AI_Papers/Notes
+            led_inc = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--no-config", "--vault", str(vn_vault), "--include-vault-notes",
+                "--out-dir", str(tmp_p / "vn_b2"),
+            ])
+            assert led_inc["counts"]["vault_notes"] == 1
+            chk_vn = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "check-dedup",
+                "--input", str(vn_cand), "--no-config", "--vault", str(vn_vault), "--include-vault-notes",
+            ])
+            assert chk_vn["papers"][0]["status"] == "IN_VAULT_NOTES"
+
+            # profile.auto_include_vault_notes triggers scan
+            vn_cfg = tmp_p / "vn_cfg.json"
+            vn_cfg.write_text(json.dumps({
+                "default_profile": "p1",
+                "profiles": {"p1": {"auto_include_vault_notes": True}},
+            }), encoding="utf-8")
+            led_prof = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--config", str(vn_cfg), "--vault", str(vn_vault), "--out-dir", str(tmp_p / "vn_b3"),
+            ])
+            assert led_prof["counts"]["vault_notes"] == 1
+
+            # --no-config without --vault skips with warning
+            led_skip = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--no-config", "--include-vault-notes", "--out-dir", str(tmp_p / "vn_b4"),
+            ])
+            assert led_skip["counts"]["vault_notes"] == 0 and len(led_skip["warnings"]) >= 1
+
+            # Deduplicate duplicate vault_notes_dirs (profile + CLI + auto-include)
+            dup_ns = argparse.Namespace(
+                no_config=True,
+                vault=str(vn_vault),
+                include_vault_notes=True,
+                vault_notes_dir=[str(notes_dir / "."), str(notes_dir)],
+                pdf_dir=[],
+                legacy_list=[],
+                reference_list=[],
+                extra_exclusions=None,
+                include_zotero=False,
+                zotero_data_dir=None,
+            )
+            collected_dirs, *_ = rb_mod._collect_ledger_sources(
+                dup_ns, {"vault_notes_dirs": [str(notes_dir)]}
+            )
+            assert len(collected_dirs) == 1, f"Expected deduped single dir, got {collected_dirs}"
+            led_dup = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--no-config", "--vault", str(vn_vault), "--include-vault-notes",
+                "--vault-notes-dir", str(notes_dir), "--out-dir", str(tmp_p / "vn_b5"),
+            ])
+            assert led_dup["counts"]["vault_notes"] == 1
+
+            # ------------------------------------------------------------------
+            # 4. radar_brief.py read-only Zotero dedup & precedence
+            # ------------------------------------------------------------------
+            z_arg = tmp_p / "z_arg"
+            z_prof = tmp_p / "z_prof"
+            z_rlg = tmp_p / "z_rlg"
+            z_std = tmp_p / "z_std"
+
+            # Priority order (no_config=True)
+            for k in env_keys_to_isolate:
+                os.environ.pop(k, None)
+            os.environ["RLG_ZOTERO_DATA_DIR"] = str(z_rlg)
+            os.environ["ZOTERO_DATA_DIR"] = str(z_std)
+            assert rb_mod.resolve_zotero_data_dir(str(z_arg), {"zotero_data_dir": str(z_prof)}, no_config=True) == z_arg
+            assert rb_mod.resolve_zotero_data_dir(None, {"zotero_data_dir": str(z_prof)}, no_config=True) == z_prof
+            assert rb_mod.resolve_zotero_data_dir(None, {}, no_config=True) == z_rlg
+            os.environ.pop("RLG_ZOTERO_DATA_DIR", None)
+            assert rb_mod.resolve_zotero_data_dir(None, {}, no_config=True) == z_std
+            os.environ.pop("ZOTERO_DATA_DIR", None)
+            assert rb_mod.resolve_zotero_data_dir(None, {}, no_config=True) is None
+
+            # Disabled by default: open_zotero_ro must never be called
+            orig_open_zot = zb_mod.open_zotero_ro
+
+            def _forbid_open_zot(*_a: Any, **_kw: Any) -> Any:
+                raise AssertionError("open_zotero_ro must not be called when Zotero dedup is disabled")
+
+            zb_mod.open_zotero_ro = _forbid_open_zot
+            try:
+                os.environ["RLG_ZOTERO_DATA_DIR"] = str(z_rlg)
+                os.environ["ZOTERO_DATA_DIR"] = str(z_std)
+                dis_led = rb_mod.build_ledger(tmp_p / "z_dis", include_zotero=False, zotero_data_dir=z_prof)
+                assert dis_led["counts"]["zotero_library"] == 0
+                dis_cfg = tmp_p / "z_dis_cfg.json"
+                dis_cfg.write_text(json.dumps({
+                    "default_profile": "p1",
+                    "profiles": {"p1": {"zotero_data_dir": str(z_prof), "include_zotero": False}},
+                }), encoding="utf-8")
+                dis_ns = argparse.Namespace(
+                    config=str(dis_cfg), profile="p1", no_config=False,
+                    out_dir=str(tmp_p / "z_dis_cli"), out=None,
+                    vault=None, include_vault_notes=False, vault_notes_dir=[],
+                    pdf_dir=[], legacy_list=[], reference_list=[], extra_exclusions=None,
+                    include_zotero=False, zotero_data_dir=None,
+                )
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rb_mod.cmd_build_ledger(dis_ns)
+            finally:
+                zb_mod.open_zotero_ro = orig_open_zot
+                _restore_env()
+
+            # Synthetic minimal Zotero SQLite DB
+            zdir = tmp_p / "synth_zotero"
+            zdir.mkdir(parents=True, exist_ok=True)
+            zdb_path = zdir / "zotero.sqlite"
+            zconn = sqlite3.connect(str(zdb_path))
+            try:
+                zconn.executescript(
+                    """
+                    CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT);
+                    CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
+                    CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INTEGER, libraryID INTEGER, key TEXT);
+                    CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
+                    CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
+                    CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value TEXT);
+                    CREATE TABLE itemData (itemID INTEGER, fieldID INTEGER, valueID INTEGER);
+
+                    INSERT INTO libraries VALUES (1, 'user'), (2, 'group');
+                    INSERT INTO itemTypes VALUES
+                        (1, 'journalArticle'), (2, 'preprint'),
+                        (3, 'attachment'), (4, 'note'), (5, 'annotation');
+                    INSERT INTO fields VALUES
+                        (1, 'title'), (2, 'DOI'), (3, 'extra'), (4, 'url'), (5, 'archiveID');
+
+                    -- Kept 1: DOI in extra
+                    INSERT INTO items VALUES (1, 1, 1, 'ZEXT0001');
+                    INSERT INTO itemDataValues VALUES (1, 'Zotero Extra DOI Paper'), (2, 'DOI: 10.1000/zot.extra.1');
+                    INSERT INTO itemData VALUES (1, 1, 1), (1, 3, 2);
+
+                    -- Kept 2: preprint with arXiv in url
+                    INSERT INTO items VALUES (2, 2, 1, 'ZPRE0002');
+                    INSERT INTO itemDataValues VALUES (3, 'Zotero Preprint Paper'), (4, 'https://arxiv.org/abs/2605.00011v2');
+                    INSERT INTO itemData VALUES (2, 1, 3), (2, 4, 4);
+
+                    -- Kept 3: published journal article with DOI + arXiv in extra
+                    INSERT INTO items VALUES (3, 1, 1, 'ZPUB0003');
+                    INSERT INTO itemDataValues VALUES
+                        (5, 'Zotero Published Paper'), (6, '10.1000/zot.pub.22'), (7, 'arXiv:2605.00022');
+                    INSERT INTO itemData VALUES (3, 1, 5), (3, 2, 6), (3, 3, 7);
+
+                    -- Filtered out: attachment, note, annotation, deleted, group
+                    INSERT INTO items VALUES (4, 3, 1, 'ZATT0004');
+                    INSERT INTO itemDataValues VALUES (8, 'Attachment Title'), (9, '10.1000/zot.att');
+                    INSERT INTO itemData VALUES (4, 1, 8), (4, 2, 9);
+
+                    INSERT INTO items VALUES (5, 4, 1, 'ZNOT0005');
+                    INSERT INTO itemDataValues VALUES (10, 'Note Title');
+                    INSERT INTO itemData VALUES (5, 1, 10);
+
+                    INSERT INTO items VALUES (6, 5, 1, 'ZANN0006');
+                    INSERT INTO itemDataValues VALUES (11, 'Annotation Title');
+                    INSERT INTO itemData VALUES (6, 1, 11);
+
+                    INSERT INTO items VALUES (7, 1, 1, 'ZDEL0007');
+                    INSERT INTO deletedItems VALUES (7);
+                    INSERT INTO itemDataValues VALUES (12, 'Deleted Paper'), (13, '10.1000/zot.del');
+                    INSERT INTO itemData VALUES (7, 1, 12), (7, 2, 13);
+
+                    INSERT INTO items VALUES (8, 1, 2, 'ZGRP0008');
+                    INSERT INTO itemDataValues VALUES (14, 'Group Paper'), (15, '10.1000/zot.grp');
+                    INSERT INTO itemData VALUES (8, 1, 14), (8, 2, 15);
+                    """
+                )
+                zconn.commit()
+            finally:
+                zconn.close()
+
+            sha_before = hashlib.sha256(zdb_path.read_bytes()).hexdigest()
+            z_items, z_warns = rb_mod.extract_from_zotero(zdir)
+            assert z_warns == [], z_warns
+            z_by_key = {it["zotero_key"]: it for it in z_items}
+            assert set(z_by_key.keys()) == {"ZEXT0001", "ZPRE0002", "ZPUB0003"}, z_by_key
+            assert z_by_key["ZEXT0001"]["doi"] == "10.1000/zot.extra.1"
+            assert z_by_key["ZPRE0002"]["arxiv"] == "2605.00011"
+            assert z_by_key["ZPUB0003"]["doi"] == "10.1000/zot.pub.22"
+            assert z_by_key["ZPUB0003"]["arxiv"] == "2605.00022"
+            assert hashlib.sha256(zdb_path.read_bytes()).hexdigest() == sha_before
+
+            # Locked DB (BEGIN EXCLUSIVE) triggers snapshot fallback without modifying DB
+            lock_conn = sqlite3.connect(str(zdb_path), isolation_level=None)
+            try:
+                lock_conn.execute("BEGIN EXCLUSIVE")
+                z_locked, z_locked_warns = rb_mod.extract_from_zotero(zdir)
+                assert z_locked_warns == [], z_locked_warns
+                assert {it["zotero_key"] for it in z_locked} == {"ZEXT0001", "ZPRE0002", "ZPUB0003"}
+            finally:
+                try:
+                    lock_conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                lock_conn.close()
+            assert hashlib.sha256(zdb_path.read_bytes()).hexdigest() == sha_before
+
+            # Missing / unconfigured / corrupt DB -> [] + non-fatal warning
+            z_corrupt = tmp_p / "z_corrupt"
+            z_corrupt.mkdir(parents=True, exist_ok=True)
+            (z_corrupt / "zotero.sqlite").write_bytes(b"not-a-valid-sqlite-database")
+            for bad_target in (None, tmp_p / "z_missing", z_corrupt):
+                its, ws = rb_mod.extract_from_zotero(bad_target)
+                assert its == [] and len(ws) >= 1, (bad_target, its, ws)
+
+            led_z_unconf = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--no-config", "--include-zotero", "--out-dir", str(tmp_p / "zb_unconf"),
+            ])
+            assert led_z_unconf["counts"]["zotero_library"] == 0 and len(led_z_unconf["warnings"]) >= 1
+            led_z_corrupt = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "build-ledger",
+                "--no-config", "--zotero-data-dir", str(z_corrupt), "--out-dir", str(tmp_p / "zb_corrupt"),
+            ])
+            assert led_z_corrupt["counts"]["zotero_library"] == 0 and len(led_z_corrupt["warnings"]) >= 1
+
+            # Full dedup precedence:
+            # HARD_DUPLICATE > INTERNAL_DUPLICATE > STATUS_UPGRADE > IN_REFERENCE_LIST
+            # > IN_VAULT_NOTES > IN_ZOTERO > IN_LOCAL_LIBRARY > CLEAN
+            prec_ledger = {
+                "version": 1,
+                "hard_exclusions": [
+                    {"source": "2026-12-01.json", "doi": "10.1000/p.hard", "arxiv": "", "title": "Hard Paper", "is_preprint": False},
+                    {"source": "2026-12-01.json", "doi": "10.1000/p.hardsup", "arxiv": "2606.00004", "title": "Hard Suppressed", "is_preprint": False},
+                ],
+                "reference_list": [
+                    {"source": "ref.md", "doi": "10.1000/p.ref", "arxiv": "", "title": "Ref Paper", "is_preprint": False},
+                    {"source": "ref.md", "doi": "10.1000/p.upg1", "arxiv": "", "title": "Upgrade vs Ref", "is_preprint": False},
+                ],
+                "vault_notes": [
+                    {"source": "vault:r.md", "doi": "10.1000/p.ref", "arxiv": "", "title": "Ref Paper", "is_preprint": False},
+                    {"source": "vault:v.md", "doi": "10.1000/p.vault", "arxiv": "", "title": "Vault Paper", "is_preprint": False},
+                ],
+                "zotero_library": [
+                    {"source": "zotero:H1", "doi": "10.1000/p.hard", "arxiv": "", "title": "Hard Paper", "is_preprint": False},
+                    {"source": "zotero:R1", "doi": "10.1000/p.ref", "arxiv": "", "title": "Ref Paper", "is_preprint": False},
+                    {"source": "zotero:V1", "doi": "10.1000/p.vault", "arxiv": "", "title": "Vault Paper", "is_preprint": False},
+                    {"source": "zotero:Z1", "doi": "10.1000/p.zot", "arxiv": "", "title": "Zotero Paper", "is_preprint": False},
+                    {"source": "zotero:U1", "doi": "", "arxiv": "2606.00001", "title": "Upgrade vs Ref", "is_preprint": True},
+                    {"source": "zotero:S1", "doi": "", "arxiv": "2606.00002", "title": "Suppressed Upgrade", "is_preprint": True},
+                    {"source": "zotero:S2", "doi": "10.1000/p.suppressed", "arxiv": "2606.00002", "title": "Suppressed Upgrade", "is_preprint": False},
+                    {"source": "zotero:U3", "doi": "", "arxiv": "2606.00003", "title": "Upgrade Dup", "is_preprint": True},
+                    {"source": "zotero:H4", "doi": "", "arxiv": "2606.00004", "title": "Hard Suppressed", "is_preprint": True},
+                ],
+                "local_pdfs": [
+                    {"source": "pdf:z.pdf", "doi": "10.1000/p.zot", "arxiv": "", "title": "Zotero Paper", "is_preprint": False},
+                    {"source": "pdf:l.pdf", "doi": "10.1000/p.local", "arxiv": "", "title": "Local Paper", "is_preprint": False},
+                ],
+                "news_seen": [],
+                "counts": {
+                    "hard_exclusions": 2, "reference_list": 2, "vault_notes": 2,
+                    "zotero_library": 9, "local_pdfs": 2, "news_seen": 0,
+                },
+            }
+            prec_brief = {
+                "tier_a": [
+                    {"title": "Hard Paper", "doi": "10.1000/p.hard"},
+                    {"title": "Hard Paper", "doi": "10.1000/p.hard"},
+                    {"title": "Hard Suppressed", "doi": "10.1000/p.hardsup", "arxiv_id": "2606.00004"},
+                    {"title": "Upgrade Dup", "doi": "10.1000/p.upg3", "arxiv_id": "2606.00003"},
+                    {"title": "Upgrade Dup", "doi": "10.1000/p.upg3", "arxiv_id": "2606.00003"},
+                    {"title": "Upgrade vs Ref", "doi": "10.1000/p.upg1", "arxiv_id": "2606.00001"},
+                    {"title": "Ref Paper", "doi": "10.1000/p.ref"},
+                    {"title": "Vault Paper", "doi": "10.1000/p.vault"},
+                    {"title": "Zotero Paper", "doi": "10.1000/p.zot"},
+                    {"title": "Suppressed Upgrade", "doi": "10.1000/p.suppressed", "arxiv_id": "2606.00002"},
+                    {"title": "Local Paper", "doi": "10.1000/p.local"},
+                    {"title": "Brand New Paper", "doi": "10.1000/p.clean"},
+                ]
+            }
+            prec_rep = rb_mod.check_brief_dedup(prec_brief, prec_ledger)
+            statuses = [r["status"] for r in prec_rep["papers"]]
+            assert statuses == [
+                "HARD_DUPLICATE",
+                "HARD_DUPLICATE",
+                "HARD_DUPLICATE",
+                "STATUS_UPGRADE",
+                "INTERNAL_DUPLICATE",
+                "STATUS_UPGRADE",
+                "IN_REFERENCE_LIST",
+                "IN_VAULT_NOTES",
+                "IN_ZOTERO",
+                "IN_ZOTERO",
+                "IN_LOCAL_LIBRARY",
+                "CLEAN",
+            ], statuses
+            # Confirm hard_exclusions suppresses Zotero STATUS_UPGRADE hit to IN_ZOTERO
+            assert all(h["severity"] != "STATUS_UPGRADE" for h in prec_rep["papers"][2]["hits"])
+            assert prec_rep["summary"]["in_zotero"] == 2
+            assert prec_rep["summary"]["status_upgrade"] == 2
+            assert prec_rep["summary"]["hard_duplicate"] == 3
+            assert prec_rep["summary"]["internal_duplicate"] == 1
+            assert prec_rep["summary"]["clean"] == 1
+
+            # Legacy Phase 1 ledger (no zotero_library key) remains compatible
+            legacy_ledger = {
+                "version": 1,
+                "hard_exclusions": [{"source": "old.json", "doi": "10.1000/old.1", "arxiv": "", "title": "Old"}],
+                "reference_list": [],
+                "vault_notes": [],
+                "local_pdfs": [],
+                "news_seen": [],
+                "counts": {"hard_exclusions": 1, "reference_list": 0, "vault_notes": 0, "local_pdfs": 0, "news_seen": 0},
+            }
+            leg_rep = rb_mod.check_brief_dedup([
+                {"title": "Old", "doi": "10.1000/old.1"},
+                {"title": "Fresh", "doi": "10.1000/fresh.1"},
+            ], legacy_ledger)
+            assert [r["status"] for r in leg_rep["papers"]] == ["HARD_DUPLICATE", "CLEAN"]
+            assert leg_rep["summary"]["in_zotero"] == 0
+
+            # ------------------------------------------------------------------
+            # 5. radar_brief.py render --sync-candidates
+            # ------------------------------------------------------------------
+            sync_vault = init_test_vault(tmp_p, "SyncVaultP2")
+            sync_brief = {
+                "date": "2026-12-21",
+                "title": "Phase 2 Sync Brief",
+                "coverage_note": "Offline test window.",
+                "tier_a": [
+                    {
+                        "title": "Verified Paper Alpha",
+                        "authors": "Alice Chen, Bob Wang",
+                        "venue": "IEEE TAC",
+                        "pub_date": "2026-12-18",
+                        "time_tag": "本周新作",
+                        "doi": "10.1000/alpha.1",
+                        "read_basis": "L2 据摘要",
+                        "summary": "Alpha summary.",
+                        "topics": ["Control"],
+                    },
+                    {
+                        "title": "Retracted Paper Beta",
+                        "authors": "Carol Li",
+                        "venue": "Demo J",
+                        "pub_date": "2026-12-17",
+                        "time_tag": "本周新作",
+                        "doi": "10.1000/beta.2",
+                        "is_retracted": True,
+                        "read_basis": "L2 据摘要",
+                        "summary": "Retracted work.",
+                    },
+                ],
+                "tier_b": [
+                    {
+                        "title": "Verified Paper Gamma",
+                        "authors": ["Dan Xu"],
+                        "venue": "arXiv",
+                        "pub_date": "2026-12-16",
+                        "time_tag": "本周新作",
+                        "arxiv_id": "2612.01234",
+                        "read_basis": "L2 据摘要",
+                        "summary": "Gamma summary.",
+                    },
+                ],
+                "tier_c": [],
+                "news": [],
+            }
+            sb_path = tmp_p / "sync_brief.json"
+            sb_path.write_text(json.dumps(sync_brief, ensure_ascii=False), encoding="utf-8")
+            sync_cfg = tmp_p / "sync_cfg.json"
+            sync_cfg.write_text(json.dumps({
+                "default_profile": "p1",
+                "profiles": {
+                    "p1": {
+                        "sync_to_obsidian_domain": "Radar-Profile-Domain",
+                        "sync_tiers": ["A"],
+                    }
+                },
+            }), encoding="utf-8")
+
+            # Opt-in guard: omitted --sync-candidates -> sync_candidates is None, MOC untouched
+            mocs_before = set(sync_vault.rglob("*Radar-Profile-Domain*.md"))
+            r_opt = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(sb_path), "--config", str(sync_cfg),
+                "--vault", str(sync_vault), "--out-dir", str(tmp_p / "sync_out_1"),
+            ])
+            assert r_opt["sync_candidates"] is None
+            assert isinstance(r_opt["warnings"], list)
+            assert set(sync_vault.rglob("*Radar-Profile-Domain*.md")) == mocs_before
+
+            # Default tier A + retracted skip + idempotent re-run
+            r_def = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(sb_path), "--no-config", "--vault", str(sync_vault),
+                "--sync-candidates", "--sync-domain", "Radar-Default",
+                "--out-dir", str(tmp_p / "sync_out_2"),
+            ])
+            sc_def = r_def["sync_candidates"]
+            assert sc_def["status"] == "ok" and sc_def["count"] == 1 and sc_def["domain"] == "Radar-Default"
+            assert any("retract" in w.lower() for w in r_def["warnings"]), r_def["warnings"]
+            moc_def = pathlib.Path(sc_def["result"]["moc_path"])
+            assert moc_def.is_file() and moc_def.resolve().is_relative_to(sync_vault.resolve())
+            moc_txt = moc_def.read_text(encoding="utf-8")
+            assert "10.1000/alpha.1" in moc_txt and "10.1000/beta.2" not in moc_txt and "2612.01234" not in moc_txt
+
+            r_def_again = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(sb_path), "--no-config", "--vault", str(sync_vault),
+                "--sync-candidates", "--sync-domain", "Radar-Default",
+                "--out-dir", str(tmp_p / "sync_out_2"),
+            ])
+            assert r_def_again["sync_candidates"]["status"] == "ok"
+            assert r_def_again["sync_candidates"]["result"]["added_count"] == 0
+            assert r_def_again["sync_candidates"]["result"]["skipped_duplicates"] == 1
+            moc_txt_2 = moc_def.read_text(encoding="utf-8")
+            assert moc_txt_2 == moc_txt
+            assert sum(1 for ln in moc_txt_2.splitlines() if "10.1000/alpha.1" in ln) == 1
+
+            # Explicit --sync-tiers A,B
+            r_ab = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(sb_path), "--no-config", "--vault", str(sync_vault),
+                "--sync-candidates", "--sync-domain", "Radar-AB", "--sync-tiers", "A,B",
+                "--out-dir", str(tmp_p / "sync_out_3"),
+            ])
+            assert r_ab["sync_candidates"]["status"] == "ok" and r_ab["sync_candidates"]["count"] == 2
+            moc_ab_txt = pathlib.Path(r_ab["sync_candidates"]["result"]["moc_path"]).read_text(encoding="utf-8")
+            assert "10.1000/alpha.1" in moc_ab_txt and "2612.01234" in moc_ab_txt and "10.1000/beta.2" not in moc_ab_txt
+
+            # Profile sync_to_obsidian_domain (no --sync-domain)
+            r_prof = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(sb_path), "--config", str(sync_cfg),
+                "--vault", str(sync_vault), "--sync-candidates",
+                "--out-dir", str(tmp_p / "sync_out_4"),
+            ])
+            assert r_prof["sync_candidates"]["status"] == "ok"
+            assert r_prof["sync_candidates"]["domain"] == "Radar-Profile-Domain"
+            assert pathlib.Path(r_prof["sync_candidates"]["result"]["moc_path"]).is_file()
+
+            # RESEARCH_LETS_GO_VAULT with --no-config (no --vault)
+            r_env = _run_cli_json(
+                [
+                    PY, "-B", "scripts/radar_brief.py", "render",
+                    "--input", str(sb_path), "--no-config",
+                    "--sync-candidates", "--sync-domain", "Radar-Env-Vault",
+                    "--out-dir", str(tmp_p / "sync_out_5"),
+                ],
+                extra_env={"RESEARCH_LETS_GO_VAULT": str(sync_vault)},
+            )
+            assert r_env["sync_candidates"]["status"] == "ok"
+            moc_env = pathlib.Path(r_env["sync_candidates"]["result"]["moc_path"])
+            assert moc_env.is_file() and moc_env.resolve().is_relative_to(sync_vault.resolve())
+
+            # Empty tier & retracted-only -> skipped
+            r_empty = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(sb_path), "--no-config", "--vault", str(sync_vault),
+                "--sync-candidates", "--sync-domain", "Radar-Empty", "--sync-tiers", "C",
+                "--out-dir", str(tmp_p / "sync_out_6"),
+            ])
+            assert r_empty["sync_candidates"] == {
+                "status": "skipped", "reason": "no_matching_papers", "domain": "Radar-Empty", "count": 0,
+            }
+            ret_only_p = tmp_p / "ret_only.json"
+            ret_only_p.write_text(json.dumps({
+                "date": "2026-12-21",
+                "title": "Retracted Only",
+                "coverage_note": "Only retracted.",
+                "tier_a": [sync_brief["tier_a"][1]],
+            }, ensure_ascii=False), encoding="utf-8")
+            r_ret = _run_cli_json([
+                PY, "-B", "scripts/radar_brief.py", "render",
+                "--input", str(ret_only_p), "--no-config", "--vault", str(sync_vault),
+                "--sync-candidates", "--sync-domain", "Radar-Ret",
+                "--out-dir", str(tmp_p / "sync_out_7"),
+            ])
+            assert r_ret["sync_candidates"] == {
+                "status": "skipped", "reason": "no_matching_papers", "domain": "Radar-Ret", "count": 0,
+            }
+
+            # Up-front validation failures exit non-zero BEFORE writing HTML/MD
+            bad_sync_cases = (
+                ("bad_tier", ["--no-config", "--vault", str(sync_vault), "--sync-candidates", "--sync-domain", "D", "--sync-tiers", "Z"]),
+                ("trailing_comma", ["--no-config", "--vault", str(sync_vault), "--sync-candidates", "--sync-domain", "D", "--sync-tiers", "A,"]),
+                ("no_domain", ["--no-config", "--vault", str(sync_vault), "--sync-candidates"]),
+                ("no_vault", ["--no-config", "--sync-candidates", "--sync-domain", "D"]),
+            )
+            for tag, extra_args in bad_sync_cases:
+                bad_out = tmp_p / f"sync_fail_{tag}"
+                _run_cli(
+                    [PY, "-B", "scripts/radar_brief.py", "render", "--input", str(sb_path), "--out-dir", str(bad_out)]
+                    + extra_args,
+                    expect_ok=False,
+                )
+                if bad_out.exists():
+                    written = [p for p in bad_out.iterdir() if p.suffix in (".html", ".md")]
+                    assert not written, f"Case {tag} wrote files before failing: {written}"
+
+            # ------------------------------------------------------------------
+            # 6. radar.config.example.json, presets & automation templates
+            # ------------------------------------------------------------------
+            phase2_keys = (
+                "sync_to_obsidian_domain",
+                "sync_tiers",
+                "auto_include_vault_notes",
+                "include_zotero",
+                "zotero_data_dir",
+            )
+            ex_cfg = json.loads((REPO_ROOT / "radar.config.example.json").read_text(encoding="utf-8"))
+            ex_prof = ex_cfg["profiles"][ex_cfg["default_profile"]]
+            for k in phase2_keys:
+                assert k in ex_prof, f"radar.config.example.json missing {k}"
+
+            preset_dir = REPO_ROOT / "extras" / "radar-presets"
+            preset_names = ("ai-ml.json", "robotics-control.json", "biomed-life-sciences.json")
+            repo_slug_re = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+            merged_profiles: dict[str, Any] = {}
+            for pname in preset_names:
+                pp = preset_dir / pname
+                assert pp.is_file(), f"Missing preset: {pp}"
+                pdata = json.loads(pp.read_text(encoding="utf-8"))
+                dp = pdata.get("default_profile")
+                assert isinstance(dp, str) and dp and dp in pdata.get("profiles", {}), pname
+                prof = pdata["profiles"][dp]
+                for k in phase2_keys:
+                    assert k in prof, f"{pname} missing {k}"
+                assert prof["output_dir"] == "" and prof["mode"] == "light", pname
+                issns = prof.get("venue_issns")
+                assert isinstance(issns, list) and len(issns) > 0, pname
+                for raw_issn in issns:
+                    assert sp_mod.normalize_issn(raw_issn) == raw_issn, (pname, raw_issn)
+                feeds = prof.get("news_feeds")
+                assert isinstance(feeds, list) and len(feeds) > 0, pname
+                for fd in feeds:
+                    assert isinstance(fd.get("url"), str) and fd["url"].startswith(("http://", "https://")), (pname, fd)
+                    assert fd.get("tier") in ("N1", "N2", "N3"), (pname, fd)
+                    assert fd.get("category") in fn_mod.VALID_CATEGORIES, (pname, fd)
+                repos = prof.get("github_repos")
+                assert isinstance(repos, list) and len(repos) > 0, pname
+                for rp in repos:
+                    assert isinstance(rp, str) and repo_slug_re.fullmatch(rp), (pname, rp)
+
+                b_feeds, _inc, _exc, _wd, b_warns = fn_mod._load_config_bundle(pp)
+                assert b_warns == [] and len(b_feeds) > 0, (pname, b_warns)
+                s_prof, s_id = sp_mod._load_scan_config(str(pp))
+                assert s_id == dp and s_prof["venue_issns"] == issns
+                r_p, r_id = rb_mod.load_radar_profile(str(pp))
+                assert r_id == dp and r_p["mode"] == "light"
+                merged_profiles[dp] = prof
+
+            merged_p = tmp_p / "merged_presets.json"
+            merged_p.write_text(json.dumps({
+                "default_profile": "ai-ml",
+                "profiles": merged_profiles,
+            }, ensure_ascii=False), encoding="utf-8")
+            for pid in merged_profiles:
+                _, _, _, _, m_warns = fn_mod._load_config_bundle(merged_p, pid)
+                assert m_warns == [], (pid, m_warns)
+                _, sid = sp_mod._load_scan_config(str(merged_p), pid)
+                _, rid = rb_mod.load_radar_profile(str(merged_p), pid)
+                assert sid == pid and rid == pid
+
+            presets_readme = preset_dir / "README.md"
+            auto_readme = REPO_ROOT / "extras" / "weekly-radar" / "README.md"
+            assert presets_readme.is_file() and auto_readme.is_file()
+            auto_txt = auto_readme.read_text(encoding="utf-8")
+            assert "chat_reply" in auto_txt and "attachments" in auto_txt and "mentions" in auto_txt
+            ps_blocks = re.findall(r"```powershell\s*\n(.*?)```", auto_txt, flags=re.DOTALL)
+            assert ps_blocks and any("scan-venues" in b and "fetch_news.py" in b for b in ps_blocks)
+            assert "schtasks" in auto_txt
+            xml_m = re.search(r"```xml\s*\n(.*?)```", auto_txt, flags=re.DOTALL)
+            assert xml_m, "Missing embedded launchd XML block in extras/weekly-radar/README.md"
+            plist_obj = plistlib.loads(xml_m.group(1).encode("utf-8"))
+            assert "Label" in plist_obj and "ProgramArguments" in plist_obj and "StartCalendarInterval" in plist_obj
+
+            # Relative Markdown links inside extras READMEs + extras/ refs from main docs
+            md_link_re = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+            for doc_p in (presets_readme, auto_readme):
+                dtxt = doc_p.read_text(encoding="utf-8")
+                for m in md_link_re.finditer(dtxt):
+                    raw_tgt = m.group(1).strip().split("#", 1)[0].strip()
+                    if not raw_tgt or raw_tgt.startswith(("http://", "https://", "mailto:", "mirasim:")):
+                        continue
+                    assert (doc_p.parent / raw_tgt).resolve().exists(), f"Broken link in {doc_p}: {raw_tgt}"
+
+            bt_extras_re = re.compile(r"`(extras/[^`\s]+)`")
+            for rel_doc in ("README.md", "README_EN.md", "references/weekly-radar.md"):
+                dp = REPO_ROOT / rel_doc
+                dtxt = dp.read_text(encoding="utf-8")
+                for m in md_link_re.finditer(dtxt):
+                    raw_tgt = m.group(1).strip().split("#", 1)[0].strip()
+                    if "extras/" in raw_tgt and not raw_tgt.startswith(("http://", "https://")):
+                        assert (dp.parent / raw_tgt).resolve().exists(), f"Broken extras link in {rel_doc}: {raw_tgt}"
+                for m in bt_extras_re.finditer(dtxt):
+                    raw_ref = m.group(1).strip().rstrip(".,;:")
+                    if "<" in raw_ref or "*" in raw_ref:
+                        continue
+                    assert (REPO_ROOT / raw_ref).resolve().exists(), f"Broken extras ref in {rel_doc}: {raw_ref}"
+
+            # Personal path lint across all 5 extras files
+            personal_path_re = re.compile(
+                r"(?:"
+                r"(?<![A-Za-z0-9_])(?:/Users/|/home/)[A-Za-z0-9._-]+"
+                r"|(?<![A-Za-z0-9_])[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2}[A-Za-z0-9._-]+"
+                r"|(?<![A-Za-z0-9_\\])[D-Z]:[/\\]{1,2}[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9._\u4e00-\u9fff-]*"
+                r")",
+                flags=re.IGNORECASE,
+            )
+            for ep in (presets_readme, auto_readme) + tuple(preset_dir / n for n in preset_names):
+                etxt = ep.read_text(encoding="utf-8")
+                assert not personal_path_re.search(etxt), f"Personal path detected in {ep}"
+    finally:
+        _restore_env()
+
+    leaked_after = _snap_temp_entries()
+    assert leaked_after - leaked_before == set(), f"Leaked temp dirs: {sorted(leaked_after - leaked_before)}"
+
+
+
 TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("00_static_integrity", "Syntax, SKILL.md frontmatter, privacy lint, multi-agent configs & SSOT parity", test_00_static_integrity),
     ("01_yaml_and_atomic_bundle", "Strict pre-write YAML gate, atomic save-bundle & abstract-only guardrail", test_01_yaml_and_atomic_bundle),
@@ -3047,6 +5212,8 @@ TEST_GROUPS: list[tuple[str, str, Callable[[], None]]] = [
     ("13_zotero_read_only_ssot", "Optional read-only Zotero SSOT bridge, library scoping, vault dedup & sync JS", test_13_zotero_read_only_ssot),
     ("14_optional_paper_console", "Optional DataviewJS Paper Console, entity-safe highlight & live Customize Drawer", test_14_optional_paper_console),
     ("15_optional_departure_home", "Optional DataviewJS Departure Home 8-animal scenic launchpad & Inbox capture", test_15_optional_departure_home),
+    ("16_weekly_radar_offline", "Stage 1R Weekly Radar (scan-venues, DataCite/retraction, RSS/Atom news, dedup & dual renderer)", test_16_weekly_radar_offline),
+    ("17_weekly_radar_phase2_offline", "Stage 1R Phase 2 (lookup-venue, candidate sync, vault-notes & Zotero dedup, presets & automation templates)", test_17_weekly_radar_phase2_offline),
 ]
 
 

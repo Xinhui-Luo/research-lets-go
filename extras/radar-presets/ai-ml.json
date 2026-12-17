@@ -1,0 +1,127 @@
+{
+  "default_profile": "ai-ml",
+  "profiles": {
+    "ai-ml": {
+      "title": "AI / ML 每周前沿简报",
+      "subtitle_line": "AI & Machine Learning | Weekly Papers & Academic Signals",
+      "issue_label": "Weekly Radar · 已核验",
+      "stem_prefix": "weekly-radar-ai-ml",
+      "mode": "light",
+      "window_days": 14,
+      "citation_style": "gbt7714",
+      "output_dir": "",
+      "tags": [
+        "weekly-radar",
+        "paper-brief",
+        "ai-ml"
+      ],
+      "core_question": "",
+      "priorities": [
+        {
+          "label": "核心方法与理论",
+          "description": "模型架构、训练与对齐范式、推理与泛化机制、优化理论及机器学习基础问题。"
+        },
+        {
+          "label": "关键基线与评测",
+          "description": "强基线复现、严谨消融、评测基准与数据质量审计、系统效率与可扩展性验证。"
+        },
+        {
+          "label": "交叉应用与综述",
+          "description": "多模态与跨学科前沿、高质量综述及权威实验室与开源生态的重要动态。"
+        }
+      ],
+      "concepts": [
+        {
+          "label": "基准提升 vs. 泛化能力",
+          "description": "区分单一静态公开榜单上的分数收益与在分布外（OOD）、去污染数据或真实任务上的稳健提升。"
+        },
+        {
+          "label": "理论 FLOPs vs. 端到端延迟与吞吐",
+          "description": "区分参数量或浮点运算数与受显存带宽、通信及调度影响的真实 wall-clock 延迟、吞吐与成本。"
+        },
+        {
+          "label": "权重改进 vs. 推理时扩展",
+          "description": "区分预训练/后训练带来的参数能力提升与增加采样、搜索或工具调用预算获得的 test-time 收益。"
+        }
+      ],
+      "concept_label": "概念辨析",
+      "relevance_label": "课题衔接",
+      "pillar_default": "核心方法与理论",
+      "scale_notes": [],
+      "footer_label": "Research, Let's Go! · Weekly Radar",
+      "venue_issns": [
+        "1532-4435",
+        "2835-8856",
+        "0162-8828",
+        "2522-5839",
+        "2162-237X",
+        "0004-3702"
+      ],
+      "arxiv_categories": [
+        "cs.LG",
+        "cs.AI",
+        "cs.CL",
+        "cs.CV"
+      ],
+      "exclude_terms": [
+        "bibliometric",
+        "book review",
+        "editorial board",
+        "table of contents"
+      ],
+      "exclude_venues": [
+        "zenodo",
+        "figshare"
+      ],
+      "news_feeds": [
+        {
+          "name": "Google Research Blog",
+          "url": "https://research.google/blog/rss/",
+          "tier": "N1",
+          "category": "milestone",
+          "enabled": true
+        },
+        {
+          "name": "Hugging Face Blog",
+          "url": "https://huggingface.co/blog/feed.xml",
+          "tier": "N1",
+          "category": "release",
+          "enabled": true
+        },
+        {
+          "name": "BAIR Blog",
+          "url": "https://bair.berkeley.edu/blog/feed.xml",
+          "tier": "N1",
+          "category": "milestone",
+          "enabled": true
+        },
+        {
+          "name": "IEEE Spectrum: Artificial Intelligence",
+          "url": "https://spectrum.ieee.org/feeds/topic/artificial-intelligence.rss",
+          "tier": "N2",
+          "category": "milestone",
+          "enabled": true
+        }
+      ],
+      "github_repos": [
+        "pytorch/pytorch",
+        "huggingface/transformers",
+        "vllm-project/vllm"
+      ],
+      "news_include_keywords": [],
+      "news_exclude_keywords": [],
+      "vault_notes_dirs": [],
+      "pdf_dirs": [],
+      "legacy_lists": [],
+      "reference_lists": [],
+      "extra_exclusions": [],
+      "sync_to_obsidian_domain": "",
+      "sync_tiers": [
+        "A"
+      ],
+      "auto_include_vault_notes": false,
+      "include_zotero": false,
+      "zotero_data_dir": ""
+    }
+  }
+}

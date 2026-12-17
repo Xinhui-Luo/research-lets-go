@@ -48,7 +48,7 @@ python scripts/install.py --target codex --scope project --project-dir /path/to/
 运行打包脚本导出符合 **Agent Plugins 1.0** 标准的 ZIP 包：
 
 ```bash
-# 仅打包 research-lets-go（内置 plugin.json、SKILL.md、openai.yaml 与全部 14 份 references/*.md）
+# 仅打包 research-lets-go（内置 plugin.json、SKILL.md、openai.yaml 与全部 15 份 references/*.md）
 python3 ./scripts/build_chatgpt_pack.py --plugin-zip
 
 # 全家桶多技能插件包（自动打包同级目录中的 research-lets-go + journal-presets + cite-guard + eq2word + tab2word，
@@ -69,5 +69,5 @@ python3 ./scripts/build_chatgpt_pack.py
 随后按 4 步配置：
 1. 在 ChatGPT 新建 **Project**（建议命名：`科研-现在就出发 · Research, Let's Go!`）；
 2. 将 `adapters/gpt/chatgpt-dist/CHATGPT_PROJECT_INSTRUCTIONS.md` 全文粘贴到 **Project Instructions**（兼容说明：同目录仍同步保留内容一致的 `CUSTOM_GPT_INSTRUCTIONS.md` 供延期至 2027-02-28 的企业工作区使用）；
-3. 将 `adapters/gpt/chatgpt-dist/knowledge/` 里的全部 **14 个 `.md` 文件**全选上传到 **Project Files**；
-4. 开启 **Web Search**（支持 Stage 1 找文献实时检索验真）与 **Code Interpreter**（可选，支持打包下载 `.md` 文件拖入 Obsidian）。
+3. 将 `adapters/gpt/chatgpt-dist/knowledge/` 里的全部 **15 个 `.md` 文件**（含 Stage 1R 前沿雷达指南 [weekly-radar.md](../../references/weekly-radar.md)）全选上传到 **Project Files**；
+4. 开启 **Web Search**（支持 Stage 1 找文献实时检索验真与 Stage 1R 前沿雷达网页端巡检）与 **Code Interpreter**（可选，支持打包下载 `.md` 文件拖入 Obsidian）。

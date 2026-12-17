@@ -49,4 +49,4 @@ python3 ./scripts/init_obsidian_vault.py --vault "/你的/Obsidian库绝对路�
 如果你在 Kimi 网页版或 **Cherry Studio / Chatbox** 中调用 `kimi-k2` / `kimi-thinking` API：
 1. 先在仓库根目录运行 `python3 ./scripts/build_chatgpt_pack.py` 确保单一真源同步；
 2. 将 `adapters/deepseek-harness/DEEPSEEK_SYSTEM_PROMPT.md`（通用国产推理模型精调系统提示词，已内置针对 Kimi 超长上下文防审稿温和化与防 `<think>` 缩水规则）粘贴为系统提示词；
-3. 将 `adapters/gpt/chatgpt-dist/knowledge/` 下的全部 14 份 `.md` 规范上传至知识库并开启联网搜索即可。
+3. 将 `adapters/gpt/chatgpt-dist/knowledge/` 下的全部 15 份 `.md` 规范（含 Stage 1R 前沿雷达指南 [weekly-radar.md](../../references/weekly-radar.md)）上传至知识库并开启联网搜索即可。

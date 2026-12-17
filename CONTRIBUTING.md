@@ -13,7 +13,7 @@
 
 1. **全员角色代号，严禁真实人名**：文档、Prompt 和示例中涉及协作角色时，只允许使用 [agents-roster.md](./references/agents-roster.md) 约定的 8 个带图标代号，绝不出现任何现实艺人姓名。
 2. **严格遵守平实严谨学术写作约束**：参考 [humanizer-style.md](./references/humanizer-style.md)，章节标题不加装饰性 Emoji，禁用公关套话与口水俚语。
-3. **绝不提交个人路径或本地配置**：不要提交 `obsidian.config.local.json`，不要在跟踪文件中写死 `/Users/<name>/...` 或 `C:\Users\<name>\...` 等本机绝对路径。
+3. **绝不提交个人路径或本地配置**：不要提交 `obsidian.config.local.json` 或 `radar.config.local.json`，不要在跟踪文件中写死 `/Users/<name>/...` 或 `C:\Users\<name>\...` 等本机绝对路径。
 4. **同步 ChatGPT 打包产物**：凡修改了 `SKILL.md`、`references/` 或 `scripts/build_chatgpt_pack.py`，提交前必须运行：
    ```bash
    python3 scripts/build_chatgpt_pack.py
@@ -27,7 +27,7 @@
 提交 PR 前建议在仓库根目录运行（Windows / macOS / Linux 通用）：
 
 ```bash
-# 1. 一键运行全部 15 组离线回归测试（含语法检查、隐私路径防漏、SSOT 一致性与跨平台安装校验）
+# 1. 一键运行全部 18 组离线回归测试（含语法检查、隐私路径防漏、SSOT 一致性与跨平台安装校验）
 python tests/run_regression.py
 
 # 2. 按需查看测试清单或单跑某一组（例如单测检索精准度或 PDF 抽取器）

@@ -1,5 +1,6 @@
-# Local machine config (contains personal Obsidian vault path)
+# Local machine config (contains personal paths & radar profiles)
 obsidian.config.local.json
+radar.config.local.json
 
 # Generated ChatGPT Plugin ZIP archives (rebuild via `scripts/build_chatgpt_pack.py --plugin-zip`)
 adapters/gpt/*.zip

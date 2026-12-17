@@ -58,7 +58,7 @@ Rather than dumping chat transcripts into folders, the workflow forms a closed f
 Every initialized vault (new or mapped into an existing vault) comes with zero-plugin native `.base` dashboards and built-in `README` guides inside every folder:
 
 - **`00_Dashboard/` (Central Hub)**: Onboarding cockpit (`Welcome_Home.md`), persistent `Research_Memory.md` (stores your thesis focus, compute/hardware constraints &amp; ruled-out dead ends across sessions), and 3 native `.base` dashboards;
-- **`01_AI_Papers/` (What Others Did — AI Literature Library)**: Domain MOCs (`Domains/<Domain>.md` with read evolution tables + Stage 1 verified candidate queues), on-demand paper `.md` bundles (`_Brief.md`, `_Notes.md`, `_AdvisorQA.md`), and `Concepts/`;
+- **`01_AI_Papers/` (What Others Did — AI Literature Library)**: Domain MOCs (`Domains/<Domain>.md` with read evolution tables + Stage 1 verified candidate queues), `Briefs/` (Stage 1R Weekly Radar paired `.md`/`.html` briefs + `_data/` JSON SSOT, customizable via `folders.ai_briefs` or profile `output_dir`), on-demand paper `.md` bundles (`_Brief.md`, `_Notes.md`, `_AdvisorQA.md`), and `Concepts/`;
 - **`02_My_Ideas/` (What I Can Do — Human-Owned Idea Bank)**: Zero-friction fleeting thoughts (`Inbox/`), structured proposals with prior-art checks and `E0` sizing (`Sparks/`), and `Questions/`—never modified or overwritten without your explicit confirmation;
 - **`03_Daily_Logs/` (What I Pushed Forward — Daily &amp; Weekly Steward)**: Session-to-log daily summaries (`YYYY-MM-DD <Theme>.md`) and weekly advisor report drafts (`YYYY-Wxx`), plus read-only broken-wikilink &amp; YAML health checks (`vault-status`).
 
@@ -70,20 +70,22 @@ Every initialized vault (new or mapped into an existing vault) comes with zero-p
    - Maps every claimed contribution directly to method modules and ablation tables, flagging unablated large-backbone or peripheral gains as *Attribution Unverified*.
 2. **High-Precision Literature Discovery &amp; Known-Item Fast Locate (`scripts/search_papers.py`)**:
    - Stdlib-only CLI across **OpenAlex, arXiv, Crossref, and Semantic Scholar**: `locate` resolves a specific paper in one shot via title-locked queries &amp; acronym-to-initials matching; `probe` anchors fuzzy topics to canonical English terms; `search --blocks` enforces OpenAlex `title_and_abstract.search` intersections, deterministic `block_coverage` gating, title-hit ranking bonuses, and `--exclude` negative filters to eliminate single-word cross-domain noise; plus `snowball` citation chasing and `export-queries` (WOS, Scopus, IEEE, CNKI).
-3. **Token-Saving Local PDF Reading (`scripts/extract_pdf.py`) & Demand-Driven Guardrails**:
+3. **Stage 1R · Weekly Radar — Paper Recommendations &amp; Academic News (`references/weekly-radar.md`, `fetch_news.py`, `radar_brief.py`)**:
+   - Periodic outward tracking over a `7–14` day window combining single-journal ISSN / arXiv scans with RSS/Atom &amp; GitHub Releases **N1/N2 academic news** (`N3` aggregators are strictly leads and blocked from direct inclusion), `L1–L3` evidence grading, Crossref retraction checks, and **dual HTML/MD briefs** (`_data/` JSON SSOT; preserves `<!-- USER-NOTES-START -->` on re-render). Includes a 3-step subscription wizard backed by `search_papers.py lookup-venue` (resolving OpenAlex `issn_l`), optional Vault Notes &amp; read-only Zotero joint deduplication (`--include-vault-notes` / `--include-zotero`), opt-in `--sync-candidates` (delegated to `save-candidates`, skipping retracted papers), cross-disciplinary starter presets ([extras/radar-presets/](./extras/radar-presets/)), and scheduled automation templates ([extras/weekly-radar/](./extras/weekly-radar/README.md)).
+4. **Token-Saving Local PDF Reading (`scripts/extract_pdf.py`) & Demand-Driven Guardrails**:
    - Extracts clean `[p.X]` page-anchored slices locally (`outline`, `brief` saving ~65%–85% tokens, `text --strip-references` preserving `Appendix` tables, and selective figure-page `render`) via lightweight `pymupdf` / Poppler / `pypdf` (no heavy LibreOffice required); outputs `_Brief.md`, `_Notes.md`, or `_AdvisorQA.md` on demand, and strictly defers peer-review verdicts when `input_scope: "abstract-only"`.
-4. **Hardened Markdown, Optional Read-Only Zotero SSOT & Vault Queries (`scripts/save_to_obsidian.py`, `scripts/zotero_bridge.py`)**:
+5. **Hardened Markdown, Optional Read-Only Zotero SSOT & Vault Queries (`scripts/save_to_obsidian.py`, `scripts/zotero_bridge.py`)**:
    - Fail-fast pre-write YAML & style/slot-contract validation + Zotero Key / DOI / arXiv identity disambiguation so same-stem papers never overwrite each other or leak `<!-- USER-NOTES-START -->` human notes; optional stdlib-only read-only Zotero bridge (`check` / `fetch` / `list` / `generate-sync-js` / `verify-collection` with lock-safe temp snapshots); canonical lifecycle tracking (`skimmed -> deep-read -> cited/dropped`), cross-vault filtering (`query-papers`), deduplicated BibTeX export (`export-bib`), and read-only health lint (`vault-status`).
-5. **Zero-to-One Baseline De-escalation &amp; L0 Simulation Specs (`references/baseline-deconstruction.md`, `baseline-hunt`)**:
+6. **Zero-to-One Baseline De-escalation &amp; L0 Simulation Specs (`references/baseline-deconstruction.md`, `baseline-hunt`)**:
    - When an advisor rejects a frontier paper as *"too complex—start from foundational data and minimal bottom-layer simulation"*, peels off stacked modules, traces high-citation foundational root papers &amp; public datasets/benchmarks via `search_papers.py baseline-hunt`, classifies the problem into `Type-A (Public Canonical Toy Dataset)`, `Type-B (Canonical Plant &amp; Standard Test Scenario)`, or `Type-C (Synthetic Ground-Truth Generator)`, and saves a verifiable **L0 Minimal Simulation Spec** into `02_My_Ideas/Sparks/`.
-6. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
+7. **Cross-Disciplinary Jargon Bridge &amp; Obsidian Hover-Dictionary (`references/cross-disciplinary-bridge.md`)**:
    - Bridges undergraduate-to-graduate domain switches by pairing **5-second black-box I/O intuition** with **source-domain structural analogies** anchored to your prior background in `Research_Memory.md` (with explicit analogy breakdown boundaries &amp; cross-field *False Friends* alerts), saving reusable hover-preview concept cards in `01_AI_Papers/Concepts/`.
-7. **Adaptive Native Parallel Subagent Orchestration Across Global &amp; Domestic Harnesses (`DeepSeek Harness`, `Kimi Code`, `ZCode`, `Codex`, `Claude Code`, `Antigravity`)**:
+8. **Adaptive Native Parallel Subagent Orchestration Across Global &amp; Domestic Harnesses (`DeepSeek Harness`, `Kimi Code`, `ZCode`, `Codex`, `Claude Code`, `Antigravity`)**:
    - Spawns **2–3 real, context-isolated parallel read-only subagents** on heavy workflows across **DeepSeek Harness (`dsh` `subagent`), Kimi Code (`~/.kimi-code/agents/rlg-*.md`), ZCode (`~/.zcode/agents/rlg-*.md`), OpenAI Codex (`spawn_agent` / `wait_agent` + `.codex/agents/rlg-*.toml`), Claude Code (`Task` / `rlg-*`), and Antigravity (`invoke_subagent`)**—plus dedicated tuning (`references/deepseek-domestic-tuning.md`) for DeepSeek, Kimi, and GLM models.
-8. **Single Source of Truth Across Local &amp; ChatGPT (Projects / Plugins)**:
-   - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Projects / Plugins bundle (plus `--plugin-zip` for Agent Plugins 1.0 ZIP upload, `--check` enforced in CI).
-9. **Optional Interactive Obsidian Extensions (`extras/paper-console/` &amp; `extras/departure-home/`)**:
-   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer; and optionally drop `extras/departure-home/Departure_Home.md` into `00_Dashboard/` as a translucent glass-pixel-art launchpad with **4 switchable Day/Night scenes** (Mountain Camp, Seaside Cafe, Research Lab, Cozy Study) featuring all 8 companion animals interacting warmly around a clean quick-capture box into `02_My_Ideas/Inbox/`.
+9. **Single Source of Truth Across Local &amp; ChatGPT (Projects / Plugins)**:
+   - `scripts/build_chatgpt_pack.py` syncs `SKILL.md` verbatim into the ChatGPT Projects / Plugins bundle (15 reference/knowledge files, `<= 8000`-char instructions, plus `--plugin-zip` for Agent Plugins 1.0 ZIP upload, `--check` enforced in CI).
+10. **Optional Interactive Obsidian Extensions (`extras/paper-console/` &amp; `extras/departure-home/`)**:
+   - While the core workflow stays strictly zero-plugin (native Obsidian Bases), power users who install Obsidian **Dataview** can drop `extras/paper-console/Paper_Console.md` into `00_Dashboard/` for a dual-pane split workspace with in-page `Brief / Notes / AdvisorQA` switching, draggable sidebar resizer, progressive chunk rendering + LRU DOM cache, and a visual **Customize** drawer (layout, width, density, font size, visible fields, default sort, and custom folders saved in `localStorage`); and optionally drop `extras/departure-home/Departure_Home.md` into `00_Dashboard/` as a translucent glass-pixel-art launchpad with **4 switchable Day/Night scenes** (Mountain Camp, Seaside Cafe, Research Lab, Cozy Study) featuring all 8 companion animals interacting warmly around a clean quick-capture box into `02_My_Ideas/Inbox/`.
 
 ---
 
@@ -106,10 +108,10 @@ python scripts/install.py --target all --scope global --with-pdf-tools
 # Check installed links, Obsidian binding, and local PDF backend readiness:
 python scripts/install.py --check-env
 
-# 3. (Optional) Verify locally with the standalone offline regression suite
+# 3. (Optional) Verify locally with the 18-group standalone offline regression suite
 python tests/run_regression.py
 
-# 4. (Optional) Build the ChatGPT Projects / Plugins upload bundle
+# 4. (Optional) Build the ChatGPT Projects / Plugins upload bundle (15 knowledge files)
 #    (add `--plugin-zip` for single-skill ZIP, or `--suite-plugin-zip` for the unified 5-skill Research Skill Suite ZIP)
 python scripts/build_chatgpt_pack.py
 ```

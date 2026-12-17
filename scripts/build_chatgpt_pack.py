@@ -7,7 +7,7 @@ Single Source of Truth design:
     from SKILL.md verbatim (converting relative ./references/... links into flat
     Knowledge filenames for Projects/legacy Custom GPTs, while keeping relative
     ./references/... links intact inside the Agent Plugins 1.0 ZIP package).
-  - Copies all references/*.md into adapters/gpt/chatgpt-dist/knowledge/ (currently 14
+  - Copies all references/*.md into adapters/gpt/chatgpt-dist/knowledge/ (currently 15 core
     files, safely within the 20-file Knowledge/Project upload limit).
   - Writes both CHATGPT_PROJECT_INSTRUCTIONS.md (primary) and CUSTOM_GPT_INSTRUCTIONS.md
     (compatibility copy for deferred Enterprise/FedRAMP workspaces) plus
@@ -48,7 +48,17 @@ CHATGPT_KNOWLEDGE_LIMIT = 20
 PLUGIN_VERSION = "1.8.3"
 SUITE_SIBLINGS = ("journal-presets", "cite-guard", "eq2word", "tab2word")
 SUITE_BUNDLE_SUBDIRS = ("agents", "references", "scripts", "presets", "schema", "docs")
-SUITE_IGNORE_NAMES = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", ".bin", ".DS_Store"}
+SUITE_IGNORE_NAMES = {
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    "obsidian.config.local.json",
+    "radar.config.local.json",
+    ".venv",
+    "venv",
+    ".bin",
+    ".DS_Store",
+}
 
 
 def extract_frontmatter(skill_text: str) -> str:
@@ -95,7 +105,11 @@ def extract_shared_core(skill_text: str, *, flatten_reference_links: bool = True
         # Convert local relative reference links to flat ChatGPT Project / Knowledge filenames
         core = re.sub(
             r"\[([^\]]+)\]\(\./references/([^)]+)\)",
-            r"\1（知识库 `\2`）",
+            lambda m: (
+                f"知识库 `{m.group(2)}`"
+                if m.group(1).strip() == m.group(2).strip()
+                else f"{m.group(1)}（知识库 `{m.group(2)}`）"
+            ),
             core,
         )
     return core
@@ -117,14 +131,16 @@ def _chatgpt_web_delivery_section(knowledge_names: list[str], *, as_relative_lin
 3. **Stage 2/3 严格按需输出独立 `markdown` 代码块（兼顾原生音视频素材）**：速览仅出 `<Stem>_Brief.md`；精读仅出 `<Stem>_Notes.md`；组会仅出 `<Stem>_AdvisorQA.md`；\
 跨专业高频概念按需附 `Concepts/<Slug>.md`；**仅用户明确要求完整精读/三件套时**才依次输出 3 个代码块（开启 Code Interpreter 时可打包下载）。\
 若在 GPT-6.3 等原生多模态模型下收到组会录音/录屏、顶会讲解视频或实验 Demo 视频，可结合时间戳按 `L1/L2` 证据分级提炼导师追问点、日结或审稿核验依据。
-4. **写前自检 YAML、身份与文风结构**：每个文档代码块顶部必须带合法 YAML Frontmatter（含 `doi`、`arxiv_id`、`input_scope`；含冒号字符串加双引号；\
+4. **写前自检 YAML、身份与文风结构**：每个文档代码块顶部必须带合法 YAML Frontmatter（论文笔记须含 `doi`、`arxiv_id`、`input_scope`，简报/日志按对应模板；含冒号字符串加双引号；\
 `year`/`rating` 为纯数字；`input_scope: "abstract-only"` 时 `reviewer_decision` 必须为 `"Deferred (Abstract-Only)"` 或 `""`），\
 并对照 `humanizer-style.md` 黄金标杆自检文风与必选表格；文末附 2 行 Obsidian 保存路径（同名不同 DOI/arXiv 提醒加 `-arxiv-<ID>` 或 `-doi-<hash>` 防覆盖串笔记）及对应领域 MOC 行。
 5. **Stage 4 跨论文立题 & 日常科研管家（日结 / 周复盘 / 课题记忆）**：
    - 用户粘贴多篇 `_Notes.md` 时，输出横向对比矩阵 + `E0` 量级判定与 2–3 天证伪探针立题提案（提示存入 `02_My_Ideas/Sparks/`）；
    - 用户提出「总结今天日结 / 做本周复盘 / 建立课题记忆」时，按 `daily-log-and-vault.md` 输出独立代码块，\
 提示保存至 `03_Daily_Logs/YYYY-MM-DD 主题.md`、`03_Daily_Logs/YYYY-Wxx 周复盘与周报草稿.md` 或 `00_Dashboard/Research_Memory.md`，\
-**并在回复正文中明确写出本周核心进展摘要与保存路径提示**；用户已明确给出论文或任务目标时直接产出完整结果，不在常规步骤中途停下请示计划。"""
+**并在回复正文中明确写出本周核心进展摘要与保存路径提示**；用户已明确给出论文或任务目标时直接产出完整结果，不在常规步骤中途停下请示计划。
+6. **Stage 1R 前沿雷达（网页端对等流程）**：按 `weekly-radar.md` 开启 Web Search 串行核验，严守 `L1–L3` 与 `N1/N2`（`N3` 须溯源），\
+仅输出**单份**独立 `markdown` 索引代码块（不跑 RSS 脚本或强出 HTML），提示保存至 `01_AI_Papers/Briefs/weekly-radar_YYYY-MM-DD.md`。"""
 
 
 def build_instructions(knowledge_names: list[str]) -> str:
@@ -153,7 +169,7 @@ def build_plugin_skill_md(knowledge_names: list[str], *, include_suite_handoff: 
     suite_note = ""
     if include_suite_handoff:
         suite_note = (
-            "\n6. **科研全家桶同插件接力（Research Skill Suite）**："
+            "\n7. **科研全家桶同插件接力（Research Skill Suite）**："
             "进入论文写作与投稿后半程时，可直接按需切换本插件内置的独立子技能——"
             "`$cite-guard`（参考文献防幻觉验真与 GB/T 7714/期刊排版）、"
             "`$eq2word`（公式转 Word 原生 OMML）、"
@@ -393,7 +409,7 @@ def build_deepseek_domestic_prompt(knowledge_names: list[str]) -> str:
 3. **挂载知识库与按需独立代码块交付**：
    - 作答前先检索已挂载的知识库文件（{kb_list}）；
    - 单点公式/图表答疑直接带 `[Sec/Tab/Eq]` 锚点精炼作答，不套用长模板；
-   - Stage 2/3 按需输出独立 `markdown` 代码块（顶部带严格合规 YAML Frontmatter，`status` 遵循 `skimmed -> deep-read -> cited / dropped`），文末附 2 行本地 Obsidian 保存路径与 `Domains/<领域>.md` 更新提示。
+   - Stage 2/3 按需输出独立 `markdown` 代码块（顶部带严格合规 YAML Frontmatter，`status` 遵循 `skimmed -> deep-read -> cited / dropped`），文末附 2 行本地 Obsidian 保存路径与 `Domains/<领域>.md` 更新提示；Stage 1R 前沿雷达按 `weekly-radar.md` 严守 `L1–L3` 与 `N1/N2` 输出独立 `markdown` 索引代码块，提示保存至 `01_AI_Papers/Briefs/weekly-radar_YYYY-MM-DD.md`。
 """
     return text.strip() + "\n"
 

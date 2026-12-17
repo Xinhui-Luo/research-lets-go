@@ -39,14 +39,15 @@
 | **Workflow B · 从零开题逆向降维与底层仿真定规** | **并发拉起 2 个子智能体**：<br/>1. `🦊 Kernel-Deconstructor`：精读复杂参考论文（或拆解大题目），剥离非核心耦合模块，输出剥洋葱矩阵与最小控制/算子方程内核；<br/>2. `🦸 Baseline-Data-Hunter`：运行 `search_papers.py baseline-hunt`，核验基石原型文献并界定 `Type-A / Type-B / Type-C` 基础数据源或标准机理参数表。 | **👨‍🍳 掌勺大厨**：整合两路结果，补齐底层跑通三条硬性验收判据与 `L0→L1→L2` 路线图，经确认后统一调用 `save-idea --kind baseline-spec` 落盘。 |
 | **Workflow C · 深度精读 `_Notes.md` 或完整三件套 `save-bundle`** | **精读 `_Notes` 并发拉起 2 个上下文隔离的子智能体**（若为**完整三件套**则同时拉起第 3 个）：<br/>1. `🦸 Attribution-Auditor`（证据与归因审计官）：只专注核查局部符号表、显式假设 `A1–An`、表格算术交叉复核与「贡献→方法→证据」三联归因表；<br/>2. `👨‍🍳 Blind-Peer-Reviewer`（**独立盲审主审官**）：在完全隔离、不受正面摘要引导的干净上下文中，独立审查 `CRITICAL/MAJOR/MINOR` 硬伤、8 维评审、Rebuttal 必答题与五维立题 `P0–P2`；<br/>3. *(仅完整三件套增派)* `🦊 AdvisorQA-Bridge`（组会质询与术语破壁官）：独立构建 `_AdvisorQA` 7 道折叠问答、追问链与跨专业概念解析。 | **主协调官**：核对各子智能体引用的 `[Sec/Tab/Eq]` 原文锚点无冲突，组装符合 `humanizer-style.md` 规范的完整文档，统一调用 `save-doc` 或 `save-bundle`（及可选 `save-concept`）原子落盘。 |
 | **Workflow D · Stage 4 跨多篇论文找 Gap 与立题 MVP** | 主线程跑 `list-domain` 后，**并发拉起 2 个子智能体**：<br/>1. `🦸 Matrix-Extractor`：遍历已读 `_Notes.md` 提取横向对比矩阵与集体盲区；<br/>2. `🦊 KillSwitch-Critic`：独立对照 `Research_Memory.md` 约束与先例执行 F1–F10 致命硬伤筛查与 `E0` 量级证伪探针设计。 | **主协调官**：汇成 1 页立题与 MVP 提案，确认后调用 `save-idea --kind spark` 存入 `02_My_Ideas/Sparks/`。 |
+| **Workflow E · Stage 1R 前沿雷达（每周论文推荐与学术新闻）** | **并发拉起 2 个只读子智能体**：<br/>1. `⚔️ Radar-Paper-Scout`：调用 `search_papers.py scan-venues`（可显式传 `--config`）与 `search`，写临时文件 `/tmp/rlg_radar_papers_<id>.json`；<br/>2. `🎭 Radar-News-Scout`：只读调用 `fetch_news.py`（**严禁传 `--cache`**，防并发写坏缓存；可传 `--ledger` 只读过滤），并对 `N3` 线索溯源至 `N1/N2`，写 `/tmp/rlg_radar_news_<id>.json`。 | **🦸 superhero × 🦊 老狐狸**：统一运行 `search_papers.py verify`、保存 `_data/YYYY-MM-DD.json`，依次执行 `radar_brief.py check-dedup` → `validate` → `render --update-ledger` 独占写盘。 |
 
 ---
 
 ## 三、多智能体安全协同三条铁律（防冲突与防幻觉）
 
 1. **子智能体绝对只读，主线程独占写盘（Single-Writer Vault Rule）**：
-   - 严禁任何子智能体直接调用 `save_to_obsidian.py` 或修改 Obsidian 库内的任何 `.md` / `.base` 文件（检索型子智能体仅允许读取文件、调用 `search_papers.py` 或将中间 JSON 写入带唯一后缀的 `/tmp/rlg_*.json`）；
-   - 所有 Obsidian 写盘操作（`save-doc`、`save-bundle`、`save-candidates`、`save-idea`、`save-concept`、`save-daily`、`save-weekly`）**必须且只能由主线程在汇总校验后统一执行一次**，从根源杜绝多进程并发写坏 YAML 或双链。
+   - 严禁任何子智能体直接调用 `save_to_obsidian.py` 或修改 Obsidian 库内的任何 `.md` / `.base` 文件（检索型子智能体仅允许读取文件、调用 `search_papers.py` 或只读调用 `fetch_news.py`（**严禁传 `--cache`**），并将中间 JSON 写入带唯一后缀的 `/tmp/rlg_*.json`）；
+   - 所有 Obsidian 与简报写盘操作（`save-doc`、`save-bundle`、`save-candidates`、`save-idea`、`save-concept`、`save-daily`、`save-weekly`、`radar_brief.py render`、`radar_brief.py build-ledger`，以及任何会写盘的并发 `fetch_news.py --cache`）**必须且只能由主线程在汇总校验后统一执行一次**，从根源杜绝多进程并发写坏 YAML、双链、台账或缓存文件。
 2. **子智能体任务书必须自包含（Zero Implicit Context Assumption）**：
    - 派出的子智能体拥有全新空白上下文，看不到此前主对话历史！调用 `spawn_agent` / `Task` / `invoke_subagent` 时，Prompt 中必须显式传入：
      - 目标 PDF 或 `.md` 文件的**绝对路径**；

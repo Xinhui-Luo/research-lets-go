@@ -1,0 +1,129 @@
+{
+  "default_profile": "biomed-life-sciences",
+  "profiles": {
+    "biomed-life-sciences": {
+      "title": "生物医学与生命科学每周前沿简报",
+      "subtitle_line": "Biomedicine & Computational Biology | Weekly Papers & Academic Signals",
+      "issue_label": "Weekly Radar · 已核验",
+      "stem_prefix": "weekly-radar-biomed",
+      "mode": "light",
+      "window_days": 14,
+      "citation_style": "gbt7714",
+      "output_dir": "",
+      "tags": [
+        "weekly-radar",
+        "paper-brief",
+        "biomed-life-sciences"
+      ],
+      "core_question": "",
+      "priorities": [
+        {
+          "label": "核心方法与发现",
+          "description": "计算生物学、基因组学、单细胞与多组学、分子建模、实验新技术及关键生物学机制发现。"
+        },
+        {
+          "label": "验证、队列与基准",
+          "description": "独立队列或跨批次验证、湿实验功能验证、开源基准评测与可复现分析流程。"
+        },
+        {
+          "label": "交叉工具与动态",
+          "description": "公共数据库与生物信息工具更新、高质量综述以及科研基础设施与政策动态。"
+        }
+      ],
+      "concepts": [
+        {
+          "label": "计算/体外结果 vs. 体内/临床验证",
+          "description": "区分 in silico 预测、细胞系或类器官实验（in vitro）与动物模型（in vivo）或临床试验（clinical）的证据层级，避免过度外推。"
+        },
+        {
+          "label": "统计关联 vs. 因果机制",
+          "description": "区分观察性队列中的相关性或预测性生物标志物与经基因扰动、随机对照或功能实验确立的因果关系。"
+        },
+        {
+          "label": "内部交叉验证 vs. 独立外部队列",
+          "description": "区分同批次、同中心划分下的性能与跨中心、跨测序平台或独立人群上的泛化能力与批次效应鲁棒性。"
+        }
+      ],
+      "concept_label": "概念辨析",
+      "relevance_label": "课题衔接",
+      "pillar_default": "核心方法与发现",
+      "scale_notes": [],
+      "footer_label": "Research, Let's Go! · Weekly Radar",
+      "venue_issns": [
+        "0028-0836",
+        "1548-7091",
+        "0733-222X",
+        "1367-4803",
+        "1553-734X",
+        "0305-1048"
+      ],
+      "arxiv_categories": [
+        "q-bio.QM",
+        "q-bio.GN"
+      ],
+      "exclude_terms": [
+        "astrophysics",
+        "exoplanet",
+        "cosmology",
+        "superconductor",
+        "bibliometric",
+        "book review",
+        "editorial board",
+        "table of contents"
+      ],
+      "exclude_venues": [
+        "zenodo",
+        "figshare"
+      ],
+      "news_feeds": [
+        {
+          "name": "NCBI Insights",
+          "url": "https://ncbiinsights.ncbi.nlm.nih.gov/feed/",
+          "tier": "N1",
+          "category": "release",
+          "enabled": true
+        },
+        {
+          "name": "EMBL News",
+          "url": "https://www.embl.org/news/feed/",
+          "tier": "N1",
+          "category": "milestone",
+          "enabled": true
+        },
+        {
+          "name": "Nature",
+          "url": "https://www.nature.com/nature.rss",
+          "tier": "N2",
+          "category": "milestone",
+          "enabled": true
+        },
+        {
+          "name": "Science News",
+          "url": "https://www.science.org/rss/news_current.xml",
+          "tier": "N2",
+          "category": "policy",
+          "enabled": true
+        }
+      ],
+      "github_repos": [
+        "scverse/scanpy",
+        "samtools/samtools",
+        "nextflow-io/nextflow"
+      ],
+      "news_include_keywords": [],
+      "news_exclude_keywords": [],
+      "vault_notes_dirs": [],
+      "pdf_dirs": [],
+      "legacy_lists": [],
+      "reference_lists": [],
+      "extra_exclusions": [],
+      "sync_to_obsidian_domain": "",
+      "sync_tiers": [
+        "A"
+      ],
+      "auto_include_vault_notes": false,
+      "include_zotero": false,
+      "zotero_data_dir": ""
+    }
+  }
+}

@@ -2,8 +2,9 @@
 name: research-lets-go
 description: >-
   AI paper reading & Obsidian research vault skill (科研-现在就出发): verified literature
-  search, attribution-audited Brief/Notes, advisor Q&A, cross-paper gap MVP, L0 baseline
-  specs, hover-dictionary, and daily/weekly logs (找文献/精读归因/组会/逆向降维/科研日结).
+  search, Stage 1R weekly paper radar & academic news, attribution-audited Brief/Notes,
+  advisor Q&A, cross-paper gap MVP, L0 baseline specs, hover-dictionary, and daily/weekly
+  logs (找文献/前沿雷达/每周论文推荐/学术新闻/顶刊巡检/精读归因/组会/逆向降维/科研日结).
 ---
 
 # 科研-现在就出发（Research, Let's Go!）
@@ -29,6 +30,7 @@ description: >-
 | :--- | :--- | :--- |
 | **单点细节答疑 · 问某个公式 / 图表 / 局部数据或概念**（“Eq.(4) 怎么推的？”“Table 6 这行什么意思？”） | **轻量直答模式（零模板负担）**：直接结合原文证据定位锚点 `[Sec/Tab/Eq]` 在对话框简明严谨作答，**不套用整篇精读模板，也不强制写盘生成 `.md` 文件**（仅用户明确要求记入笔记或建概念卡时才落盘） | 🦸 superhero（核验公式/数据）＋ 🥫 午餐肉 / 🦊 小狐狸（衔接前置概念） |
 | **Stage 1 · 找文献（先分流「找特定单篇」vs「调研方向/查重」）** | **已知残缺标题/缩写/作者找特定某篇**：直走 **`locate` 单篇精准定位**（锁标题字段＋首字母缩写对齐，1 步返回 Top 1–3，严禁跑宽搜倒废论文）；**调研方向 / 点子查重**（[literature-search.md](./references/literature-search.md)）：`probe` 锚定术语→`--blocks` 标题摘要严交集与 `--exclude` 排噪→`snowball` 滚雪球→`block_coverage` 硬筛入 `Domains/<领域>.md` 待读队列 | 单篇定位派 🦸 superhero；方向调研派 ⚔️ 大将军 ＋ 🎭 显眼包 ＋ 🦸 superhero ＋ 🦊 老狐狸 |
+| **Stage 1R · 前沿雷达 / 每周论文推荐与学术新闻**（“本周新论文推荐”“学术新闻”“前沿雷达”，区别于向内复盘的周复盘） | **周期前沿简报**（[weekly-radar.md](./references/weekly-radar.md)）：按 `7–14` 天窗口巡检顶刊/arXiv 与 RSS/Atom 动态（默认 `light` 摘要省 Token，`deep` 拉 OA 全文）；严守 `L1–L3`、`N1/N2` 信源门禁（`N3` 仅作线索禁直引）与「已落地事实 vs 宣称蓝图」，跨期去重并识别预印本转正，输出双格式简报（HTML 阅读版＋MD 索引） | ⚔️ 大将军 ＋ 🎭 显眼包 ＋ 🦸 superhero ＋ 🦊 老狐狸 |
 | **Stage 2A · 速览 / 简介 / 引用**（或只丢论文未指定模式） | **速览模式（轻量默认）**：仅出 **`<Stem>_Brief.md`**（基本信息＋核心内容概览＋学术定位＋条件式 A/B/C＋规范引用），文末一行提示可按需展开精读/组会/三件套 | ⚔️ 大将军 ＋ 🦊 老狐狸 |
 | **Stage 2B · 精读 / 方法拆解 / 审稿评价** | **精读模式**：仅出 **`<Stem>_Notes.md`**（以「贡献→方法→证据」溯源与归因审计为核心＋`CRITICAL/MAJOR/MINOR` 分级审稿＋五维延伸立题） | 🦸 superhero ＋ 👨‍🍳 掌勺大厨 ＋ 🎭 显眼包 ＋ 🦊 老狐狸 |
 | **Stage 2C · 完整精读 / 全套 / 三件套**（仅明确要求时） | **完整三件套**：一次产出互链 **`_Brief.md` ＋ `_Notes.md` ＋ `_AdvisorQA.md`** | 角色协同分工 |
@@ -67,6 +69,7 @@ description: >-
      2. **从零开题逆向降维**：**并发派生 2 个子智能体**（`🦊 Kernel-Deconstructor` 精读剥离非核心耦合与最小方程 ∥ `🦸 Baseline-Data-Hunter` 调 `baseline-hunt` 核验基石文献与 `Type-A/B/C` 基础数据），返回后主线程整合成《L0 底层最小仿真规格书》；
      3. **深度精读 `_Notes.md` 或完整三件套 `save-bundle`**：**并发派生 2–3 个上下文隔离的只读子智能体**（`🦸 Attribution-Auditor` 负责局部符号、假设 `A1–An`、表格算术复核与三联归因表 ∥ `👨‍🍳 Blind-Peer-Reviewer` 在不受正面摘要引导的隔离上下文中独立盲审 `CRITICAL/MAJOR/MINOR` 硬伤与五维 `P0–P2`；若为完整三件套则同步派生第 3 个 `🦊 AdvisorQA-Bridge` 并发生成 `_AdvisorQA` 7 题与跨专业术语解析）；
      4. **Stage 4 跨论文找 Gap**：主线程跑 `list-domain` 后**并发派生 2 个子智能体**（`🦸 Matrix-Extractor` 跨笔记抽提对比矩阵 ∥ `🦊 KillSwitch-Critic` 独立执行 F1–F10 止损筛查与 `E0` 量级探针设计）；
+     5. **Stage 1R 前沿雷达**（详见下方第 6 条与 [weekly-radar.md](./references/weekly-radar.md)）：**并发派生 2 个只读子智能体**（`⚔️` 调 `search_papers.py scan-venues` / `search` ∥ `🎭` 只读调 `fetch_news.py` 且**禁传 `--cache`**），返回后由主线程统一核验、去重、校验并执行 `radar_brief.py render --update-ledger`；
    - **单写者铁律与国产推理模型防缩水护栏**：派出的所有子智能体必须传入自包含任务书（在 `dsh` 中通过 `subagent` 工具显式设置 `description` 角色标签与 `run_in_background: true`），且**严禁任何子智能体调用 `save_to_obsidian.py` 或直改库文件**；若底层为 DeepSeek-R1/V3-Thinking、QwQ、Kimi 等带 `<think>` 思维链的模型，严禁因 `<think>` 已推演而省略正式正文中的完整段落、表格与 `[Sec/Tab/Eq]` 锚点，长文档统一用单引号 Heredoc（`cat <<'RLG_EOF' > /tmp/...`；Windows 请将 `/tmp` 替换为 `$env:TEMP` / `%TEMP%` 并用 PowerShell 或 Python 写 UTF-8 临时文件）写临时文件再交由主线程调用 `save_to_obsidian.py` 落盘。
 2. **Stage 2/3 本地省 Token PDF 预处理与按需写盘（写前严格 YAML、身份、文风门禁与「读完即消项」）**：
    - **本地省 Token 读 PDF（优先文本切片，避免全页转图烧 Token）**：读取本地 PDF 时优先调用 `scripts/extract_pdf.py`（自动按 `pymupdf` → Poppler `pdftotext` → `pypdf` 择优，无需重型 LibreOffice）：速览 `_Brief` 用 `extract_pdf.py brief <paper.pdf>`（提取前 2 页 + 结论 + 图表题录，省 65%–85% Token）；精读 `_Notes` 先跑 `extract_pdf.py outline <paper.pdf>` 或 `extract_pdf.py text <paper.pdf> --strip-references`（自动跳过参考文献且保留 `Appendix` 参数表），仅对核心架构图/实验曲线页用 `extract_pdf.py render --pages <p1,p2> --out-dir /tmp/rlg_figs` 按需出图核验；
@@ -92,6 +95,9 @@ description: >-
    - 本仓库主攻科研前半程；若同机或同插件已安装姊妹 Skill，进入论文写作/投稿后半程时按需接力（前半程无需预加载其脚本）：
      - `export-bib` 导出 `references.bib` 后需防幻觉验真或国标/期刊排版 → 接力 `cite-guard`（联动 `journal-presets`）；
      - 需将论文公式或实验表转为 Word 原生可编辑 OMML / 三线表 → 分别接力 `eq2word` / `tab2word`（共用 `journal-presets` 27 个期刊规范）。
+6. **Stage 1R 前沿雷达：每周论文推荐与学术新闻跟踪（详见 [weekly-radar.md](./references/weekly-radar.md)）**：
+   - 未配置 `radar.config.local.json` 时直接读取 `Research_Memory.md`（Level 0 零配置即跑）；Level 1 订阅引导采用对话式 3 步向导，用 `search_papers.py lookup-venue` 反查期刊 `issn_l`（亦可基于 `radar.config.example.json` 或 `extras/radar-presets/` 跨学科预设创建 `radar.config.local.json`，配置多 Profile、RSS/Atom 源与 `github_repos`；默认落盘 `<Vault>/01_AI_Papers/Briefs/` 或 `obsidian.config.local.json` 自定义目录，严禁提交个人路径；可选定时自动化模板见 `extras/weekly-radar/README.md`）。
+   - 重型并发通道下可并发派生 2 个只读子智能体（`⚔️` 调 `search_papers.py scan-venues --config radar.config.local.json`（显式传参，亦可直接传 `--issns`/`--arxiv-cats`/`--days`）与 `search --days 14 --exclude-venue ...` ∥ `🎭` 调 `fetch_news.py --config radar.config.local.json --ledger ...`（**子智能体内禁传 `--cache`**；0 启用源时返回空列表且正常退出）并溯源 `N3` 线索）；返回后主线程统一调 `search_papers.py verify`（含 Crossref `updated-by`/`update-to` 撤稿区分与 DataCite 核验）、保存 JSON 至 `_data/YYYY-MM-DD.json`，依次执行 `radar_brief.py check-dedup` → `validate`（硬拦截 `N3` 直引与 `L4`）→ `render --update-ledger`（按需附带 `--include-vault-notes` / `--include-zotero` 联合去重，或显式传 `--sync-candidates --sync-domain <Domain>` 将精选条目经 `save-candidates` 写入领域待读队列）输出配对 `.html` 与 `.md`（自动保留 `<!-- USER-NOTES-START -->` 手写区），并在对话框汇报摘要与路径。
 
 ---
 
@@ -103,6 +109,7 @@ description: >-
 - [跨专业研读衔接与悬停术语词典指南](./references/cross-disciplinary-bridge.md) — 核心机制输入输出速览、前置学科同构映射（附适用边界）、跨学科同名异义辨析与 Obsidian 悬停概念卡规范
 - [日常科研记录、课题记忆与知识库管家指南](./references/daily-log-and-vault.md) — 课题记忆卡、`YYYY-MM-DD 主题` 日结三问、想法两档演进（含 `E0` 量级判定）、周末复盘入库与只读体检
 - [多 Agent 文献检索与验真指南](./references/literature-search.md) — Stage 1：术语探针、概念块双路检索、种子双向滚雪球、四源去重与 WOS/知网检索式导出
+- [前沿雷达：每周论文推荐与学术新闻跟踪指南](./references/weekly-radar.md) — Stage 1R：单刊 ISSN 巡检、RSS/Atom `N1/N2` 学术新闻、跨期去重与预印本转正、HTML/MD 双格式简报
 - [跨论文横评、找 Gap 与立题 MVP 指南](./references/cross-paper-ideation.md) — Stage 4：跨论文对比矩阵、五维空位、F1–F10 风险筛查、1 页立题与最小证伪实验提案、自稿预审
 - [导师心法与学术判断准则](./references/supervisor-mindset.md) — 学术定性、L0–L4 证据、归因纪律、CRITICAL/MAJOR/MINOR、仅摘要护栏、五维立题/F1–F10、提问风格档位
 - [学术研读与去 AI 味写作规范](./references/humanizer-style.md) — 9 类表达失范拦截、三类底座偏差对照与 URIAL 黄金标杆样板

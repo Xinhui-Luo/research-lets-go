@@ -81,6 +81,7 @@ flowchart LR
 │   ├── README_论文阅读库指南.md
 │   ├── Domains/                        # 领域知识地图 MOC（上方已读演进表 ＋ 下方待读候选队列）
 │   ├── Concepts/                       # 按需沉淀的跨论文核心概念词卡
+│   ├── Briefs/                         # Stage 1R 前沿雷达简报（weekly-radar_*.md/.html 与 _data/ JSON 真源，可自定义路径）
 │   └── Notes/
 │       └── 2026-Wu-SpaceMind/          # 每篇论文独立成包，按需生成 1–3 份互链 .md：
 │           ├── 2026-Wu-SpaceMind_Brief.md      # 1 分钟概览 + 导师定性 + BibTeX/国标引用
@@ -114,13 +115,14 @@ flowchart LR
 - **招牌能力：「贡献 → 方法 → 证据」三联溯源与归因审计**：不写公关腔水词摘要，将作者声称的每条贡献直接拉线到方法模块与消融实验表，帮初学者看清结论有多少真凭实据、涨点究竟来自核心机制还是大底座外围红利（未剥离一律直标**「归因未验证」**）。
 - **四阶段按需串联，绝不强塞长文**：
   - **Stage 1 · 单篇精准定位（`locate`）与四步精准找文献（`scripts/search_papers.py`）**：免 API Key 直连 **OpenAlex + arXiv + Crossref + Semantic Scholar** 四源——找特定某篇论文时直走 `locate`（锁标题字段 + 首字母缩写对齐，一步命中不绕弯）；调研方向时走 `probe` 锚定英文真名 → `--blocks` 正交概念块（默认锁死 OpenAlex `title_and_abstract.search` 严交集、跨源 `block_coverage` 硬筛与 `--exclude` 负向排噪，彻底告别“先搜出一堆跨界废论文”）→ `snowball` 双向滚雪球 → 四源去重验真（附**中国知网专业检索 / WOS** 检索式），写入领域待读队列。
+  - **Stage 1R · 前沿雷达（每周论文推荐与学术新闻，[weekly-radar.md](./references/weekly-radar.md)）**：按 `7–14` 天窗口对外巡检顶刊 ISSN / arXiv 新论文与 RSS/Atom、GitHub Releases 学术动态，严守 `L1–L3` 证据分级、撤稿核验与 **`N1/N2` 信源门禁**（`N3` 社区热榜仅作线索禁直引），输出**双格式简报**（HTML 深度阅读版 ＋ Obsidian Markdown 索引版 ＋ `_data/` JSON 真源，重渲染自动保留手写保护区）。支持对话式 3 步订阅向导与 `search_papers.py lookup-venue` 反查期刊 `issn_l`、可选 Obsidian Notes / 只读 Zotero 联合去重（`--include-vault-notes` / `--include-zotero`，`IN_ZOTERO` 状态），以及显式 `--sync-candidates` 将精选条目经 `save-candidates` 同步至领域待读队列；提供跨学科起点预设 [extras/radar-presets/](./extras/radar-presets/) 与可选定时自动化模板 [extras/weekly-radar/](./extras/weekly-radar/README.md)。
   - **从零开题逆向降维 · 找最基础数据/标准算例与《L0 底层最小仿真规格书》（`baseline-hunt`）**：当所选前沿论文被导师评价“太复杂、先找最基础的数据做最底层仿真”时，自动砍除非核心耦合层，逆向溯源高被引基石原型文献，并准确界定课题属于 `Type-A 公开最小标准数据集`、`Type-B 标准机理参数与典型工况算例`（避免在控制/机器人等机理课题里盲找不存在的 `.csv` 数据包）还是 `Type-C 已知真值合成信号`，输出含三条跑通验收判据的《L0 底层最小仿真规格书》归入 `02_My_Ideas/Sparks/`。
   - **Stage 2 · 单篇按需速览 / 精读 & 仅摘要护栏**：默认只出轻量 `_Brief.md`；按需展开 `_Notes.md` 深度精读与 `CRITICAL/MAJOR/MINOR` 审稿；**仅提供摘要时（`input_scope: "abstract-only"`）强制只拆作者主张与待核查清单，暂缓一切审稿评级**。
   - **Stage 3 · 组会准备与模拟导师一对一过招**：生成折叠自测问答 `_AdvisorQA.md`，支持 4 种真实导师心态单题追问（每次 1 题）与复盘归档。
   - **Stage 4 · 跨论文找 Gap、立题 MVP 与每日科研管家**：跨多篇已读 `.md` 织横向对比矩阵 → `E0` 最小量级估算与 2–3 天证伪探针 → F1–F10 止损审查；收工前一句指令把当天工作对话压成 `YYYY-MM-DD 主题.md`，周末一键汇总周报草稿。
 - **轻重分离的真多智能体并发编排 ＋ 单一真源跨端同步**：
   - 全程采用带专属图标角色代号、零真实人名（**🦊 老狐狸、👨‍🍳 掌勺大厨、🦸 superhero、⚔️ 大将军、🦊 小狐狸、🎭 显眼包、🐋 鲸鱼、🥫 午餐肉**），章节标题清爽不堆装饰 Emoji；
-  - **真并行 Subagent 扇出（UI 可见）＋ 国产主力底座专项校准**：在 **DeepSeek Harness (`dsh` 原生 `subagent`)、Kimi Code（`Agent` + `rlg-*` 禁写子代理）、ZCode（`.zcode/agents/rlg-*`）、OpenAI Codex（`spawn_agent`/`wait_agent` + `.codex/agents/rlg-*.toml` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*`）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；同时内置针对 DeepSeek、Kimi、智谱 GLM 的**防 `<think>` 掏空正文、防长文审稿温和化、防 `_Brief` 列表碎片化、防基金申报书公文套话及 Heredoc 零转义写盘**校准（`build_chatgpt_pack.py --check` CI 强制零漂移校验，共 14 份核心知识文件）。
+  - **真并行 Subagent 扇出（UI 可见）＋ 国产主力底座专项校准**：在 **DeepSeek Harness (`dsh` 原生 `subagent`)、Kimi Code（`Agent` + `rlg-*` 禁写子代理）、ZCode（`.zcode/agents/rlg-*`）、OpenAI Codex（`spawn_agent`/`wait_agent` + `.codex/agents/rlg-*.toml` + `agents/openai.yaml`）、Claude Code（`Task` + `rlg-*`）、Antigravity（`invoke_subagent`）** 中，文献调研、逆向降维、深度精读（上下文物理隔离独立盲审，防自我放水）与跨论文立题会**真正并发拉起 2–3 个只读子智能体**（主线程独占调用 `save_to_obsidian.py` 安全落盘）；同时内置针对 DeepSeek、Kimi、智谱 GLM 的**防 `<think>` 掏空正文、防长文审稿温和化、防 `_Brief` 列表碎片化、防基金申报书公文套话及 Heredoc 零转义写盘**校准（`build_chatgpt_pack.py --check` CI 强制零漂移校验，共 15 份核心知识文件）。
 
 ---
 
@@ -157,7 +159,7 @@ bash scripts/install.sh --target all --scope global
 python scripts/install.py --check-env
 
 # 网页端与国产 API 客户端（ChatGPT Projects & Plugins / Cherry Studio / Kimi+ / 智谱清言）：
-# 一键生成指令与 14 份知识库上传包（加 --plugin-zip 导出单技能插件 ZIP；加 --suite-plugin-zip 导出 5 技能全家桶插件 ZIP）
+# 一键生成指令与 15 份知识库上传包（加 --plugin-zip 导出单技能插件 ZIP；加 --suite-plugin-zip 导出 5 技能全家桶插件 ZIP）
 python scripts/build_chatgpt_pack.py
 ```
 
@@ -171,6 +173,8 @@ python scripts/build_chatgpt_pack.py
   `老师说这篇 /path/to/paper.pdf 太复杂，让我找最基础的数据做最底层的仿真，请帮我做逆向降维并生成 L0 底层仿真规格书`
 - **模糊方向找真文献（自动验真写入 Obsidian 领域待读队列）**：
   `用 research-lets-go 帮我调研【模糊方向或点子】，主线综述和反面先例都要，核验通过后写进 Obsidian 领域待读队列`
+- **配置/运行每周前沿雷达（新论文推荐 + `N1/N2` 学术新闻双格式简报）**：
+  `用 research-lets-go 帮我走 3 步订阅向导配置前沿雷达（我关注【方向】和【3–5 本期刊】），或按现有配置跑本周前沿简报`
 - **精读本地 PDF 并归档 `.md` 笔记**：
   `用 research-lets-go 精读 /path/to/paper.pdf，重点拆贡献-方法-证据归因并存进我的 Obsidian 库`
 - **每天收工归档日结 & 周末汇总周报**：
@@ -195,6 +199,7 @@ research-lets-go/
 │   ├── cross-disciplinary-bridge.md   # 跨专业衔接：核心机制输入输出、前置学科同构映射、同名异义辨析与悬停概念卡
 │   ├── daily-log-and-vault.md         # Obsidian 日常管家：课题记忆卡、主题日结、想法演进与周复盘体检
 │   ├── literature-search.md           # Stage 1：术语探针、概念块检索、双向滚雪球、四源去重与检索式导出
+│   ├── weekly-radar.md                # Stage 1R：前沿雷达 3 步订阅向导、ISSN 巡检、N1/N2 新闻与 HTML/MD 双格式简报
 │   ├── cross-paper-ideation.md        # Stage 4：跨论文对比矩阵、E0 量级判定、F1-F10 止损与 MVP 提案
 │   ├── supervisor-mindset.md          # 导师心法：定性、L0-L4 证据、归因纪律、CRITICAL/MAJOR、五维立题
 │   ├── humanizer-style.md             # 去 AI 味写作约束
@@ -204,7 +209,9 @@ research-lets-go/
 │   ├── zotero-workflow.md             # 可选本地 Zotero 只读唯一身份桥接与官方 JS 集合同步核验规范
 │   └── advisor-qa-playbook.md         # 9 类质疑、4 种提问风格、组会演练与研究设想评估手册
 ├── scripts/
-│   ├── search_papers.py               # 零依赖四源检索/单篇定位/术语探针/引文滚雪球/去重/知网与WOS检索式导出
+│   ├── search_papers.py               # 零依赖四源检索/单篇定位/术语探针/引文滚雪球/ISSN 反查与巡检/去重/检索式导出
+│   ├── fetch_news.py                  # Stage 1R：RSS 2.0 / Atom 学术新闻与 GitHub Releases 只读抓取与 N1–N3 门禁
+│   ├── radar_brief.py                 # Stage 1R：前沿雷达跨期/Notes/Zotero 联合去重、校验、双格式渲染与可选候选同步
 │   ├── extract_pdf.py                 # 轻量省 Token PDF 预处理（outline/brief/去参考文献保附录/按页出图）
 │   ├── zotero_bridge.py               # 可选只读 Zotero 身份桥接（锁库快照兜底、个人库限定、官方 JS 集合同步与核验）
 │   ├── init_obsidian_vault.py         # 初始化 Obsidian 一中枢三核心库、各目录 README 与原生 Bases 看板
@@ -215,11 +222,14 @@ research-lets-go/
 │   └── build_chatgpt_pack.py          # 自动抽取同步并校验 ChatGPT / DeepSeek 专属提示词与知识库包
 ├── extras/
 │   ├── departure-home/                # 可选进阶扩展：Obsidian DataviewJS「出发山海」4 套日夜透明像素场景启动台 + 随手灵感速记
-│   └── paper-console/                 # 可选进阶扩展：Obsidian DataviewJS 交互式论文控制台（页内可视化自定义 + 拖拽分栏）
+│   ├── paper-console/                 # 可选进阶扩展：Obsidian DataviewJS 交互式论文控制台（页内可视化自定义 + 拖拽分栏）
+│   ├── radar-presets/                 # 可选跨学科前沿雷达起点预设（ai-ml / robotics-control / biomed-life-sciences）
+│   └── weekly-radar/                  # 可选定时自动化模板（Mirasim 薄壳、Task Scheduler、launchd、cron 与预抓取）
 ├── tests/
-│   └── run_regression.py              # 跨平台 16 组离线回归测试（支持 --list / --group / --filter 独立单跑）
+│   └── run_regression.py              # 跨平台 18 组离线回归测试（支持 --list / --group / --filter 独立单跑）
 ├── adapters/                          # DeepSeek Harness / Kimi Code / ZCode / Antigravity / Claude Code / GPT 平台适配说明与打包产物
 ├── obsidian.config.example.json       # Obsidian 路径与自定义目录映射配置模板
+├── radar.config.example.json          # 前沿雷达多 Profile 订阅配置模板（本地复制为 radar.config.local.json，已 gitignore）
 ├── CONTRIBUTING.md                    # 贡献指南
 ├── CHANGELOG.md                       # 版本变更日志
 └── LICENSE                            # MIT License

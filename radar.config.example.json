@@ -1,0 +1,84 @@
+{
+  "default_profile": "my-research",
+  "profiles": {
+    "my-research": {
+      "title": "每周前沿简报",
+      "subtitle_line": "My Research Track | Weekly Papers & Academic Signals",
+      "issue_label": "Weekly Radar · 已核验",
+      "stem_prefix": "weekly-radar",
+      "mode": "light",
+      "window_days": 14,
+      "citation_style": "gbt7714",
+      "output_dir": "",
+      "tags": [
+        "weekly-radar",
+        "paper-brief"
+      ],
+      "core_question": "",
+      "priorities": [
+        {
+          "label": "核心主线",
+          "description": "直接解决你当前主要研究问题的方法、理论或系统论文。"
+        },
+        {
+          "label": "关键基线与验证",
+          "description": "强基线、开源基准、消融实验或实测验证。"
+        },
+        {
+          "label": "交叉与综述",
+          "description": "相邻方向启发、综述与重要行业/学界动态。"
+        }
+      ],
+      "concepts": [],
+      "concept_label": "概念辨析",
+      "relevance_label": "课题衔接",
+      "pillar_default": "核心主线",
+      "scale_notes": [],
+      "footer_label": "Research, Let's Go! · Weekly Radar",
+      "venue_issns": [],
+      "arxiv_categories": [
+        "cs.AI",
+        "cs.RO"
+      ],
+      "exclude_terms": [
+        "clinical",
+        "medical"
+      ],
+      "exclude_venues": [
+        "zenodo",
+        "figshare"
+      ],
+      "news_feeds": [
+        {
+          "name": "Example Official Lab Blog",
+          "url": "https://example.org/blog/feed.xml",
+          "tier": "N1",
+          "category": "milestone",
+          "enabled": false
+        },
+        {
+          "name": "Example Science News",
+          "url": "https://example.com/science/rss",
+          "tier": "N2",
+          "category": "policy",
+          "enabled": false
+        }
+      ],
+      "github_repos": [],
+      "news_include_keywords": [],
+      "news_exclude_keywords": [],
+      "vault_notes_dirs": [],
+      "pdf_dirs": [],
+      "legacy_lists": [],
+      "reference_lists": [],
+      "extra_exclusions": [],
+      "sync_to_obsidian_domain": "",
+      "sync_tiers": [
+        "A"
+      ],
+      "auto_include_vault_notes": false,
+      "include_zotero": false,
+      "zotero_data_dir": ""
+    }
+  }
+}
